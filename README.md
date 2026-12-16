@@ -32,7 +32,7 @@ node "Asset ledger web/local.mjs"
 
 ### 在 Android 上运行
 
-可从 [Releases](../../releases) 选择附带已签名 APK 的版本。联网识别需在设置中配置 DeepSeek 或 Gemini 的 API 密钥。
+可从 [Releases](https://github.com/Karl-Donitz/Asset_ledger/releases) 选择附带已签名 APK 的版本。联网识别需在设置中配置 DeepSeek 或 Gemini 的 API 密钥。
 
 用 Android Studio 打开 `Asset ledger android/`，选择 JDK 17 或 21，安装 Android SDK Platform 35 和 Build Tools 35.0.0。也可以在仓库根目录构建调试版。
 

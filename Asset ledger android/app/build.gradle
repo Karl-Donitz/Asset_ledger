@@ -41,3 +41,19 @@ android.applicationVariants.all { variant ->
         outputFileName = "投资账本-${variant.versionName}.apk"
     }
 }
+
+// Android's asset merger expands .gz files, but the offline OCR worker requests
+// the original .traineddata.gz paths. Restore those files before packaging.
+tasks.configureEach { task ->
+    if (task.name == 'mergeDebugAssets' || task.name == 'mergeReleaseAssets') {
+        def languagePath = 'ledger/ocr/lang'
+        def languages = project.file("src/main/assets/$languagePath")
+        task.doLast {
+            // Only sync the generated language directory, avoiding duplicate unpacked data.
+            project.sync {
+                from languages
+                into task.outputDir.dir(languagePath)
+            }
+        }
+    }
+}
