@@ -193,12 +193,16 @@ function renderAssetDetails() {
   el("detail-total").textContent = complete ? money(total) : "—";
   el("detail-clear").disabled = !categories.some(category =>
     categoryDraftAmount(category.id) !== 0 || (record().amounts[category.id] || 0) > 0);
+  el("detail-batch").disabled = !active.length;
+  el("remainder-edit").disabled = !complete;
+  el("remainder-transfer").disabled = !complete || total === allocated;
   el("detail-count").textContent = "具体资产 " + active.length + " 项";
   el("detail-remainder").textContent = complete ? money(total - allocated) : "—";
   el("detail-items").innerHTML = active.map(({category,item}) => {
     const share = complete && total > 0 ? percent(item.amount / total * 100) : "—";
     return '<article class="card position-card" data-position="' + item.id + '" data-position-category="' + category.id +
-      '"><div class="position-head"><div><h3>' + escapeHtml(item.name) + '</h3>' +
+      '"><label class="batch-choice"><input type="checkbox" aria-label="选择' + escapeHtml(category.name + " · " + item.name) +
+      '"></label><div class="position-head"><div><h3>' + escapeHtml(item.name) + '</h3>' +
       (node.children ? '<p class="section-copy">' + escapeHtml(category.name) + '</p>' : '') +
       '</div><div class="position-tools">' +
       positionIcon("edit","编辑" + item.name,'<path d="M14 5l5 5M4 20l4.5-1 11-11a2 2 0 0 0-4-4l-11 11L4 20z"/>') +
@@ -234,6 +238,7 @@ function openAssetDetails(id) {
 }
 
 function backFromAssetDetails() {
+  if (batching) return setBatchMode(false);
   const origin = detailsCategory;
   showPage("assets");
   detailsCategory = null;
@@ -316,38 +321,46 @@ function applyPositionDialog() {
   }
   const updated = {id:item?.id ?? newPositionId(),name,amount,...(deleting ? {archived:true} : {})};
   recordAmountEdit();
-  positionsDraft ??= copy(record().positions);
-  const positions = positionsDraft[category] ??= [];
-  const index = item ? positions.findIndex(entry => entry.id === item.id) : positions.length;
-  positions[index] = updated;
-  trackMovement(category,current,"edit");
-  trackMovement(category,nextTotal,allocation ? "allocate" : kind === "edit" && oldAmount === amount ? "rename" : kind,updated,oldAmount);
-  setCategoryAmountDraft(category,nextTotal);
+  const movement = allocation ? "allocate" : kind === "edit" && oldAmount === amount ? "rename" : kind;
+  updatePositionDraft(category,current,nextTotal,movement,updated,item);
   closeDetailOverlay();
-  if (!deleting && saveDetailCategory(category)) {
-    undoAmountEdits.at(-1).autoCategory = category;
-    markDetailSave(category);
-  }
+  if (!deleting) autoSaveDetails(new Set([category]));
   renderAssetDetails();
   const target = deleting ? el("detail-add") : el("detail-items").querySelector('[data-position="' + updated.id + '"] [data-position-action="edit"]');
   target?.focus({preventScroll:true});
 }
 
-function saveDetailCategory(category) {
-  const amount = categoryDraftAmount(category);
-  if (amount === null) return false;
-  trackMovement(category,amount,"edit");
+function updatePositionDraft(category, current, nextTotal, kind, updated, item) {
+  positionsDraft ??= copy(record().positions);
+  const positions = positionsDraft[category] ??= [];
+  const index = item ? positions.findIndex(entry => entry.id === item.id) : positions.length;
+  positions[index] = updated;
+  trackMovement(category,current,"edit");
+  trackMovement(category,nextTotal,kind,updated,item?.amount ?? 0);
+  setCategoryAmountDraft(category,nextTotal);
+}
+
+function autoSaveDetails(categories) {
+  if (saveDetailCategories(categories)) undoAmountEdits.at(-1).autoCategories = categories;
+}
+
+function saveDetailCategories(categories) {
   const next = copy(state);
   const active = next[state.mode];
-  active.amounts[category] = amount;
-  if (positionsDraft) {
-    if (positionsDraft[category]) active.positions[category] = copy(positionsDraft[category]);
-    else delete active.positions[category];
+  for (const category of categories) {
+    const amount = categoryDraftAmount(category);
+    if (amount === null) return false;
+    trackMovement(category,amount,"edit");
+    active.amounts[category] = amount;
+    if (positionsDraft) {
+      if (positionsDraft[category]) active.positions[category] = copy(positionsDraft[category]);
+      else delete active.positions[category];
+    }
   }
-  const movements = pendingMovements.filter(event => event.category === category);
-  active.movements = active.movements.concat(movements);
+  active.movements.push(...pendingMovements.filter(event => categories.has(event.category)));
   if (!save(next,true)) return false;
-  resetCategoryDrafts(new Set([category]));
+  resetCategoryDrafts(categories);
+  categories.forEach(markDetailSave);
   notify("资产金额已自动保存");
   return true;
 }
@@ -378,6 +391,7 @@ function openClearDialog(target, trigger) {
     history:["清空动账记录","将删除「" + scope + "」当前显示的全部动账记录。现有资产与金额保持原值。"],
     archive:["清空已删除项目","将永久移除「" + scope + "」及下级分类中已删除的资产项目。其已保存的动账记录仍可从分类历史查看。"]
   };
+  el("clear-confirm").textContent = "确认清空";
   el("clear-title").textContent = messages[target][0];
   el("clear-copy").textContent = messages[target][1] + " 此操作无法撤销。";
   el("clear-error").hidden = true;
@@ -413,6 +427,7 @@ function removeArchivedPositions(positions, ids) {
 }
 
 function confirmClear() {
+  if (clearTarget === "batch") return deleteSelectedPositions();
   const target = clearTarget;
   const next = copy(state);
   const active = next[state.mode];
@@ -456,10 +471,10 @@ function bindAssetDetails() {
     event.preventDefault();
     applyPositionDialog();
   });
-  for (const id of ["position-close","position-cancel","movement-close","movement-cancel","clear-close","clear-cancel","transfer-close","transfer-cancel"]) {
+  for (const id of ["position-close","position-cancel","movement-close","movement-cancel","clear-close","clear-cancel","transfer-close","transfer-cancel","remainder-close","remainder-cancel"]) {
     el(id).addEventListener("click",closeDetailOverlay);
   }
-  for (const id of ["position-overlay","movement-overlay","clear-overlay","transfer-overlay"]) {
+  for (const id of ["position-overlay","movement-overlay","clear-overlay","transfer-overlay","remainder-overlay"]) {
     el(id).addEventListener("click",event => {
       if (event.target.id === id) closeDetailOverlay();
     });

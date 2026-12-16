@@ -1,13 +1,13 @@
-# 投资账本 2.4.13 · 安卓完整工程
+# 投资账本 2.4.14 · 安卓完整工程
 
-- 应用 ID 为 `app.assetledger.wallet`，版本号为 2.4.13，versionCode 为 29。
+- 应用 ID 为 `app.assetledger.wallet`，版本号为 2.4.14，versionCode 为 30。
 - 最低系统版本为 Android 7.0（API 24）。界面和本机 OCR 依赖较新的 Android System WebView。
 - 旧版 2.4.5 的应用 ID 为 `app.assetledger.mobile`。新安装包采用独立 ID 和新签名。Java 命名空间仍为 `app.assetledger.mobile`。
 - 旧原生 Java 工程未找回。本工程从原安装包的原生代码及 XML 恢复并整理 Java 源码，重建工程结构和构建配置，再将网页 2.4.13 与安卓离线接口整合。源文件中的注释及局部变量名不保证与最初版本相同。
 
 ## 安装和账本迁移
 
-已安装同签名 2.4.6 至 2.4.12「投资账本」的用户可直接覆盖升级，无需卸载或重新导入。以下步骤仅用于从 2.4.5「资产账本」迁移。
+已安装同签名 2.4.6 至 2.4.13「投资账本」的用户可直接覆盖升级，无需卸载或重新导入。以下步骤仅用于从 2.4.5「资产账本」迁移。
 
 1. 请保留旧版「资产账本」。先保存未提交的金额，再进入设置，导出 JSON 备份。
 2. 安装「投资账本」。新版与旧版可同时保留。新应用不会自动读取旧应用私有数据。
@@ -40,7 +40,7 @@
 python3 tools/assemble.py --sdk "/path/to/Android/Sdk" --keystore "/path/to/投资账本.keystore"
 ```
 
-Windows 可以用 `py` 代替 `python3`。没有设置 LEDGER_STORE_PASSWORD 时由 apksigner 在本机提示输入。脚本读取 app/build.gradle 中的版本与应用 ID，编译 Java、资源和 DEX，打包并签名，再校验签名与文件内容。默认输出 `build/投资账本-2.4.13.apk`。若文件已存在，请先备份或用 `--output` 另选输出路径。本脚本针对当前无第三方原生依赖的工程，添加原生依赖时请改用 Gradle。
+Windows 可以用 `py` 代替 `python3`。没有设置 LEDGER_STORE_PASSWORD 时由 apksigner 在本机提示输入。脚本读取 app/build.gradle 中的版本与应用 ID，编译 Java、资源和 DEX，打包并签名，再校验签名与文件内容。默认输出 `build/投资账本-2.4.14.apk`。若文件已存在，请先备份或用 `--output` 另选输出路径。本脚本针对当前无第三方原生依赖的工程，添加原生依赖时请改用 Gradle。
 
 ## 版本维护
 

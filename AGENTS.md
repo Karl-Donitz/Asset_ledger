@@ -14,7 +14,7 @@
 | 任务 | 入口与职责 |
 | --- | --- |
 | 网页、状态、分类、仓位、设置 | `web/dist/client/index.html` 含 HTML、CSS、内联主逻辑及更新日志。当前 `dist/` 就是维护的源码，保留脚本加载顺序和共享作用域。 |
-| 金额与明细 | 同目录的 `amount-edits.js` 管撤销与重做，`asset-details.js` 管项目、自动保存与导入计划，`movement-history.js` 管动账，`position-transfer.js` 管转移。 |
+| 金额与明细 | 同目录的 `amount-edits.js` 管撤销与重做，`asset-details.js` 管项目、自动保存与导入计划，`movement-history.js` 管动账，`position-transfer.js` 管转移，`detail-actions.js` 管批量选择、批量删除和未分配金额操作。 |
 | 截图导入 | `asset-ocr.mjs`、`ocr/` 管本机识图，`screenshot-import.js` 管任务和分类回填，`import-category-picker.js` 管分类菜单。保留离线语言包和许可文件。 |
 | 卡片与列表 | `import-deck.js` 管手势、切换和底部面板，`deck-canvas.js` 绘制整组卡片。样式和容器在 `index.html`。 |
 | 联网接口 | `web/local.mjs` 是本地启动器。`web/dist/server/index.js` 处理 `/api/ocr-review`，`stock-style.mjs` 负责共同提示词和财报校验。 |
@@ -92,6 +92,8 @@ cmp web/dist/server/stock-style.mjs "$a/stock-style.mjs"
 | 动画 | 在 320、360 和 810 像素宽度下，测短卡、长理由、长名称、慢滑松手、快速连滑、反向与取消。比对静态和画布交接帧，往返列表后检查金额、选中项和滚动位置。 |
 
 ### Android 与发布
+
+- 每次发布前，先交付变更和验证结果供用户审核。用户明确同意后，更新版本和应用内更新日志，推送对应版本到 GitHub，同步可访问的本地检出（优先 `git pull --ff-only`，保留本地修改），并自动创建对应版本的 GitHub Release。同步更新 GPT 中已有的「资产账本 · 手机预览」个人站点，保留原网址、访问权限和站点配置，确认部署成功。Release 正文使用该版本最新一条更新日志的原文。核对远端提交、标签、Release 和本地同步结果。无法访问的设备或仓库需明确说明。
 
 - 参考 `android/README.md`。使用 JDK 17 或 21、SDK Platform 35、Build Tools 35.0.0。调试构建用 `(cd android && ./gradlew :app:assembleDebug)`。Windows 在安卓目录用 `gradlew.bat :app:assembleDebug`。首次构建可能需要下载 Gradle 依赖。
 - 保留应用 ID `app.assetledger.wallet` 和 Java 命名空间 `app.assetledger.mobile` 的差异。发布时沿用 2.4.6 起的原签名。2.4.5 使用旧应用 ID，需要导出再导入。缺少原签名时明确说明，禁止自行换签或建议卸载旧版。

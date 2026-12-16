@@ -49,10 +49,10 @@ function pruneAmountEdits(ids) {
     for (let i = stack.length - 1; i >= 0; i--) {
       const snapshot = stack[i];
       if (snapshot.transfer) {
-        if (ids.has(snapshot.transfer.source) || ids.has(snapshot.transfer.target)) stack.splice(i,1);
+        if (snapshot.transfer.some(move => ids.has(move.source) || ids.has(move.target))) stack.splice(i,1);
         continue;
       }
-      if (ids.has(snapshot.autoCategory)) {
+      if (snapshot.autoCategories && [...snapshot.autoCategories].some(id => ids.has(id))) {
         stack.splice(i,1);
         continue;
       }
@@ -84,7 +84,7 @@ function restoreAmountDraft(snapshot, direction, scope) {
   positionsDraft = {};
   const rebase = new Set();
   for (const {id} of nodes) {
-    const usingSnapshot = (!scope || scope === id) && Object.hasOwn(snapshot.amounts,id);
+    const usingSnapshot = (!scope || scope.has(id)) && Object.hasOwn(snapshot.amounts,id);
     const source = usingSnapshot ? snapshot : prior;
     if (usingSnapshot && (source.generation !== amountSaveGeneration ||
         (source.categoryGenerations.get(id) ?? 0) !== (detailSaveGenerations.get(id) ?? 0))) rebase.add(id);
@@ -96,8 +96,8 @@ function restoreAmountDraft(snapshot, direction, scope) {
   if (!Object.keys(amountDraft).length && JSON.stringify(positionsDraft) === JSON.stringify(record().positions)) {
     amountDraft = null;
   }
-  const movements = scope ? prior.movements.filter(event => event.category !== scope)
-    .concat(snapshot.movements.filter(event => event.category === scope)) : snapshot.movements;
+  const movements = scope ? prior.movements.filter(event => !scope.has(event.category))
+    .concat(snapshot.movements.filter(event => scope.has(event.category))) : snapshot.movements;
   pendingMovements = movements.filter(event => byId[event.category] && !rebase.has(event.category));
   trackedAmounts.clear();
   for (const event of pendingMovements) trackedAmounts.set(event.category,event.after);
@@ -155,9 +155,9 @@ function replayAmountEdit(undo) {
   const snapshot = from.at(-1);
   if (!snapshot) return;
   if (snapshot.transfer) {
-    const {source,target,itemId} = snapshot.transfer;
+    const moves = undo ? snapshot.transfer.map(move => ({...move,source:move.target,target:move.source})) : snapshot.transfer;
     try {
-      commitPositionTransfer(undo ? target : source,undo ? source : target,itemId);
+      commitTransfers(moves);
     } catch (error) {
       notify(error.message);
       return;
@@ -172,11 +172,11 @@ function replayAmountEdit(undo) {
   }
   from.pop();
   const current = captureAmountDraft();
-  const category = snapshot.autoCategory;
-  current.autoCategory = category;
+  const categories = snapshot.autoCategories;
+  current.autoCategories = categories;
   to.push(current);
-  restoreAmountDraft(snapshot,undo ? "undo" : "redo",category);
-  if (category && saveDetailCategory(category)) markDetailSave(category);
+  restoreAmountDraft(snapshot,undo ? "undo" : "redo",categories);
+  if (categories) saveDetailCategories(categories);
 }
 
 function closeLedgerSettings() {

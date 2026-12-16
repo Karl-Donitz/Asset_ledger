@@ -1,12 +1,24 @@
-let transferSource = null;
+let transferItems = null;
 
 function openPositionTransfer(category, itemId, trigger) {
   const item = activePositions(category).find(entry => entry.id === itemId);
   if (!item) return;
   const node = byId[category];
-  transferSource = {category,itemId};
-  el("transfer-context").textContent = item.name + " · 当前分类 " +
-    [...node.parents].reverse().map(id => byId[id].name).concat(node.name).join(" / ");
+  const path = [...node.parents].reverse().map(id => byId[id].name).concat(node.name).join(" / ");
+  openTransfer([{source:category,itemId}],trigger,"转移资产分类",item.name + " · 当前分类 " + path);
+}
+
+function openTransfer(items, trigger, title, context) {
+  transferItems = items;
+  el("transfer-title").textContent = title;
+  el("transfer-context").textContent = context;
+  const amounts = el("transfer-amounts");
+  amounts.hidden = items !== null;
+  el("transfer-total").hidden = items !== null;
+  if (!items) {
+    renderRemainderFields(amounts,true);
+    updateTransferTotal();
+  }
   el("transfer-error").hidden = true;
   for (let level = 2; level <= 4; level++) {
     const field = el("transfer-category-" + level);
@@ -15,7 +27,17 @@ function openPositionTransfer(category, itemId, trigger) {
   }
   renderTransferLevels();
   detailOverlay = "transfer-overlay";
-  showDialog(detailOverlay,trigger,"transfer-category-2");
+  showDialog(detailOverlay,trigger,items ? "transfer-category-2" : "transfer-title");
+}
+
+function updateTransferTotal() {
+  const total = el("transfer-total");
+  try {
+    const amounts = readRemainderFields(el("transfer-amounts"),true);
+    total.textContent = "合计转出 " + money(amounts.reduce((sum,entry) => sum + entry.amount,0));
+  } catch (error) {
+    total.textContent = error.message;
+  }
 }
 
 function renderTransferLevels() {
@@ -64,68 +86,90 @@ function transferDestination() {
   return {target:target.id,additions};
 }
 
-function commitPositionTransfer(source, target, itemId, additions = []) {
-  if (source === target) throw Error("请选择不同的目标分类。");
-  const item = activePositions(source).find(entry => entry.id === itemId);
-  if (!item) throw Error("找不到要转移的资产。");
-  const sourceAmount = categoryDraftAmount(source);
-  const targetAmount = categoryDraftAmount(target);
-  if (sourceAmount === null || targetAmount === null) throw Error("请先修正来源或目标分类的未保存金额。");
-  if (targetAmount + item.amount > maxAmount) throw Error("转移后目标分类的本级金额超过可录入上限。");
-  if (activePositions(target).some(entry => positionKey(entry.name) === positionKey(item.name))) {
-    throw Error("目标分类已有同名资产。请先修改名称。");
-  }
-
+// Stage both legs of every move against the same copy. A failed move or write
+// must leave all balances, drafts, positions and newly requested categories intact.
+function commitTransfers(moves, additions = []) {
+  if (!moves.length) throw Error("请输入要转移的金额。");
   const next = copy(state);
   const active = next[state.mode];
-  const scope = new Set([source,target]);
+  const scope = new Set(moves.flatMap(move => [move.source,move.target]));
   active.categories.added.push(...additions);
   const catalog = buildCatalog(active.categories);
-  const beforePositions = draftPositions();
   const now = Date.now();
-  active.movements.push(...copy(pendingMovements.filter(event => scope.has(event.category))));
-  for (const [id,before,change,kind] of [
-    [source,sourceAmount,-item.amount,"transferOut"],
-    [target,targetAmount,item.amount,"transferIn"]
-  ]) {
+  const fields = id => {
     const node = catalog.byId[id];
-    const fields = {category:id,categoryName:node.name,parents:node.parents,at:now};
+    return {category:id,categoryName:node.name,parents:node.parents,at:now};
+  };
+  active.movements.push(...copy(pendingMovements.filter(event => scope.has(event.category))));
+  for (const id of scope) {
+    if (!catalog.byId[id]) throw Error("找不到来源或目标分类。");
+    const before = categoryDraftAmount(id);
+    if (before === null) throw Error("请先修正来源或目标分类的未保存金额。");
     const tracked = trackedAmounts.get(id) ?? (active.amounts[id] || 0);
-    if (tracked !== before) active.movements.push({...fields,kind:"edit",before:tracked,after:before});
-    active.movements.push({...fields,kind,before,after:before + change,
-      item:item.id,itemName:item.name,itemBefore:item.amount,itemAfter:item.amount});
-    active.amounts[id] = before + change;
-    const entries = copy(beforePositions[id] ?? []);
-    active.positions[id] = id === source ? entries.filter(entry => entry.id !== itemId) : [...entries,copy(item)];
+    if (tracked !== before) active.movements.push({...fields(id),kind:"edit",before:tracked,after:before});
+    active.amounts[id] = before;
+    active.positions[id] = copy(draftPositions()[id] ?? []);
+  }
+
+  for (const {source,target,itemId,amount} of moves) {
+    if (source === target) throw Error("来源与目标分类相同，请另选目标分类。");
+    let value = amount;
+    let itemFields = {};
+    if (itemId) {
+      const entries = active.positions[source];
+      const index = entries.findIndex(entry => entry.id === itemId && !entry.archived);
+      if (index < 0) throw Error("找不到要转移的资产。");
+      const item = entries[index];
+      if (activePositions(target,active.positions).some(entry => positionKey(entry.name) === positionKey(item.name))) {
+        throw Error("目标分类已有同名资产「" + item.name + "」。请先修改名称。");
+      }
+      value = item.amount;
+      itemFields = {item:item.id,itemName:item.name,itemBefore:value,itemAfter:value};
+      entries.splice(index,1);
+      active.positions[target].push(item);
+    } else if (!Number.isSafeInteger(value) || value <= 0 ||
+        value > active.amounts[source] - positionTotal(source,active.positions)) {
+      throw Error("转出金额必须大于零且不能超过未分配余额。");
+    }
+    if (active.amounts[target] + value > maxAmount) throw Error("转移后目标分类的本级金额超过可录入上限。");
+    for (const [id,change,kind] of [[source,-value,"transferOut"],[target,value,"transferIn"]]) {
+      const before = active.amounts[id];
+      active.amounts[id] += change;
+      active.movements.push({...fields(id),...itemFields,kind,before,after:active.amounts[id]});
+    }
   }
   const collapsed = groupedCategoryIds().every(id => folded.legend.has(id));
   if (!save(next,true)) throw Error("保存失败，资产尚未转移。请重试。");
   resetCategoryDrafts(scope);
   scope.forEach(markDetailSave);
   if (collapsed) groupedCategoryIds().forEach(id => folded.legend.add(id));
-  return catalog.byId[target].name;
 }
 
 function submitPositionTransfer(event) {
   event.preventDefault();
-  const {category,itemId} = transferSource;
   let name;
   try {
     const {target,additions} = transferDestination();
-    name = commitPositionTransfer(category,target,itemId,additions);
-    recordTransferEdit({source:category,target,itemId});
+    const sources = transferItems ?? readRemainderFields(el("transfer-amounts"),true)
+      .filter(entry => entry.amount > 0).map(({source,amount}) => ({source,amount}));
+    const moves = sources.map(entry => ({...entry,target}));
+    commitTransfers(moves,additions);
+    recordTransferEdit(moves);
+    name = byId[target].name;
   } catch (error) {
     el("transfer-error").textContent = error.message;
     el("transfer-error").hidden = false;
     return;
   }
   closeDetailOverlay();
-  renderAssetDetails();
+  if (batching) setBatchMode(false);
+  else renderAssetDetails();
   el("detail-heading").focus({preventScroll:true});
-  notify("资产已转移至「" + name + "」");
+  notify((transferItems ? "资产" : "未分配金额") + "已转移至「" + name + "」");
 }
 
 function bindPositionTransfer() {
+  el("transfer-amounts").addEventListener("input",updateTransferTotal);
   el("transfer-destination").addEventListener("change",event => {
     const level = Number(event.target.dataset.transferLevel);
     if (!level) return;
@@ -136,6 +180,6 @@ function bindPositionTransfer() {
     el("transfer-error").hidden = true;
     renderTransferLevels();
   });
-  el("transfer-destination").addEventListener("input",() => { el("transfer-error").hidden = true; });
+  el("transfer-form").addEventListener("input",() => { el("transfer-error").hidden = true; });
   el("transfer-form").addEventListener("submit",submitPositionTransfer);
 }

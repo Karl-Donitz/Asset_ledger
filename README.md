@@ -15,7 +15,7 @@
 准备 Node.js 22 或更高版本。在仓库根目录运行以下命令，无需安装 npm 依赖。
 
 ```sh
-node web/local.mjs
+node "Asset ledger web/local.mjs"
 ```
 
 打开 <http://127.0.0.1:8787/>，即可查看示例账本。直接双击 HTML 文件可能导致本机识图模块无法加载。
@@ -24,22 +24,24 @@ node web/local.mjs
 
 1. 在「总览」切换「按大类」和「按明细」，展开债券或证券，查看各子类占比。
 2. 在「仓位上限」点开「长债」，切换计算基数，观察可用额度怎样变化。
-3. 进入「资产明细」，点分类名称打开项目页，新增一项资产，试着记录一次收入并查看动账记录。
+3. 进入「资产明细」，点分类名称打开项目页。点方框加号新增资产，点时钟查看动账记录。
+
+点「保存」左侧的勾选列表可批量编辑。勾选项目后，在底部操作栏点垃圾桶删除或点双向箭头转移。删除后请点「保存」。分类合计卡片中的铅笔和双向箭头分别用于编辑和转移未分配金额。
 
 准备正式记账时，点右上角的 **使用我的账本**。示例数据与个人账本分开保存，可随时切换。
 
 ### 在 Android 上运行
 
-直接下载Releases即可运行。想要使用联网识别功能，记得在右上角设置中配置API（目前支持Deepseek和Gemini）
+可从 [Releases](../../releases) 选择附带已签名 APK 的版本。联网识别需在设置中配置 DeepSeek 或 Gemini 的 API 密钥。
 
-用 Android Studio 打开 `android/`，选择 JDK 17 或 21，安装 Android SDK Platform 35 和 Build Tools 35.0.0。也可以在仓库根目录构建调试版。
+用 Android Studio 打开 `Asset ledger android/`，选择 JDK 17 或 21，安装 Android SDK Platform 35 和 Build Tools 35.0.0。也可以在仓库根目录构建调试版。
 
 ```sh
-cd android
-./gradlew :app:assembleDebug
+cd "Asset ledger android"
+bash gradlew :app:assembleDebug
 ```
 
-Windows 使用 `gradlew.bat :app:assembleDebug`。最低支持 Android 7.0，建议保持 Android System WebView 更新。安装后可离线记账和本机识图。发行版签名、覆盖升级及旧版迁移见 [Android 工程说明](android/README.md)。
+Windows 使用 `gradlew.bat :app:assembleDebug`。最低支持 Android 7.0，建议保持 Android System WebView 更新。安装后可离线记账和本机识图。发行版签名、覆盖升级及旧版迁移见 [Android 工程说明](Asset%20ledger%20android/README.md)。
 
 ## 仓位上限怎么计算
 
@@ -90,7 +92,7 @@ Windows 使用 `gradlew.bat :app:assembleDebug`。最低支持 Android 7.0，建
 
 ## 联网设置与数据备份
 
-- **网页端**可在启动进程的环境中设置 `DEEPSEEK_API_KEY` 或 `GEMINI_API_KEY`。本地启动器仅供本机使用，详见 [网页运行说明](web/使用说明.md)。
+- **网页端**可在启动进程的环境中设置 `DEEPSEEK_API_KEY` 或 `GEMINI_API_KEY`。本地启动器仅供本机使用，详见 [网页运行说明](Asset%20ledger%20web/使用说明.md)。
 - **Android 端**在「设置 → 联网请求密钥」中配置所用模型。密钥由设备加密保存，迁移设备后需重新配置。
 - **联网前**建议裁掉截图中的姓名、账号、卡号等信息。模型可能识别错行或误判币种，入账前请核对人民币金额。分类建议仅供整理账本参考。
 
@@ -98,6 +100,6 @@ Windows 使用 `gradlew.bat :app:assembleDebug`。最低支持 Android 7.0，建
 
 ## 参与开发
 
-网页界面和本机识图位于 [web/dist/client](web/dist/client/)，联网接口和分类规则位于 [web/dist/server](web/dist/server/)。安卓端使用 WebView 加载[随包资源](android/app/src/main/assets/ledger/)，并通过原生接口完成选图、导出和密钥管理。
+网页界面和本机识图位于 [web/dist/client](Asset%20ledger%20web/dist/client/)，联网接口和分类规则位于 [web/dist/server](Asset%20ledger%20web/dist/server/)。安卓端使用 WebView 加载[随包资源](Asset%20ledger%20android/app/src/main/assets/ledger/)，并通过原生接口完成选图、导出和密钥管理。
 
 提交共用功能改动前，请按 [AGENTS.md](AGENTS.md) 检查两端的一致性，保留安卓专属的离线入口。提交问题时请附平台、版本、复现步骤和脱敏示例。请勿提交真实账本、持仓截图、API 密钥、签名文件或密码。
