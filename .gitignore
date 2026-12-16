@@ -1,0 +1,43 @@
+# Source Code 根目录。网页端 dist/、离线 OCR 和 Gradle Wrapper 都需要提交。
+# 发布包和根目录的源码压缩包
+/*.zip
+*.apk
+*.aab
+*.idsig
+
+# 本地配置、模型凭据和签名资料
+.env
+.env.*
+!.env.example
+local.properties
+*.properties.local
+keystore.properties
+key.properties
+signing.properties
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.pem
+*.key
+
+# 应用导出的账本和动账记录（包括同名下载副本）
+asset-ledger-backup*.json
+动账记录*.csv
+*.sqlite
+*.sqlite3
+*.db
+*.db-wal
+*.db-shm
+
+# 开发环境和构建缓存
+.gradle/
+.idea/
+*.iml
+build/
+node_modules/
+__pycache__/
+*.pyc
+*.log
+.DS_Store
+Thumbs.db

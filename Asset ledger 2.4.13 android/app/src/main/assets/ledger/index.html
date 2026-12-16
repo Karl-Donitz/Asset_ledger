@@ -1,0 +1,2550 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#f2f4f0">
+<title>资产账本</title>
+<style id="ledger-styles">
+:root {
+  --bg:#f2f4f0; --paper:#fff; --ink:#172c24; --muted:#54675e; --line:#e3e9e3;
+  --forest:#113c30; --green:#267352; --mint:#d9ebdf; --rust:#a9422f; --amber:#f2dfb9;
+}
+* { box-sizing:border-box }
+[hidden] { display:none !important }
+body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.5 system-ui, "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif }
+button,input,select { font:inherit }
+button { color:inherit; cursor:pointer }
+button:focus-visible,input:focus-visible,select:focus-visible { outline:2px solid #287b58; outline-offset:3px }
+button,input { -webkit-tap-highlight-color:transparent }
+button:disabled { cursor:default; opacity:.5 }
+h1,h2,h3,p,dl,dd { margin:0 }
+.wrap { max-width:1016px; margin:0 auto; padding:0 22px }
+.header { display:flex; align-items:center; justify-content:space-between; gap:12px; padding-top:24px; padding-bottom:20px }
+.brand { display:flex; align-items:center; gap:11px; min-width:0 }
+.logo { display:grid; place-items:center; width:39px; height:39px; border-radius:13px; background:var(--forest); flex:none }
+.logo span { width:19px; height:16px; border-radius:4px; border:1.5px solid #e0f3df; position:relative }
+.logo span:before { content:""; position:absolute; left:3px; right:3px; top:4px; border-top:1.5px solid #c1dcbf }
+.logo span:after { content:""; position:absolute; left:3px; width:7px; top:8px; border-top:1.5px solid #c1dcbf }
+h1 { font-size:20px; font-weight:760; white-space:nowrap; letter-spacing:.04em }
+.mode { display:flex; align-items:center; gap:9px; margin-left:auto; white-space:nowrap; font-size:12px }
+.mode-tag { color:#725520; background:#f6ead2; border-radius:999px; padding:4px 8px }
+.mode-tag.personal { color:var(--green); background:var(--mint) }
+.text-button { border:0; background:transparent; color:var(--green); padding:8px 4px; min-height:40px; font-weight:670 }
+.main { padding-bottom:calc(93px + env(safe-area-inset-bottom, 0px)) }
+.top-grid { display:grid; grid-template-columns:.88fr 1.12fr; gap:16px; align-items:stretch }
+.hero { min-width:0; min-height:231px; position:relative; display:flex; flex-direction:column; align-items:flex-start; overflow:hidden; padding:24px; border-radius:23px; background:linear-gradient(120deg,#12372d,#1d5340); color:#f2f7f0 }
+.hero:after { content:""; position:absolute; width:230px; height:230px; border-radius:50%; right:-111px; top:-77px; border:1px solid #a3cdab44; box-shadow:0 0 0 23px #a3cdab13,0 0 0 46px #a3cdab10,0 0 0 69px #a3cdab0a; pointer-events:none }
+.hero > * { z-index:1 }
+.hero-label { color:#d1e2d5; letter-spacing:.05em }
+.hero-number { font-size:clamp(26px,4.5vw,42px); line-height:1.12; font-weight:690; letter-spacing:-.04em; margin:11px 0 12px; overflow-wrap:anywhere; font-variant-numeric:tabular-nums }
+.hero-number.long { font-size:clamp(25px,4.9vw,36px) }
+.hero-currency { font-size:.57em; margin-right:5px; color:#bddeca; font-weight:550 }
+.hero-note { color:#d7e8dc; font-size:12px; margin-bottom:18px }
+.hero-action { margin-top:auto; border:0; border-radius:11px; background:#e5efdc; color:#194132; padding:9px 14px; min-height:40px; font-weight:720; display:inline-flex; align-items:center; gap:8px }
+.pencil { display:inline-block; position:relative; flex:none; width:12px; height:4px; border:1px solid currentColor; border-radius:1px; transform:rotate(-43deg) }
+.pencil:before { content:""; position:absolute; left:-4px; top:-1px; border-right:3px solid currentColor; border-top:2px solid transparent; border-bottom:2px solid transparent }
+.card { background:var(--paper); border:1px solid var(--line); border-radius:23px }
+.distribution { padding:17px 19px }
+.card-head,.section-head,.form-head { display:flex; align-items:center; justify-content:space-between; gap:10px }
+h2 { font-size:17px; letter-spacing:.025em }
+.segment { display:inline-flex; gap:3px; padding:3px; border-radius:10px; background:#edf2ed }
+.segment button { border:0; border-radius:8px; background:none; padding:6px 9px; min-height:33px; font-size:12px; color:var(--muted); white-space:nowrap }
+.segment button[aria-pressed=true] { background:#fff; color:var(--forest); box-shadow:0 1px 3px #12322918; font-weight:700 }
+.chart-layout { display:grid; grid-template-columns:minmax(114px, .72fr) minmax(0, 1.28fr); gap:16px; align-items:center; padding-top:14px }
+.donut { position:relative; width:100%; max-width:154px; aspect-ratio:1; min-height:114px; margin:0 auto }
+.donut canvas { display:block; width:100%; height:auto }
+.donut-inside { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; flex-direction:column; pointer-events:none; gap:1px }
+.donut-inside strong { font-size:18px; font-variant-numeric:tabular-nums }
+.donut-inside span { color:var(--muted); font-size:11px; max-width:65%; text-align:center }
+.legend { display:grid; gap:2px; min-width:0 }
+.legend-item { display:grid; grid-template-columns:8px minmax(0,1fr) auto; align-items:center; gap:7px; text-align:left; width:100%; background:transparent; border:0; border-radius:8px; padding:5px 5px; min-height:38px }
+.legend-item[aria-pressed=true] { background:#eaf2ea }
+.dot { display:inline-block; width:8px; height:8px; border-radius:50%; flex:none }
+.legend-name { font-size:12px; line-height:1.35; overflow-wrap:anywhere }
+.legend-amount { text-align:right; font-size:12px; font-weight:680; line-height:1.3; font-variant-numeric:tabular-nums }
+.legend-amount small { font-size:10px; display:block; font-weight:500; color:var(--muted) }
+.legend-row { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; min-width:0 }
+.legend-children { margin-left:9px; padding-left:4px; border-left:1px solid var(--line) }
+.legend-children .legend-item { min-height:32px }
+.legend-children .legend-amount small { display:none }
+.fold-button { display:inline-grid; place-items:center; flex:none; width:36px; min-height:38px; padding:0; border:0; border-radius:8px; background:none; color:var(--green) }
+.fold-button::after { content:""; width:7px; height:7px; border-right:1.6px solid currentColor; border-bottom:1.6px solid currentColor; transform:rotate(-45deg) }
+.fold-button[aria-expanded=true]::after { transform:translateY(-2px) rotate(45deg) }
+.fold-button:hover { background:#eaf2ea }
+.limits { margin-top:21px }
+.section-head { align-items:flex-start; margin:0 0 11px }
+.section-copy { margin-top:3px; color:var(--muted); font-size:12px }
+.filters { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px }
+.filters button { min-height:36px; border:1px solid #dce6dc; background:#fff; border-radius:999px; padding:6px 13px; font-size:12px }
+.filters button[aria-pressed=true] { background:var(--forest); border-color:var(--forest); color:#fff; font-weight:660 }
+.limit-list { display:grid; gap:9px; align-items:start }
+.limit-group { padding:0 13px; min-width:0 }
+.limit-row { --indent:0px; display:block; text-align:left; width:100%; border:0; border-radius:0; background:transparent; padding:12px 2px 12px calc(2px + var(--indent)) }
+.limit-entry { display:flex; align-items:flex-start; border-top:1px solid #edf0eb }
+.limit-group > .limit-entry:first-child { border-top:0 }
+.limit-entry .fold-button { margin:3px 0 0 2px }
+.limit-row:hover,.limit-row:focus-visible { background:#f8faf7 }
+.limit-row:focus-visible { border-radius:7px }
+.limit-row.depth-1 { --indent:14px }
+.limit-row.depth-2 { --indent:28px }
+.limit-top,.limit-bottom { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap }
+.limit-name { display:flex; align-items:center; gap:7px; font-weight:680; min-height:21px }
+.limit-name .dot { width:7px; height:7px }
+.limit-numbers { font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums }
+.limit-numbers strong { color:var(--ink); font-size:14px }
+.track { display:block; height:6px; width:100%; border-radius:6px; background:#eaf0e9; margin:7px 0 5px; overflow:hidden }
+.track > span { display:block; height:100%; border-radius:6px; background:#3d8a66 }
+.limit-row[data-status=over] .track > span { background:#bc5d43 }
+.limit-row[data-status=at] .track > span { background:#a47732 }
+.limit-bottom { font-size:11.5px; color:var(--muted); gap:2px 8px }
+.limit-status { font-weight:640; color:var(--green); font-variant-numeric:tabular-nums }
+[data-status=over] .limit-status { color:var(--rust) }
+[data-status=at] .limit-status { color:#80571d }
+[data-status=unset] .limit-status,[data-status=zero] .limit-status { color:var(--muted); font-weight:500 }
+.form-head { margin:0 0 12px }
+.icon-button { display:inline-grid; place-items:center; width:44px; height:44px; flex:none; padding:0; border:0; border-radius:11px; background:#e5ede5; color:var(--forest) }
+.icon-button svg { width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; pointer-events:none }
+.settings-head { display:flex; gap:12px; align-items:center; padding:24px 0 20px }
+.settings-head h2 { font-size:20px }
+.settings-list,.changelog { list-style:none; margin:0; padding:0 }
+.settings-list { overflow:hidden }
+.settings-list li + li .settings-row { border-top:1px solid var(--line) }
+.settings-row { display:flex; align-items:center; justify-content:space-between; gap:10px; width:100%; min-height:56px; padding:12px 17px; border:0; background:transparent; text-align:left; font-size:16px; font-weight:620 }
+.settings-row:hover,.settings-row:focus-visible { background:#f4f8f3 }
+.settings-row:focus-visible { outline-offset:-3px }
+.settings-version,.release-head time { color:var(--muted); font-size:13px; font-weight:500; font-variant-numeric:tabular-nums }
+.changelog { display:grid; gap:10px }
+.changelog > li { padding:14px 17px }
+.release-head { display:flex; justify-content:space-between; align-items:baseline; gap:8px; flex-wrap:wrap }
+.release-head h3 { font-size:16px }
+.release-items { margin:6px 0 0; padding-inline-start:20px }
+.release-items li + li { margin-top:4px }
+.form-head-actions { display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end }
+.form-head-actions button { padding-left:10px; padding-right:10px }
+.form-head-actions [aria-pressed=true] { background:#d5e8d9; box-shadow:inset 0 0 0 1px #8eb59a }
+.import-entry { display:flex; align-items:center; gap:11px; margin-bottom:12px; padding:9px 11px; background:#e9f0e9; border:1px solid var(--line); border-radius:14px }
+.import-entry .primary { display:flex; align-items:center; gap:9px; }
+.scan-icon { display:inline-block; width:16px; height:14px; border:1.5px solid currentColor; border-radius:4px; position:relative }
+.scan-icon::after { content:""; position:absolute; left:3px; right:3px; top:5px; border-top:1.5px solid currentColor }
+.import-entry #open-all-history { margin-left:auto }
+.primary,.secondary,.danger { border:0; border-radius:11px; font-weight:690; min-height:42px; padding:8px 14px; white-space:nowrap }
+.primary { background:var(--forest); color:#fff }
+.secondary { background:#eaf1ea; color:var(--forest) }
+.danger { background:#f8e9e4; color:#8a392a }
+.amount-form { display:grid; gap:12px }
+.amount-group { padding:2px 15px; min-width:0 }
+.amount-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(126px, min(40%, 230px)); gap:10px; align-items:center; padding:9px 0 9px var(--indent,0px); min-height:51px }
+.amount-row { border-top:1px solid #edf0eb }
+.amount-group > .amount-row:first-child { border-top:0 }
+.amount-row.depth-1 { --indent:14px }
+.amount-row.depth-2 { --indent:28px }
+.amount-row .label { display:flex; align-items:center; gap:7px; font-weight:620; min-width:0 }
+.label-text { min-width:0; overflow-wrap:anywhere }
+.amount-row .fold-button { margin-left:-7px; margin-right:-5px; width:30px; min-height:36px }
+.amount-row.group .label,.amount-row.group output { font-weight:740 }
+.amount-row output { text-align:right; font-variant-numeric:tabular-nums }
+.amount-row-tools { display:flex; justify-content:flex-end; align-items:center; gap:2px; grid-column:1/-1 }
+.detail-icon { display:inline-grid; place-items:center; width:44px; min-height:40px; flex:none; padding:0; border:0; border-radius:9px; background:#eaf1ea; color:var(--forest) }
+.detail-icon svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; pointer-events:none }
+.amount-row:not(.group) .amount-row-tools { grid-column:auto }
+.amount-row.has-row-tools { grid-template-columns:minmax(0,1fr) minmax(74px,32%) auto; column-gap:6px }
+.amount-row.group .amount-row-tools { grid-column:auto }
+.amount-group-label { min-width:0; display:flex; align-items:center; gap:5px }
+.amount-group-label .fold-button { flex:none; width:23px }
+.amount-row.group output { overflow-wrap:anywhere }
+.amount-row .amount-name-button { width:100% }
+.amount-row-tools .category-delete { background:#f9e8e4; color:#9a362b }
+.amount-row-tools .category-add,.add-root-category { background:#e8f3e9; color:#18583e }
+.add-root-category { display:flex; align-items:center; justify-content:center; gap:7px; width:100% }
+.add-root-category svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round }
+.clear-button { background:#af302c; color:#fff }
+.clear-button svg,.export-button svg { stroke-width:2 }
+.export-button { background:#e8f3e9; color:#18583e }
+.details-summary-head,.detail-archive-head { display:flex; justify-content:space-between; align-items:center; gap:8px }
+.detail-archive-head details { min-width:0; flex:1 }
+.detail-archive-head { align-items:flex-start }
+.detail-archive .clear-button { margin-top:1px }
+.details-summary { display:grid; gap:4px; padding:14px 17px; margin-bottom:12px }
+.details-total,.position-amount { font-size:20px; font-weight:720; font-variant-numeric:tabular-nums }
+.details-actions { display:flex; align-items:center; gap:7px; flex-wrap:wrap; margin-bottom:12px }
+.details-actions .primary { margin-left:auto }
+.position-list { display:grid; gap:9px }
+.position-card { padding:13px 15px; min-width:0 }
+.position-head,.history-head { display:flex; justify-content:space-between; align-items:center; gap:8px }
+.position-head h3,.history-head strong,.position-actions,.history-card { overflow-wrap:anywhere }
+.position-share { color:var(--muted); margin:5px 0 8px }
+.position-actions { display:flex; gap:5px; flex-wrap:wrap }
+.position-actions button { padding-inline:9px; min-height:38px }
+.detail-archive { margin-top:11px; padding:9px 15px }
+.detail-archive summary { cursor:pointer; color:var(--green); font-weight:650; padding-block:7px }
+.detail-archive ul,.history-entries { list-style:none; padding:0; margin:0 }
+.detail-archive li { display:flex; align-items:center; justify-content:space-between; gap:6px; padding-block:5px; border-top:1px solid var(--line); overflow-wrap:anywhere }
+.history-heading { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:12px }
+.history-heading h2 { flex:1; min-width:0; overflow-wrap:anywhere }
+.history-scope { margin-bottom:10px }
+.history-entries { display:grid; gap:8px }
+.history-row { position:relative; overflow:hidden; touch-action:pan-y pinch-zoom }
+.history-card { position:relative; padding:12px 14px; background:#fff; transform:translateX(var(--swipe,0px)); transition:transform 160ms ease }
+.history-row.swiping .history-card { transition:none; user-select:none }
+.history-row.open { --swipe:-112px }
+.history-actions { position:absolute; inset:0 0 0 auto; display:flex; width:112px }
+.history-actions button { width:56px; border:0; border-radius:0; padding:0; font-weight:650 }
+.history-actions button:focus-visible { outline-offset:-4px }
+.history-more { display:flex; align-items:center; gap:8px }
+.history-toggle { width:36px; min-height:36px; font-weight:700; font-size:16px }
+.amount-row[data-open-details] { cursor:pointer }
+.amount-name-button { border:0; background:none; color:inherit; padding:0; min-height:36px; text-align:left }
+@media (prefers-reduced-motion:reduce) { .history-card { transition:none } }
+.history-delta { color:var(--forest); flex:none; font-variant-numeric:tabular-nums }
+.check-field { display:flex; gap:7px; align-items:flex-start; margin:8px 0; color:var(--muted) }
+.check-field input { flex:none; margin:4px 0 0; accent-color:var(--green) }
+.import-position-fields { margin-top:6px; padding-top:5px; border-top:1px solid var(--line) }
+.import-position-fields .field { margin:4px 0; }
+.import-position-fields .field input,.import-position-fields .field select { min-height:40px; }
+.amount-editor { min-width:0 }
+.money-field { display:flex; align-items:center; min-width:0; gap:4px; padding:0 8px; background:#f5f7f3; border:1px solid #dbe4dc; border-radius:10px; color:var(--muted) }
+.money-field:focus-within { border-color:#408466; box-shadow:0 0 0 2px #d8eadc }
+.money-field input { min-width:0; width:100%; text-align:right; border:0; color:var(--ink); background:none; outline:none; padding:8px 0; font-variant-numeric:tabular-nums; font-size:16px }
+.money-field:has([aria-invalid=true]) { border-color:var(--rust) }
+.amount-adjust { display:none; margin-top:5px }
+.amount-editor:focus-within .amount-adjust { display:block }
+.amount-adjust-actions { display:flex; flex-wrap:wrap; gap:4px }
+.amount-adjust-actions button { flex:1; min-height:36px; padding:3px 5px; border:0; border-radius:8px; font-size:14px; font-weight:650 }
+.amount-adjust-entry { margin-top:6px }
+.amount-adjust-entry .money-field { padding-left:6px; padding-right:6px }
+.amount-adjust-entry .amount-adjust-actions { margin-top:4px }
+.amount-adjust-error { margin-top:4px; color:var(--rust); font-size:13px; overflow-wrap:anywhere }
+.form-error,.modal-error { color:var(--rust); font-size:12px; font-weight:600 }
+.form-actions { display:flex; justify-content:flex-end }
+.navigation { position:fixed; z-index:2; bottom:0; left:0; right:0; border-top:1px solid #dfe6df; background:#fff; padding-bottom:env(safe-area-inset-bottom, 0px) }
+.nav-inner { max-width:440px; margin:auto; display:grid; grid-template-columns:1fr 1fr; gap:12px; padding:7px 18px }
+.nav-inner button { display:flex; gap:6px; align-items:center; justify-content:center; min-height:42px; border:0; border-radius:12px; background:none; color:var(--muted); font-weight:640 }
+.nav-inner button[aria-current=page] { background:#e6f0e6; color:var(--forest) }
+.nav-icon { width:15px; height:15px; display:inline-block; flex:none; position:relative; border:1.5px solid currentColor }
+.nav-icon.overview { border-radius:50%; background:conic-gradient(currentColor 0deg 92deg,transparent 92deg) }
+.nav-icon.ledger { border-radius:3px }
+.nav-icon.ledger:after { content:""; position:absolute; width:7px; height:3px; left:2.5px; top:3px; border-top:1px solid currentColor; border-bottom:1px solid currentColor }
+.overlay { position:fixed; z-index:4; inset:0; background:#1128206e; display:grid; align-items:end; justify-items:center }
+.dialog { background:white; width:100%; max-width:470px; border-radius:23px 23px 0 0; padding:17px 19px calc(19px + env(safe-area-inset-bottom, 0px)); max-height:92vh; overflow:auto; box-shadow:0 12px 45px #11282040 }
+.dialog-head { display:flex; justify-content:space-between; gap:12px; align-items:center; margin-bottom:10px }
+.dialog h2 { font-size:19px }
+.close { border:0; border-radius:50%; width:43px; height:43px; flex:none; font-size:23px; background:#eef3ee; color:var(--muted) }
+.field { display:grid; gap:5px; margin:11px 0; color:var(--muted); font-weight:660 }
+.field input,.field select { min-width:0; width:100%; min-height:44px; padding:9px 11px; border:1px solid #dbe4dc; border-radius:10px; color:var(--ink); background:#f5f7f3; font-size:16px }
+.limit-base-fields { margin:0; padding:0; border:0; min-width:0 }
+.limit-base-fields legend { padding:0; color:var(--muted); font-weight:660 }
+.limit-level { margin:7px 0; gap:3px; font-size:12px }
+.limit-level select { min-height:42px }
+.limit-branch-actions { display:flex; flex-wrap:wrap; gap:4px 12px; align-items:center; font-size:12px }
+.limit-base-types { display:flex; flex-wrap:wrap; gap:4px 14px; margin-top:8px }
+.limit-base-types label { display:inline-flex; align-items:center; gap:5px; min-height:34px; cursor:pointer }
+.limit-base-types input { accent-color:var(--green) }
+.rate-field { display:flex; align-items:center; position:relative }
+.rate-field input { padding-right:33px }
+.rate-field span { position:absolute; right:13px }
+.limit-preview { border-radius:11px; background:#edf5ee; padding:10px 12px; margin:10px 0; font-size:13px }
+.limit-preview p + p { margin-top:3px }
+.category-impact { display:grid; gap:6px; margin:10px 0; color:var(--muted); overflow-wrap:anywhere }
+.category-impact strong { color:var(--ink) }
+.import-dialog { max-width:560px; max-height:94dvh }
+.import-description { color:var(--muted); margin-bottom:12px }
+.image-picker { display:block; position:relative; width:100%; border:1px dashed #85a491; border-radius:12px; background:#f4f8f3; padding:12px; text-align:center; color:var(--green); font-weight:680; cursor:pointer }
+.image-picker:focus-within { outline:2px solid #287b58; outline-offset:3px }
+.image-picker input { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer }
+.import-status { margin:9px 0; color:var(--muted); font-size:12px; overflow-wrap:anywhere }
+.recognition-actions,.classify-actions { display:flex; align-items:center; gap:8px; margin:12px 0; flex-wrap:wrap }
+.recognition-actions > .secondary { flex:1; min-height:46px; padding:8px 10px; white-space:nowrap }
+.model-action { flex:1 1 44px; display:flex; border-radius:12px; background:var(--green); color:#fff; min-height:46px; align-items:stretch }
+.model-action button { flex:1; background:transparent; border:0; font-weight:680; padding:9px 7px; white-space:nowrap; border-radius:12px 0 0 12px }
+.model-action button:focus-visible,.model-choice:focus-within { outline:2px solid var(--forest); outline-offset:2px }
+.model-choice { flex:0 0 44px; display:grid; place-items:center; position:relative; border-inline-start:1px solid #ffffff50; border-radius:0 12px 12px 0 }
+.model-choice::after { content:""; pointer-events:none; border:5px solid transparent; border-bottom:0; border-top:6px solid currentColor }
+.model-choice select { position:absolute; inset:0; width:100%; height:100%; min-width:0; cursor:pointer; opacity:0; font-size:16px }
+.model-choice:has(select:disabled) { opacity:.5 }
+.model-choice option { background:#fff; color:var(--ink) }
+.classify-actions { justify-content:space-between; margin:10px 0 0 }
+.classify-actions .model-action { flex:0 1 148px }
+.online-review-status { margin:7px 0; color:var(--muted); font-size:14px; overflow-wrap:anywhere }
+.online-review-status[data-error=true] { color:var(--rust) }
+.import-row-status { font-size:13px; color:var(--green); margin-top:5px; overflow-wrap:anywhere }
+.import-row-status[data-pending=true] { color:#85591b }
+.import-review-line { display:flex; align-items:center; gap:8px }
+.import-review-line .import-row-status { flex:1; min-width:0 }
+.import-retry { margin-top:6px; min-height:40px; padding:7px 12px; font-size:14px }
+.import-result-tabs { margin:5px 0 0 }
+.import-progress { width:100%; height:7px; accent-color:var(--green); display:block; margin:8px 0 }
+.import-detail { margin:9px 0; color:var(--muted); font-size:12px }
+.import-detail summary { cursor:pointer; min-height:34px; padding-top:6px; color:var(--green); font-weight:620 }
+.import-detail img { display:block; max-width:100%; max-height:330px; object-fit:contain; margin:4px auto }
+.import-image-list { display:grid; gap:8px }
+.import-image-list figure { margin:0; padding:6px; border:1px solid var(--line); border-radius:8px }
+.import-image-list figcaption { text-align:center }
+.import-image-index { color:var(--muted); font-size:11px; font-weight:650; white-space:nowrap }
+.import-results { display:grid; gap:8px; margin-top:9px }
+.import-select-all { display:flex; align-items:center; gap:8px; width:fit-content; min-height:44px; font-size:14px; font-weight:650; cursor:pointer }
+.import-select-all input { width:18px; height:18px; margin:0; accent-color:var(--green) }
+.import-select-all + .import-results { margin-top:0 }
+.import-row { border:1px solid var(--line); border-radius:11px; padding:8px 10px; min-width:0 }
+.import-row-title { display:flex; align-items:center; gap:8px; min-height:31px }
+.import-row-title strong { overflow-wrap:anywhere }
+.import-row-title input { width:18px; height:18px; flex:none; accent-color:var(--green) }
+.import-row-fields { display:grid; grid-template-columns:minmax(0,1.3fr) minmax(0,1fr); gap:6px; align-items:center }
+.import-row-fields .field { margin:2px 0; min-width:0; font-size:11px; font-weight:550 }
+.import-row-fields input,.import-row-fields select { padding:8px 6px; min-height:40px }
+.import-category-trigger { display:flex; align-items:center; justify-content:space-between; gap:5px; min-width:0; width:100%; min-height:40px; text-align:left; padding:8px 7px; border:1px solid #dbe4dc; border-radius:10px; color:var(--ink); background:#f5f7f3; font-size:16px; font-weight:550 }
+.import-category-trigger span { min-width:0; overflow-wrap:anywhere }
+.import-category-trigger::after,.import-category-choice[data-category-branch]::after { content:""; display:block; width:7px; height:7px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:rotate(45deg); flex:none; margin:0 3px 3px 2px }
+.import-category-menu { position:fixed; z-index:2; display:flex; align-items:flex-start; border:1px solid #cadace; border-radius:12px; box-shadow:0 10px 30px #11282036; background:#fff; color:var(--ink); overflow:hidden }
+.import-category-list { flex:none; width:var(--import-category-column); max-height:var(--import-category-height); display:grid; align-content:start; overflow-y:auto; overscroll-behavior:contain; padding:4px }
+.import-category-list + .import-category-list { border-inline-start:1px solid var(--line) }
+.import-category-choice { display:flex; justify-content:space-between; align-items:center; gap:7px; width:100%; min-height:44px; border:0; border-radius:8px; padding:7px 11px; background:none; text-align:left; color:var(--ink); font-size:15px; overflow-wrap:anywhere }
+.import-category-choice[data-category-branch]::after { transform:rotate(-45deg); margin-bottom:0; margin-right:5px }
+.import-category-choice:focus-visible { outline-offset:-2px }
+.import-category-choice:hover,.import-category-choice[aria-expanded=true] { background:#edf5ee }
+.import-category-choice[aria-current=true],.import-category-choice[data-category-current] { color:var(--forest); font-weight:700; background:#e5f1e8 }
+.import-category-choice[data-category-back] { color:var(--green); font-weight:650 }
+.import-category-choice[data-category-current] { margin-bottom:4px }
+.import-category-choice[data-category-clear] { color:var(--muted) }
+.import-category-empty { padding:10px 11px; color:var(--muted) }
+.import-row-note { color:#785c24; overflow-wrap:anywhere; font-size:12px; margin:4px 0 0 }
+.import-source-list { margin:0 0 8px; padding:0 0 0 18px; display:grid; gap:6px; overflow-wrap:anywhere }
+.import-source-list a { color:var(--green); white-space:nowrap }
+.import-search-suggestions iframe { display:block; width:100%; height:82px; border:0 }
+.import-options { display:flex; flex-wrap:wrap; justify-content:space-between; gap:7px; align-items:end; margin-top:9px }
+.import-options .field { margin:0; flex:1 1 150px }
+.import-options button { min-height:44px }
+.primary:disabled { opacity:.5; cursor:default }
+.dialog-actions { margin-top:13px; display:flex; justify-content:flex-end; gap:7px; flex-wrap:wrap }
+.toast { position:fixed; z-index:6; bottom:calc(69px + env(safe-area-inset-bottom, 0px)); left:50%; transform:translateX(-50%); max-width:calc(100% - 24px); width:max-content; color:#fff; background:#194436; box-shadow:0 4px 14px #1c4b3a30; border-radius:10px; padding:9px 13px; font-size:13px }
+@media (min-width:620px) {
+  .limit-list[data-filter=all][data-classic] { grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-areas:"cash securities" "bond securities" ". securities"; grid-template-rows:auto auto 1fr; gap:12px }
+  .limit-list[data-filter=all][data-classic] [data-branch=cash] { grid-area:cash }
+  .limit-list[data-filter=all][data-classic] [data-branch=bond] { grid-area:bond }
+  .limit-list[data-filter=all][data-classic] [data-branch=securities] { grid-area:securities }
+  .overlay { align-items:center }
+  .dialog { border-radius:23px }
+}
+@media (max-width:619px) {
+  .wrap { padding-left:14px; padding-right:14px }
+  .header,.settings-head { padding-top:14px; padding-bottom:13px }
+  .top-grid { grid-template-columns:minmax(0,1fr); gap:11px }
+  .hero { min-height:164px; padding:16px 17px; border-radius:19px }
+  .hero-number { margin:8px 0; font-size:35px }
+  .hero-note { margin-bottom:12px }
+  .card { border-radius:19px }
+  .distribution { padding:12px 13px }
+  .chart-layout { padding-top:8px; gap:8px }
+  .donut { max-width:122px }
+  .limits { margin-top:16px }
+  .form-head { align-items:flex-start }
+  .form-head-actions button { font-size:12px; min-height:40px }
+}
+@media (max-width:400px) {
+  .header { gap:7px }
+  .brand { gap:6px }
+  .brand h1 { font-size:18px; letter-spacing:0 }
+  .brand .logo { width:34px; height:34px }
+  .mode { flex:none; gap:4px; font-size:11px }
+  .mode-tag { padding:4px 6px }
+  .mode .text-button { min-height:44px; padding:2px 3px; font-size:inherit }
+}
+@media (max-width:350px) {
+  .wrap { padding-left:10px; padding-right:10px }
+  .brand { gap:5px }
+  h1 { font-size:18px }
+  .logo { width:34px; height:34px }
+  .chart-layout { grid-template-columns:minmax(86px,.68fr) minmax(0,1.32fr) }
+  .donut { min-height:0 }
+  .legend-item { gap:4px; padding-left:2px; padding-right:2px }
+  .legend-name,.legend-amount { font-size:11px }
+  .amount-row.depth-2 { --indent:19px }
+  .amount-group { padding-inline:9px }
+  .amount-row.has-row-tools { grid-template-columns:minmax(0,1fr) minmax(65px,32%) auto }
+  .form-head-actions { max-width:155px }
+  .form-head-actions button { padding-left:7px; padding-right:7px }
+  .amount-row.has-row-tools { column-gap:4px }
+  .amount-row-tools .detail-icon { width:34px }
+}
+.amount-edit-history { display:flex; justify-content:flex-end; gap:6px }
+.form-head-actions .amount-edit-history { flex-basis:100% }
+.form-head-actions .amount-edit-history button { padding:0 }
+[data-edit-undo] { background:#af302c; color:#fff }
+[data-edit-redo] { background:#21704c; color:#fff }
+.settings-head .amount-edit-history { margin-left:auto }
+.position-tools { display:flex; gap:2px; flex:none }
+.position-tools .detail-icon { background:transparent; color:var(--green); width:36px; min-height:36px }
+.position-tools .detail-icon:hover { background:#edf5ed }
+.position-foot { display:flex; justify-content:space-between; align-items:flex-end; gap:8px; flex-wrap:wrap }
+.position-foot .position-amount { margin-left:auto }
+.position-amount { color:var(--forest); overflow-wrap:anywhere; text-align:right; min-width:0 }
+.legend-own { display:block; color:var(--muted); font-size:12px; font-weight:500 }
+.import-shell { width:100%; max-width:560px; min-width:0 }
+.import-row-heading,#import-add-row,.deck-pager,.deck-pager button,.deck-view { display:flex; align-items:center; justify-content:center; gap:6px }
+.import-row-title { flex:1; min-width:0 }
+#import-add-row { margin-top:14px; width:100%; min-height:44px }
+#import-add-row svg,.deck-pager svg,.deck-view svg { width:20px; height:20px; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; fill:none }
+.deck-view,.deck-pager button { flex:none; width:40px; height:40px; border:none; border-radius:12px; background:none; color:var(--green) }
+.deck-view:hover,.deck-open .deck-view { background:#eaf3eb }
+#import-list .deck-minus,#deck-host .deck-stack { display:none }
+#import-overlay { overflow:hidden; transition:background .26s }
+#import-overlay.show-deck { background:#102f28f2 }
+.deck-open { position:relative; height:min(100vh,850px); height:min(100dvh,850px) }
+#import-deck { position:absolute; isolation:isolate; inset:0 0 calc(85px + env(safe-area-inset-bottom,0px)); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; padding:calc(35px + env(safe-area-inset-top,0px)) 0 10px }
+#deck-host { position:relative; flex:1; width:calc(100% - 60px); max-height:600px; min-height:0 }
+/* The canvas stays underneath the centered editor, including at rest. */
+#import-deck { overflow:hidden; overflow:clip }
+#deck-host canvas { position:absolute; pointer-events:none }
+#deck-host .import-results { position:absolute; display:block; margin:0; inset:0; touch-action:pan-y pinch-zoom; user-select:none; opacity:1; transition:opacity 70ms linear }
+#deck-host[data-drawing] .import-results { opacity:0; transition:none }
+#deck-host .deck-layer { position:absolute; inset:0; border-radius:22px; background:white }
+#deck-host .deck-layer[inert] { visibility:hidden; pointer-events:none }
+#deck-host .import-row { height:100%; contain:layout paint; overflow:auto; overscroll-behavior:contain; background:white; padding:0 16px 16px; border:0; border-radius:inherit; touch-action:pan-y pinch-zoom; overflow-x:hidden; scrollbar-width:thin }
+#import-list .deck-layer { min-width:0 }
+#deck-host input,#deck-host select,#deck-host button { touch-action:pan-y pinch-zoom }
+#deck-host .import-row-fields .field { align-self:stretch }
+#deck-host .import-row-fields input { min-width:0; width:100% }
+#deck-host .import-row-fields { grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) }
+#deck-host .import-row-heading { position:sticky; top:0; z-index:1; background:white; padding:13px 0 10px; margin-bottom:9px; border-bottom:1px solid var(--line) }
+#deck-host .import-row-title strong { min-width:0; overflow-wrap:anywhere }
+#deck-host .import-row-heading:has(strong[data-long]) { position:static }
+#deck-host .import-row-fields:has(input[data-wide]) { grid-template-columns:minmax(0,1fr) }
+#deck-host .import-row-title { font-size:17px; line-height:1.35 }
+#deck-host .import-row-title input { margin:0; width:20px; height:20px }
+#deck-host .import-row-fields { gap:10px; align-items:start }
+#deck-host .field { font-size:13px; margin-bottom:8px }
+#deck-host .field input,#deck-host .field select,#deck-host .import-category-trigger { min-height:44px; font-size:16px; user-select:auto }
+/* Keep the native picker as the hit target. Its visible face also supplies
+   the exact text and arrow geometry to the moving canvas. */
+.position-face { display:none }
+#deck-host .position-picker { position:relative; min-width:0 }
+#deck-host .position-picker select { position:absolute; inset:0; height:100%; opacity:0; cursor:pointer }
+#deck-host .position-face { display:flex; align-items:center; gap:8px; min-width:0; min-height:44px; padding:9px 3px 9px 11px; border:1px solid #dbe4dc; border-radius:10px; color:var(--ink); background:#f5f7f3; font-size:16px; line-height:24px; pointer-events:none }
+#deck-host .position-caption { flex:1; min-width:0; overflow:hidden; white-space:nowrap }
+#deck-host .position-face svg { flex:none }
+#deck-host .position-picker select:focus-visible + .position-face { outline:2px solid #287b58; outline-offset:3px }
+#deck-host .import-review-line { display:block }
+#deck-host .import-row-status { margin-top:12px; border-radius:12px; background:#edf6ef; padding:10px 12px; line-height:1.6; font-size:14px }
+#deck-host .import-row-status[data-pending=true] { background:#fff5e4 }
+#deck-host .import-row-status::before { content:"分类理由"; display:block; font-weight:700; margin-bottom:3px; font-size:12px }
+.deck-pager { border-radius:24px; background:#0a211f91; color:white; font-variant-numeric:tabular-nums }
+.deck-pager button { color:inherit; width:46px; height:42px }
+.deck-pager button:disabled { opacity:.32 }
+#deck-page { min-width:54px; text-align:center; font-weight:650 }
+#deck-progress { color:white; font-size:12px; text-align:center; margin:0 16px; overflow-wrap:anywhere }
+.deck-open #import-panel { position:absolute; bottom:0; z-index:5; padding:0 16px calc(12px + env(safe-area-inset-bottom,0px)); max-height:84vh; max-height:84dvh; overscroll-behavior:contain; overflow-x:hidden; touch-action:pan-y pinch-zoom }
+.deck-open .dialog-head { position:sticky; top:0; z-index:1; background:white; margin:0; padding:19px 0 0; gap:8px; touch-action:none; user-select:none; cursor:grab }
+.deck-open .dialog-head::before { content:""; position:absolute; top:7px; left:50%; transform:translateX(-50%); width:42px; height:4px; border-radius:3px; background:#a7bbb0; pointer-events:none }
+.deck-open .dialog-head:active { cursor:grabbing }
+.deck-open .dialog-head .model-action { flex:0 1 142px; min-height:44px }
+.deck-open #import-panel-body { padding-top:12px }
+.deck-open .classify-actions { justify-content:flex-start }
+.deck-open .dialog-head .model-choice select { touch-action:none }
+#deck-toggle { display:grid; gap:1px 9px; grid-template-columns:auto 1fr; align-items:center; text-align:left; font-weight:680; color:var(--forest); padding:0 4px; background:none; border:0; min-height:44px; flex:1; white-space:nowrap }
+#deck-toggle small { font-size:11px; color:var(--muted); font-weight:500 }
+#deck-toggle::before { content:""; width:9px; height:9px; border:solid var(--green); border-width:2px 2px 0 0; transform:rotate(-45deg); grid-row:1/3; margin-top:5px }
+#deck-toggle[aria-expanded=true]::before { transform:rotate(135deg); margin-top:-5px }
+#deck-shade { position:absolute; inset:0; background:#102d275e; z-index:4 }
+#import-category-menu { z-index:7 }
+@media(max-width:370px) {
+  #deck-host { width:calc(100% - 48px) }
+  #deck-host .import-row { padding-inline:12px }
+  #deck-host .import-row-fields { gap:6px }
+  .deck-open #import-panel { padding-inline:10px }
+  .deck-open .dialog-head { gap:5px }
+  .deck-open .dialog-head .model-action { flex-basis:116px }
+  #deck-toggle { column-gap:6px }
+}
+@media(max-height:520px) {
+  #import-deck { padding-top:22px; gap:5px; padding-bottom:3px }
+  #deck-host .import-row-heading { position:static }
+}
+@media(prefers-reduced-motion:reduce) {
+  #import-overlay,#deck-host .import-row,#deck-host .import-results { transition:none }
+}
+</style>
+</head>
+<body>
+<header class="wrap header" id="header">
+  <div class="brand"><div class="logo" aria-hidden="true"><span></span></div><h1>资产账本</h1></div>
+  <div class="mode"><span class="mode-tag" id="mode-badge">示例数据</span><button type="button" class="text-button" id="switch-mode">使用我的账本</button></div>
+  <button type="button" class="icon-button" id="open-settings" aria-label="账本设置" title="账本设置">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3h4l.6 2.4 2 .9 2.2-.9 2 3.4-1.6 1.8v2.8l1.6 1.8-2 3.4-2.2-.9-2 .9L14 21h-4l-.6-2.4-2-.9-2.2.9-2-3.4 1.6-1.8v-2.8L3.2 8.8l2-3.4 2.2.9 2-.9z"/><circle cx="12" cy="12" r="3"/></svg>
+  </button>
+</header>
+<main class="wrap main" id="main">
+  <section id="settings-page" aria-labelledby="settings-heading" hidden>
+    <div class="settings-head">
+      <button type="button" class="secondary" id="back-from-settings">返回</button>
+      <h2 id="settings-heading" tabindex="-1">账本设置</h2>
+    </div>
+    <ul class="card settings-list">
+      <li><button type="button" class="settings-row" id="import-ledger">导入备份</button></li>
+      <li><button type="button" class="settings-row" id="export-ledger">导出备份</button></li>
+      <li><button type="button" class="settings-row" id="offline-api-settings" hidden>联网请求密钥</button></li>
+      <li><button type="button" class="settings-row" id="open-changelog">更新日志<span class="settings-version">2.4.13</span></button></li>
+    </ul>
+    <input type="file" id="ledger-backup-file" accept="application/json,.json" hidden>
+  </section>
+  <section id="changelog-page" aria-labelledby="changelog-heading" hidden>
+    <div class="settings-head">
+      <button type="button" class="secondary" id="back-from-changelog">返回设置</button>
+      <h2 id="changelog-heading" tabindex="-1">更新日志</h2>
+    </div>
+    <ol class="changelog" reversed>
+      <li class="card">
+        <div class="release-head"><h3>2.4.13</h3><time datetime="2026-12-15">2026-12-15</time></div>
+        <ul class="release-items">
+          <li>对齐截图导入卡片静止和滑动时的资产项目名称与下拉箭头，减少切换时的轻微跳动。</li>
+        </ul>
+      </li>
+      <li class="card">
+        <div class="release-head"><h3>2.4.12</h3><time datetime="2026-12-15">2026-12-15</time></div>
+        <ul class="release-items">
+          <li>截图导入试用单 Canvas 动画。左右滑动和松手归位时，在同一画布上绘制卡片背景、文字、表单和阴影。</li>
+          <li>保留原有的堆叠、缩放和手势速度。停稳后可直接编辑并继续查看分类理由。</li>
+        </ul>
+      </li>
+      <li class="card">
+        <div class="release-head"><h3>2.4.11</h3><time datetime="2026-12-15">2026-12-15</time></div>
+        <ul class="release-items">
+          <li>当前卡片和左右相邻卡片持续显示原始表单，减少切换时分类理由和金额闪动。</li>
+          <li>松手后根据滑动速度和剩余距离平滑归位，保留堆叠缩放、明暗和退场轨迹。</li>
+          <li>停稳后分批释放远处的图层和快照，连续滑动时暂停回收。</li>
+        </ul>
+      </li>
+      <li class="card">
+        <div class="release-head"><h3>2.4.10</h3><time datetime="2026-12-15">2026-12-15</time></div>
+        <ul class="release-items">
+          <li>空闲时用 Canvas 缓存附近卡片的可见内容，滑动时复用快照，停稳后可直接编辑。</li>
+          <li>保留分层、缩放、明暗和退场动画，快照未就绪时沿用实时卡片。</li>
+        </ul>
+      </li>
+      <li class="card">
+        <div class="release-head"><h3>2.4.9</h3><time datetime="2026-12-15">2026-12-15</time></div>
+        <ul class="release-items">
+          <li>截图导入的卡片分层滑动。前一张更快让出中央，当前卡片停稳后以原尺寸显示。</li>
+          <li>安卓安装包文件名加入版本号，方便区分各次更新。</li>
+        </ul>
+      </li>
+      <li class="card">
+        <div class="release-head"><h3>2.4.8</h3><time datetime="2026-12-15">2026-12-15</time></div>
+        <ul class="release-items">
+          <li>优化截图导入卡片的滑动动画，减少横滑时卡片闪白、文字短暂消失的问题。</li>
+          <li>横滑期间收到的分类理由在卡片停稳后显示，保留每张卡片的阅读位置。</li>
+        </ul>
+      </li>
+      <li class="card">
+        <div class="release-head"><h3>2.4.7</h3><time datetime="2026-12-15">2026-12-15</time></div>
+        <ul class="release-items">
+          <li>修复手机横滑回弹，前后资产卡片随手势移动和缩放，松手后自动停靠。</li>
+          <li>上下拖动底部菜单栏即可展开、收起导入选项。保留轻点切换与卡片内纵向滚动。</li>
+        </ul>
+      </li>
+      <li class="card">
+        <div class="release-head"><h3>2.4.6</h3><time datetime="2026-12-15">2026-12-15</time></div>
+        <ul class="release-items">
+          <li>联网识别后默认显示堆叠卡片，左右滑动可逐项核对金额、分类和理由。</li>
+          <li>点卡片右上角可收回列表，点列表中的卡片图标可从该项重新展开。</li>
+          <li>底部面板集中显示导入选项和分类依据，“新增一项资产”独占一行。</li>
+        </ul>
+      </li>
+      <li class="card">
+        <div class="release-head"><h3>2.4.5</h3><time datetime="2026-12-14">2026-12-14</time></div>
+        <ul class="release-items">
+          <li>DeepSeek 和 Gemini 自动分类均可同时核查 4 条资产，每条最多 20 秒。</li>
+          <li>分别提示未发起搜索、搜索失败、资料不足和超时。模型未发起搜索时，在本条剩余时间内自动重试一次。</li>
+          <li>未获得分类建议的资产可单独重新搜索。</li>
+        </ul>
+      </li>
+      <li class="card">
+        <div class="release-head"><h3>2.4.4</h3><time datetime="2026-12-14">2026-12-14</time></div>
+        <ul class="release-items">
+          <li>DeepSeek 自动分类可同时核查 4 条资产，每条独立计时，最长 15 秒。排队时间不计入。</li>
+        </ul>
+      </li>
+      <li class="card">
+        <div class="release-head"><h3>2.4.3</h3><time datetime="2026-12-14">2026-12-14</time></div>
+        <ul class="release-items">
+          <li>联网识别和自动分类按钮右侧只显示小三角，展开后可查看和切换模型。</li>
+          <li>本机或联网识别过程中可以继续添加截图，新增图片按顺序自动识别。</li>
+        </ul>
+      </li>
+      <li class="card">
+        <div class="release-head"><h3>2.4.2</h3><time datetime="2026-12-14">2026-12-14</time></div>
+        <ul class="release-items">
+          <li>截图可选择本机或联网识别。识别和自动分类可分别选择 DeepSeek 或 Gemini。</li>
+          <li>个股、基金和 ETF 逐条查询，每条最多 10 秒。预设的黄金、现金和存款等直接归类。</li>
+          <li>DeepSeek 自动分类支持深度思考搜索。部分资料支持的建议标注为待确认。</li>
+        </ul>
+      </li>
+      <li class="card">
+        <div class="release-head"><h3>2.4.1</h3><time datetime="2026-12-14">2026-12-14</time></div>
+        <ul class="release-items">
+          <li>DeepSeek 和 Gemini 使用相同规则核实个股的成长与红利分类，显示财报依据和待核实的数据。</li>
+          <li>已有资产归类优先。两类同时达标或资料不足时保留证券大类，供手动选择。</li>
+        </ul>
+      </li>
+      <li class="card">
+        <div class="release-head"><h3>2.4.0</h3><time datetime="2026-12-14">2026-12-14</time></div>
+        <ul class="release-items">
+          <li>DeepSeek 主动查询基金、ETF 和可识别的未分类证券。证券账户资金汇总中的“可用”按现金识别。</li>
+          <li>核对公开资料与截图中的资产名称、代码和份额。资料不足时保留原分类建议。</li>
+          <li>逐行显示联网确认、资料不足、查询失败或超时的状态。</li>
+        </ul>
+      </li>
+      <li class="card">
+        <div class="release-head"><h3>2.3.9</h3><time datetime="2026-12-14">2026-12-14</time></div>
+        <ul class="release-items">
+          <li>截图导入自动匹配同分类已有资产，支持识别结果附带证券代码的情况。</li>
+        </ul>
+      </li>
+      <li class="card">
+        <div class="release-head"><h3>2.3.8</h3><time datetime="2026-12-14">2026-12-14</time></div>
+        <ul class="release-items">
+          <li>截图导入支持分级选择分类。手机上逐层进入，电脑端悬停展开，也可用键盘选择。</li>
+        </ul>
+      </li>
+      <li class="card">
+        <div class="release-head"><h3>2.3.7</h3><time datetime="2026-12-14">2026-12-14</time></div>
+        <ul class="release-items">
+          <li>网页端加入撤销、重做。管理分类时隐藏底部保存按钮。</li>
+          <li>资产项目可转移到其他分类，也可在转移时创建目标分类。已有项目保留在原分类。</li>
+        </ul>
+      </li>
+      <li class="card">
+        <div class="release-head"><h3>2.3.6</h3><time datetime="2026-12-14">2026-12-14</time></div>
+        <ul class="release-items">
+          <li>支持新增二至四级资产分类。父分类自动汇总，饼图可按分类展开。</li>
+          <li>各级分类均可打开资产项目页，新增清除资金、清空动账记录和清空已删除项目。</li>
+        </ul>
+      </li>
+      <li class="card">
+        <div class="release-head"><h3>2.3.5</h3><time datetime="2026-12-13">2026-12-13</time></div>
+        <ul class="release-items">
+          <li>动账记录改为独立页面，支持左滑编辑或删除、导出 CSV。</li>
+          <li>资产金额页改名为资产明细，新增全账本动账记录入口。点击分类名称或空白可打开对应明细。</li>
+        </ul>
+      </li>
+      <li class="card">
+        <div class="release-head"><h3>2.3.4</h3><time datetime="2026-12-13">2026-12-13</time></div>
+        <ul class="release-items">
+          <li>资产明细页确认新增、编辑、收入或支出后，自动保存当前分类和动账记录。</li>
+          <li>窄屏下账本状态和切换按钮并排显示。</li>
+        </ul>
+      </li>
+      <li class="card">
+        <div class="release-head"><h3>2.3.3</h3><time datetime="2026-12-13">2026-12-13</time></div>
+        <ul class="release-items">
+          <li>截图导入支持多选和继续添加。多张截图的结果可一起核对和填入。</li>
+          <li>导入界面移除识别原文展示，可按截图编号核对原图与资产行。</li>
+        </ul>
+      </li>
+      <li class="card">
+        <div class="release-head"><h3>2.3.2</h3><time datetime="2026-12-13">2026-12-13</time></div>
+        <ul class="release-items">
+          <li>截图导入须匹配已有资产或填写新资产名称。</li>
+          <li>使用替换方式新建资产时，先从同分类的未分配金额划入，差额才增加分类总额。</li>
+        </ul>
+      </li>
+      <li class="card">
+        <div class="release-head"><h3>2.3.1 · 网页版</h3><time datetime="2026-12-13">2026-12-13</time></div>
+        <ul class="release-items">
+          <li>现金与货币基金支持查看资产明细、录入金额和匹配截图中的资产。</li>
+          <li>截图导入默认记为具体资产。切换已有资产或新建项目时，自动回填对应的资产名称。</li>
+        </ul>
+      </li>
+      <li class="card">
+        <div class="release-head"><h3>2.3.0 · 网页版</h3><time datetime="2026-12-13">2026-12-13</time></div>
+        <ul class="release-items">
+          <li>资产金额页新增分类明细，可管理具体项目、录入收入和支出，或从截图导入明细。</li>
+          <li>分类及具体资产均可查看已保存的动账记录。</li>
+        </ul>
+      </li>
+      <li class="card">
+        <div class="release-head"><h3>2.2.1 · 网页版</h3><time datetime="2026-12-13">2026-12-13</time></div>
+        <ul class="release-items">
+          <li>移除仓位百分比旁的右箭头，保留分类展开和折叠。</li>
+          <li>将仓位上限的「不选下级」简化为「无」。</li>
+          <li>网页端通过右上角齿轮进入账本设置，可查看更新日志。</li>
+        </ul>
+      </li>
+      <li class="card">
+        <div class="release-head"><h3>2.2.0</h3><time datetime="2026-12-13">2026-12-13</time></div>
+        <ul class="release-items">
+          <li>仓位上限可引用其他分类的目标上限金额，并随被引用的上限自动重算。</li>
+          <li>计算基数改为分级选择，选项只显示本级名称，自定义分类同步显示。</li>
+        </ul>
+      </li>
+      <li class="card">
+        <div class="release-head"><h3>2.1.1</h3><time datetime="2026-12-13">2026-12-13</time></div>
+        <ul class="release-items">
+          <li>移除建行银行卡的专用入口，统一使用自动识图。</li>
+          <li>截图导入默认累加到所选分类，仍可手动切换为替换金额。</li>
+        </ul>
+      </li>
+      <li class="card">
+        <div class="release-head"><h3>2.1.0 · 安卓版</h3><time datetime="2026-12-13">2026-12-13</time></div>
+        <ul class="release-items">
+          <li>账本设置移到右上角齿轮，集中列出备份和联网请求密钥入口。</li>
+          <li>新增金额撤销和重做，支持手动编辑和整批截图填入。</li>
+        </ul>
+      </li>
+      <li class="card">
+        <div class="release-head"><h3>2.0.0</h3><time datetime="2026-12-13">2026-12-13</time></div>
+        <ul class="release-items">
+          <li>新增 JSON 账本备份导入与导出，便于在网页版与安卓端之间迁移。</li>
+          <li>安卓端内置账本和 OCR，可离线录入和识图。联网请求可在本机配置密钥。</li>
+        </ul>
+      </li>
+      <li class="card">
+        <div class="release-head"><h3>1.1.0 · 安卓版</h3><time datetime="2026-12-13">2026-12-13</time></div>
+        <ul class="release-items"><li>更新安卓安装包版本，账本仍由网页版提供。</li></ul>
+      </li>
+      <li class="card">
+        <div class="release-head"><h3>1.0.0 · 安卓版</h3><time datetime="2026-12-12">2026-12-12</time></div>
+        <ul class="release-items"><li>发布首个安卓安装包，提供总资产、资产分布、金额录入和仓位上限管理。</li></ul>
+      </li>
+    </ol>
+  </section>
+  <div id="dashboard">
+    <div class="top-grid">
+      <section class="hero" aria-labelledby="total-label">
+        <h2 id="total-label" class="hero-label">总资产 <span aria-label="人民币">· CNY</span></h2>
+        <p class="hero-number" id="total-number"><span class="hero-currency">¥</span><span id="total">0.00</span></p>
+        <p class="hero-note" id="summary-note"></p>
+        <button class="hero-action" type="button" id="edit-amounts"><i class="pencil" aria-hidden="true"></i>编辑金额</button>
+      </section>
+      <section class="card distribution" aria-labelledby="distribution-title">
+        <div class="card-head">
+          <h2 id="distribution-title">资产分布</h2>
+          <div class="segment" role="group" aria-label="资产分布层级">
+            <button type="button" data-chart="groups" aria-pressed="true">按大类</button>
+            <button type="button" data-chart="leaves" aria-pressed="false">按明细</button>
+          </div>
+        </div>
+        <div class="chart-layout">
+          <div class="donut" aria-hidden="true">
+            <canvas id="chart" width="320" height="320"></canvas>
+            <div class="donut-inside"><strong id="chart-number">0</strong><span id="chart-label">项持仓</span></div>
+          </div>
+          <div id="legend" class="legend"></div>
+        </div>
+      </section>
+    </div>
+    <section class="limits" aria-labelledby="limits-title">
+      <div class="section-head">
+        <div><h2 id="limits-title">仓位上限</h2><p class="section-copy">按当前基数计算剩余额度。点选一项可编辑上限。</p></div>
+      </div>
+      <div class="filters" id="filters" role="group" aria-label="筛选资产">
+        <button type="button" data-filter="all" aria-pressed="true">全部</button>
+        <button type="button" data-filter="cash" aria-pressed="false">现金</button>
+        <button type="button" data-filter="bond" aria-pressed="false">债券</button>
+        <button type="button" data-filter="securities" aria-pressed="false">证券</button>
+      </div>
+      <div class="limit-list" id="limits"></div>
+    </section>
+  </div>
+  <section id="asset-page" aria-labelledby="amount-heading" hidden>
+    <div class="form-head">
+      <div><h2 id="amount-heading" tabindex="-1">资产明细</h2><p class="section-copy">录入人民币金额，分类小计自动汇总。</p></div>
+      <div class="form-head-actions">
+        <div class="amount-edit-history" role="group" aria-label="金额编辑历史">
+        <button type="button" class="icon-button" id="undo-amount" data-edit-undo aria-label="撤销" title="撤销" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 4-5 5 5 5M4 9h10a5 5 0 0 1 0 10h-2"/></svg>
+        </button>
+        <button type="button" class="icon-button" id="redo-amount" data-edit-redo aria-label="重做" title="重做" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 4 5 5-5 5m5-5H10a5 5 0 0 0 0 10h2"/></svg>
+        </button>
+      </div>
+        <button type="button" class="secondary" id="manage-categories" aria-pressed="false">管理分类</button>
+        <button type="submit" form="amount-form" class="primary" id="save-top">保存金额</button>
+      </div>
+    </div>
+    <div class="import-entry">
+      <button type="button" class="primary" id="open-import"><span class="scan-icon" aria-hidden="true"></span>截图导入</button>
+      <button type="button" class="secondary" id="open-all-history">动账记录</button>
+    </div>
+    <form id="amount-form" class="amount-form" novalidate>
+      <div class="form-error" id="amount-error" role="alert" tabindex="-1" hidden></div>
+      <div id="amount-groups" class="amount-form"></div>
+      <div class="form-actions" id="save-bottom-actions"><button class="primary" type="submit">保存金额</button></div>
+      <button type="button" class="secondary add-root-category" id="add-root-category" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 12h8m-4-4v8"/></svg>新增分类</button>
+    </form>
+  </section>
+  <section id="detail-page" aria-labelledby="detail-heading" hidden>
+    <div class="settings-head">
+      <button type="button" class="secondary" id="detail-back">返回明细</button>
+      <h2 id="detail-heading" tabindex="-1"></h2>
+      <div class="amount-edit-history" role="group" aria-label="金额编辑历史">
+        <button type="button" class="icon-button" id="detail-undo" data-edit-undo aria-label="撤销" title="撤销" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 4-5 5 5 5M4 9h10a5 5 0 0 1 0 10h-2"/></svg>
+        </button>
+        <button type="button" class="icon-button" id="detail-redo" data-edit-redo aria-label="重做" title="重做" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 4 5 5-5 5m5-5H10a5 5 0 0 0 0 10h2"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="card details-summary">
+      <div class="details-summary-head">
+        <div><p class="section-copy">分类合计</p><p class="details-total" id="detail-total"></p></div>
+        <button type="button" class="detail-icon clear-button" id="detail-clear" aria-label="清除分类内所有资金" title="清除分类内所有资金"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5"/></svg></button>
+      </div>
+      <p><span id="detail-count"></span> · 未分配 <span id="detail-remainder"></span></p>
+    </div>
+    <div class="details-actions">
+      <button type="button" class="secondary" id="detail-add">新增项目</button>
+      <button type="button" class="secondary" id="detail-import">截图导入</button>
+      <button type="button" class="secondary" id="detail-history">动账记录</button>
+      <button type="button" class="primary" id="detail-save">保存金额</button>
+    </div>
+    <p class="modal-error" role="alert" id="detail-error" hidden></p>
+    <p class="section-copy" id="detail-empty">暂无具体资产，可新增项目或从截图导入。</p>
+    <div class="position-list" id="detail-items"></div>
+    <section class="card detail-archive" id="detail-archived" aria-label="已删除项目" hidden>
+      <div class="detail-archive-head">
+        <details id="detail-archive-disclosure">
+          <summary>已删除项目</summary><ul id="detail-archived-items"></ul>
+        </details>
+        <button type="button" class="detail-icon clear-button" id="archive-clear" aria-label="清空已删除项目" title="清空已删除项目"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5"/></svg></button>
+      </div>
+    </section>
+  </section>
+  <section id="history-page" aria-labelledby="history-title" hidden>
+    <div class="history-heading">
+      <button type="button" class="secondary" id="history-back">返回</button>
+      <h2 id="history-title" tabindex="-1">动账记录</h2>
+      <button type="button" class="detail-icon export-button" id="history-export" aria-label="导出动账记录" title="导出动账记录"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m-4 4 4-4 4 4M4 13v7h16v-7"/></svg></button>
+      <button type="button" class="detail-icon clear-button" id="history-clear" aria-label="清空动账记录" title="清空动账记录"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5"/></svg></button>
+    </div>
+    <p class="history-scope section-copy" id="history-scope"></p>
+    <p class="section-copy" id="history-empty">暂无已保存的动账记录。</p>
+    <ul class="history-entries" id="history-entries"></ul>
+  </section>
+</main>
+<nav class="navigation" aria-label="页面导航" id="navigation">
+  <div class="nav-inner">
+    <button type="button" data-page="dashboard" aria-current="page"><span class="nav-icon overview" aria-hidden="true"></span>总览</button>
+    <button type="button" data-page="assets"><span class="nav-icon ledger" aria-hidden="true"></span>资产明细</button>
+  </div>
+</nav>
+<div class="overlay" id="limit-overlay" hidden>
+  <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="limit-title">
+    <div class="dialog-head"><div><p class="section-copy">编辑仓位上限</p><h2 id="limit-title" tabindex="-1"></h2></div><button class="close" type="button" id="close-limit" aria-label="关闭">×</button></div>
+    <form id="limit-form" novalidate>
+      <fieldset class="limit-base-fields">
+        <legend>计算基数</legend>
+        <label class="field limit-level">一级分类
+          <select id="limit-base-total"><option value="total">总资产</option></select>
+        </label>
+        <label class="field limit-level">二级分类<select id="limit-base-branch"></select></label>
+        <label class="field limit-level" id="limit-child-field" hidden>
+          <span>三级分类<span id="limit-nested-label"></span></span>
+          <select id="limit-base-child"></select>
+        </label>
+        <div class="limit-branch-actions">
+          <button type="button" class="text-button" id="limit-level-up" hidden>返回上一级</button>
+          <button type="button" class="text-button" id="limit-level-down" hidden>查看下级分类</button>
+        </div>
+        <div class="limit-base-types" id="limit-base-types" role="group" aria-label="基数类型" hidden>
+          <label id="limit-current-choice"><input type="radio" name="limit-base-type" id="limit-current" value="current">当前金额</label>
+          <label id="limit-target-choice"><input type="radio" name="limit-base-type" id="limit-target" value="limit">目标上限金额</label>
+        </div>
+      </fieldset>
+      <label class="field">上限比例
+        <span class="rate-field"><input id="limit-rate" inputmode="decimal" placeholder="0–100" maxlength="8" autocomplete="off"><span aria-hidden="true">%</span></span>
+      </label>
+      <div class="limit-preview" id="limit-preview" aria-live="polite"></div>
+      <p id="limit-error" class="modal-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" id="remove-limit" class="danger">移除上限</button>
+        <button type="button" id="cancel-limit" class="secondary">取消</button>
+        <button type="submit" class="primary" id="save-limit">保存上限</button>
+      </div>
+    </form>
+  </section>
+</div>
+<div class="overlay" id="category-overlay" hidden>
+  <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="category-title" aria-describedby="category-description">
+    <div class="dialog-head"><h2 id="category-title" tabindex="-1"></h2><button class="close" type="button" id="close-category" aria-label="关闭">×</button></div>
+    <form id="category-form" novalidate>
+      <div class="category-impact" id="category-description"></div>
+      <label class="field" id="category-name-field">分类名称
+        <input id="category-name" maxlength="24" autocomplete="off" placeholder="输入分类名称">
+      </label>
+      <p id="category-error" class="modal-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" id="cancel-category" class="secondary">取消</button>
+        <button type="submit" id="confirm-category" class="primary">新增分类</button>
+      </div>
+    </form>
+  </section>
+</div>
+<div class="overlay" id="position-overlay" hidden>
+  <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="position-title">
+    <div class="dialog-head"><h2 id="position-title" tabindex="-1"></h2><button class="close" type="button" id="position-close" aria-label="关闭">×</button></div>
+    <form id="position-form" novalidate>
+      <label class="field" id="position-category-field">所属分类<select id="position-category"></select></label>
+      <label class="field" id="position-name-field">资产名称<input id="position-name" maxlength="64" autocomplete="off"></label>
+      <label class="field" id="position-value-field"><span id="position-value-label">金额（元）</span><input id="position-value" inputmode="decimal" maxlength="18" autocomplete="off"></label>
+      <label class="check-field" id="position-allocate-field"><input id="position-allocate" type="checkbox"><span id="position-allocate-copy"></span></label>
+      <p id="position-delete-copy" hidden></p>
+      <p class="modal-error" id="position-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="secondary" id="position-cancel">取消</button>
+        <button type="submit" class="primary" id="position-submit">应用修改</button>
+      </div>
+    </form>
+  </section>
+</div>
+<div class="overlay" id="transfer-overlay" hidden>
+  <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="transfer-title">
+    <div class="dialog-head"><h2 id="transfer-title">转移资产分类</h2><button type="button" class="close" id="transfer-close" aria-label="关闭">×</button></div>
+    <p class="section-copy" id="transfer-context"></p>
+    <form id="transfer-form" novalidate>
+      <div id="transfer-destination">
+        <div id="transfer-level-2">
+          <label class="field">二级分类<select id="transfer-category-2" data-transfer-level="2"></select></label>
+          <label class="field" id="transfer-new-2" hidden>新二级分类名称<input id="transfer-name-2" maxlength="24" autocomplete="off"></label>
+        </div>
+        <div id="transfer-level-3" hidden>
+          <label class="field">三级分类<select id="transfer-category-3" data-transfer-level="3"></select></label>
+          <label class="field" id="transfer-new-3" hidden>新三级分类名称<input id="transfer-name-3" maxlength="24" autocomplete="off"></label>
+        </div>
+        <div id="transfer-level-4" hidden>
+          <label class="field">四级分类<select id="transfer-category-4" data-transfer-level="4"></select></label>
+          <label class="field" id="transfer-new-4" hidden>新四级分类名称<input id="transfer-name-4" maxlength="24" autocomplete="off"></label>
+        </div>
+      </div>
+      <p class="modal-error" id="transfer-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="secondary" id="transfer-cancel">取消</button>
+        <button type="submit" class="primary" id="transfer-submit">确认转移</button>
+      </div>
+    </form>
+  </section>
+</div>
+<div class="overlay" id="clear-overlay" hidden>
+  <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="clear-title" aria-describedby="clear-copy">
+    <div class="dialog-head"><h2 id="clear-title"></h2><button class="close" type="button" id="clear-close" aria-label="关闭">×</button></div>
+    <p id="clear-copy"></p>
+    <p class="modal-error" id="clear-error" role="alert" hidden></p>
+    <div class="dialog-actions">
+      <button type="button" class="secondary" id="clear-cancel">取消</button>
+      <button type="button" class="danger" id="clear-confirm">确认清空</button>
+    </div>
+  </section>
+</div>
+<div class="overlay" id="movement-overlay" hidden>
+  <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="movement-title">
+    <div class="dialog-head"><h2 id="movement-title"></h2><button class="close" type="button" id="movement-close" aria-label="关闭">×</button></div>
+    <form id="movement-form" novalidate>
+      <p id="movement-context"></p>
+      <label class="field" id="movement-value-field">变动金额（元）
+        <input id="movement-value" maxlength="20" autocomplete="off" aria-describedby="movement-sign movement-error">
+        <small id="movement-sign">正数增加余额，负数减少余额。</small>
+      </label>
+      <p id="movement-delete-copy" hidden>确定删除这条动账记录并扣回它对余额的影响？</p>
+      <p class="modal-error" id="movement-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="secondary" id="movement-cancel">取消</button>
+        <button type="submit" class="primary" id="movement-submit">保存</button>
+      </div>
+    </form>
+  </section>
+</div>
+<div class="overlay" id="import-overlay" hidden>
+  <section class="import-shell" id="import-shell" role="dialog" aria-modal="true" aria-label="截图导入">
+    <div id="import-deck" hidden>
+      <div id="deck-host"><canvas hidden aria-hidden="true"></canvas></div>
+      <p id="deck-progress" hidden></p>
+      <div class="deck-pager" role="group" aria-label="切换资产">
+        <button type="button" id="deck-prev" aria-label="上一项资产"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+        <span id="deck-page" aria-live="polite"></span>
+        <button type="button" id="deck-next" aria-label="下一项资产"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+      </div>
+    </div>
+    <div id="deck-shade" hidden></div>
+    <div class="dialog import-dialog" id="import-panel">
+    <div class="dialog-head">
+      <h2 id="import-title" tabindex="-1">截图导入</h2>
+      <button type="button" id="deck-toggle" aria-expanded="false" aria-controls="import-panel-body" hidden>
+        <span>导入选项</span><small id="deck-summary"></small>
+      </button>
+      <button class="close" type="button" id="close-import" aria-label="关闭">×</button>
+    </div>
+    <div id="import-panel-body">
+    <p class="import-description">可选择多张含资产名称和持有金额的截图。联网识别会将所选截图发送给选定的模型。</p>
+    <label class="image-picker"><span id="import-pick-label">选择截图</span><input type="file" id="import-file" accept="image/*" multiple aria-label="选择资产截图"></label>
+    <div class="recognition-actions">
+      <button type="button" class="secondary" id="recognize-local" disabled>本机识别</button>
+      <div class="model-action">
+        <button type="button" id="recognize-online" disabled>联网识别</button>
+        <label class="model-choice"><select id="recognize-online-model" aria-label="选择联网识别模型"><option value="deepseek">DeepSeek</option><option value="gemini">Gemini</option></select></label>
+      </div>
+    </div>
+    <progress class="import-progress" id="import-progress" aria-label="识别进度" max="1" hidden></progress>
+    <p class="import-status" id="import-status" role="status" hidden></p>
+    <details class="import-detail" id="import-image-detail" hidden><summary id="import-image-summary">查看原图</summary><div class="import-image-list" id="import-images"></div></details>
+    <div id="import-review" hidden>
+      <div class="segment import-result-tabs" id="import-result-tabs" role="group" aria-label="识别结果来源" hidden>
+        <button type="button" data-import-result="local" aria-pressed="true">本地结果</button>
+        <button type="button" data-import-result="gemini" aria-pressed="false" hidden>Gemini 结果</button>
+        <button type="button" data-import-result="deepseek" aria-pressed="false" hidden>DeepSeek 结果</button>
+      </div>
+      <div class="classify-actions">
+        <label class="import-select-all" id="import-select-all-label" hidden>
+          <input type="checkbox" id="import-select-all" aria-controls="import-results">全选
+        </label>
+        <div class="model-action">
+        <button type="button" id="auto-classify" disabled>自动分类</button>
+        <label class="model-choice"><select id="auto-classify-model" aria-label="选择自动分类模型"><option value="deepseek">DeepSeek</option><option value="gemini">Gemini</option></select></label>
+      </div>
+      </div>
+      <p class="online-review-status" id="online-review-status" role="status" hidden></p>
+      <div id="import-list"><div class="import-results" id="import-results"></div></div>
+      <details class="import-detail" id="import-classification-details" hidden>
+        <summary>查看分类依据</summary>
+        <ul class="import-source-list" id="import-source-list"></ul>
+        <div class="import-search-suggestions" id="import-search-suggestions"></div>
+      </details>
+      <button type="button" class="secondary" id="import-add-row"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>新增一项资产</button>
+      <div class="import-options">
+        <label class="field">填入方式<select id="import-method"><option value="add">加到所选项目金额</option><option value="replace">替换所选项目金额</option></select></label>
+      </div>
+      <p class="import-status" id="import-summary" aria-live="polite"></p>
+    </div>
+    <p class="modal-error" id="import-error" role="alert" hidden></p>
+    <div class="dialog-actions" id="import-actions" hidden>
+      <button type="button" id="cancel-import" class="secondary">取消</button>
+      <button type="button" id="apply-import" class="primary" disabled>填入金额</button>
+    </div>
+    </div>
+    </div>
+    <div class="import-category-menu" id="import-category-menu" tabindex="-1" role="group" aria-label="选择资产分类" hidden></div>
+  </section>
+</div>
+<div id="toast" class="toast" role="status" hidden></div>
+
+<script src="./asset-details.js?v=2.4.13"></script>
+<script src="./movement-history.js?v=2.3.7"></script>
+<script src="./amount-edits.js?v=2.3.7"></script>
+<script src="./position-transfer.js?v=2.3.7"></script>
+<script src="./import-category-picker.js?v=2.4.6"></script>
+<script src="./deck-canvas.js?v=2.4.13"></script>
+<script src="./import-deck.js?v=2.4.12"></script>
+<script src="./screenshot-import.js?v=2.4.8"></script>
+<script>
+"use strict";
+
+const defaultPortfolio = [
+  { id:"cash", name:"现金与货币基金", color:"#c8923e" },
+  { id:"bond", name:"债券", color:"#577daf", children:[
+    { id:"longBond", name:"长债", color:"#5076a7" },
+    { id:"shortBond", name:"短债", color:"#8ba8ca" }
+  ] },
+  { id:"securities", name:"证券", color:"#348267", children:[
+    { id:"dividend", name:"红利资产", color:"#3b876e" },
+    { id:"growth", name:"成长资产", color:"#7663a5" },
+    { id:"reserve", name:"再平衡底仓", color:"#53957e", children:[
+      { id:"lowVol", name:"红利低波", color:"#65aa90" },
+      { id:"csi300", name:"沪深300", color:"#3e7f81" },
+      { id:"gold", name:"黄金", color:"#ab643a" }
+    ] },
+    { id:"other", name:"其它", color:"#7a8490" }
+  ] }
+];
+
+function flatten(tree) {
+  return tree.flatMap(node => [node].concat(node.children ? flatten(node.children) : []));
+}
+
+const defaultCategoryIds = new Set(flatten(defaultPortfolio).map(node => node.id));
+const maxCategoryDepth = 2; // Total assets are level 1; portfolio roots are level 2.
+const customCategoryId = /^custom-[a-f0-9]{16}$/;
+const isCategoryId = id => typeof id === "string" && (defaultCategoryIds.has(id) || customCategoryId.test(id));
+
+const categoryColors = ["#6977aa","#5e9185","#987b4c","#6385a0","#846c91","#678253"];
+const maxAmount = 999999999999; // Cents per leaf.
+const classificationLimits = {concurrency:4,seconds:20};
+const onlineProviders = {
+  gemini:{label:"Gemini",model:"Google Gemini 4 Hydrogen",account:"Google AI Studio 项目",secret:"Snapshot identification"},
+  deepseek:{label:"DeepSeek",model:"DeepSeek V4.1 Flash",account:"DeepSeek 账户",secret:"DEEPSEEK API"}
+};
+const demoRecord = {
+  amounts:{cash:5200000,longBond:3600000,shortBond:2400000,dividend:3200000,growth:2500000,lowVol:1600000,csi300:2200000,gold:1400000,other:1900000},
+  limits:{
+    cash:{base:"total",rate:2500}, bond:{base:"total",rate:3000},
+    longBond:{base:"bond",rate:5500}, shortBond:{base:"bond",rate:5000},
+    securities:{base:"total",rate:6000}, dividend:{base:"securities",rate:3000},
+    growth:{base:"securities",rate:2500}, reserve:{base:"securities",rate:4500},
+    lowVol:{base:"reserve",rate:3500}, csi300:{base:"reserve",rate:4500}, gold:{base:"reserve",rate:2500}
+  }
+};
+const storageKey = "personal-asset-ledger.preview.v1";
+const number = new Intl.NumberFormat("zh-CN", {minimumFractionDigits:2,maximumFractionDigits:2});
+const decimals = new Intl.NumberFormat("zh-CN", {maximumFractionDigits:2});
+const el = id => document.getElementById(id);
+const formatAmount = cents => number.format(cents / 100);
+const money = cents => "¥" + formatAmount(cents);
+const percent = value => value > 0 && value < .005 ? "<0.01%" : decimals.format(value) + "%";
+const baseName = (base, baseType) => base === "total" ? "总资产" :
+  byId[base].name + (baseType === "limit" ? "的目标上限" : "");
+const copy = value => JSON.parse(JSON.stringify(value));
+let state = load();
+let {portfolio, nodes, byId, leaves} = buildCatalog(record().categories);
+let page = "dashboard";
+let settingsReturn = null;
+let filter = "all";
+const groupedCategoryIds = () => nodes.filter(node => node.children).map(node => node.id);
+const folded = {legend:new Set(groupedCategoryIds()), limits:new Set(), amounts:new Set()};
+let selectedSlice = null;
+let editingLimit = null;
+let limitBase = "total";
+let limitBaseType = "current";
+let limitBranch = "";
+let limitNestedParent = "";
+let categoryAction = null;
+let importing = false;
+let importJob = null;
+let pickerSource = null;
+let onlineReviewJob = null;
+
+const importScreenshots = [];
+let importRows = [];
+let manualImportRows = [];
+const recognitionResults = new Map();
+let importResultSource = "local";
+let managingCategories = false;
+let returnFocus = null;
+let amountDraft = null;
+let toastTimer;
+
+function escapeHtml(value) {
+  const entities = {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"};
+  return String(value).replace(/[&<>"']/g, char => entities[char]);
+}
+
+function normalizeName(name) {
+  return typeof name === "string" ? name.trim().replace(/\s+/g, " ").normalize("NFC") : "";
+}
+
+function cleanCategoryChanges(changes) {
+  const removed = Array.isArray(changes?.removed) ?
+    [...new Set(changes.removed.filter(id => defaultCategoryIds.has(id)))] : [];
+  const added = [];
+  const ids = new Set();
+  if (Array.isArray(changes?.added)) {
+    for (const entry of changes.added) {
+      const name = normalizeName(entry?.name);
+      if (!entry || typeof entry.id !== "string" || !customCategoryId.test(entry.id) || ids.has(entry.id)) continue;
+      if ((entry.parent !== null && !isCategoryId(entry.parent)) || !name || name.length > 24) continue;
+      const color = categoryColors.includes(entry.color) ? entry.color : categoryColors[0];
+      added.push({id:entry.id,name,parent:entry.parent,color,...(entry.carryover === true ? {carryover:true} : {})});
+      ids.add(entry.id);
+    }
+  }
+  const {byId} = buildCatalog({added,removed});
+  return {added:added.filter(entry => Object.hasOwn(byId,entry.id)),removed};
+}
+
+function buildCatalog({added,removed}) {
+  const customChildren = new Map();
+  for (const node of added) {
+    if (!customChildren.has(node.parent)) customChildren.set(node.parent,[]);
+    customChildren.get(node.parent).push(node);
+  }
+  const hidden = new Set(removed);
+  function buildBranch(entries, parents) {
+    return entries.filter(node => !hidden.has(node.id)).map(node => {
+      const branch = {id:node.id,name:node.name,color:node.color,parents,...(node.carryover ? {carryover:true} : {})};
+      if (parents.length < maxCategoryDepth) {
+        const children = buildBranch([...(node.children ?? []),...(customChildren.get(node.id) ?? [])],
+          [node.id,...parents]);
+        if (children.length) branch.children = children;
+      }
+      return branch;
+    });
+  }
+  const portfolio = buildBranch([...defaultPortfolio,...(customChildren.get(null) ?? [])],[]);
+  const nodes = flatten(portfolio);
+  const byId = Object.fromEntries(nodes.map(node => [node.id,node]));
+  return {portfolio,nodes,byId,leaves:nodes.filter(node => !node.children)};
+}
+
+function canUseCurrentBase(id, base) {
+  return base === "total" || (base.id !== id && !base.parents.includes(id));
+}
+
+function cleanRecord(record) {
+  const amounts = {};
+  const limits = {};
+  const categories = cleanCategoryChanges(record?.categories);
+  const catalog = buildCatalog(categories);
+  if (!record || typeof record !== "object") return {amounts,limits,categories,positions:{},movements:[]};
+  catalog.nodes.forEach(node => {
+    const value = (record.amounts || {})[node.id];
+    if (Number.isSafeInteger(value) && value >= 0 && value <= maxAmount) amounts[node.id] = value;
+  });
+  catalog.nodes.forEach(node => {
+    const limit = (record.limits || {})[node.id];
+    if (!limit || typeof limit.base !== "string" ||
+        !Number.isInteger(limit.rate) || limit.rate < 0 || limit.rate > 10000) return;
+    const base = catalog.byId[limit.base];
+    if (limit.baseType === "limit") {
+      if (base?.id === limit.base && base.id !== node.id) {
+        limits[node.id] = {base:limit.base,rate:limit.rate,baseType:"limit"};
+      }
+    } else if (limit.base === "total" || (base?.id === limit.base && canUseCurrentBase(node.id,base))) {
+      limits[node.id] = {base:limit.base,rate:limit.rate};
+    }
+  });
+  return {amounts,limits,categories,...cleanAssetDetails(record,catalog,amounts)};
+}
+
+function load() {
+  const fallback = {mode:"demo", demo:cleanRecord(demoRecord), personal:cleanRecord(null)};
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey));
+    if (!saved || typeof saved !== "object") return fallback;
+    return {
+      mode:saved.mode === "personal" ? "personal" : "demo",
+      demo:saved.demo ? cleanRecord(saved.demo) : fallback.demo,
+      personal:cleanRecord(saved.personal)
+    };
+  } catch (error) { return fallback; }
+}
+
+function notify(message) {
+  el("toast").textContent = message;
+  el("toast").hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el("toast").hidden = true; }, 3600);
+}
+
+function save(next, keepDraftOnFailure = false) {
+  let saved = true;
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(next));
+  } catch (error) {
+    notify(keepDraftOnFailure ? "自动保存失败，修改已保留在当前页面，可重试保存。" :
+      "本次修改已应用，当前浏览器无法跨刷新保存。");
+    if (keepDraftOnFailure) return false;
+    saved = false;
+  }
+  state = next;
+  ({portfolio, nodes, byId, leaves} = buildCatalog(record().categories));
+  return saved;
+}
+
+async function exportLedger() {
+  const backup = JSON.stringify({format:"asset-ledger",version:1,state});
+  if (window.ledgerOffline) {
+    try {
+      await window.ledgerOffline.exportBackup(backup);
+      notify("账本备份已保存");
+    } catch (error) {
+      if (error?.name !== "AbortError") notify("备份保存失败，请重试。");
+    }
+    return;
+  }
+  downloadText(backup,"application/json","asset-ledger-backup.json");
+}
+
+function downloadText(content, type, filename) {
+  const url = URL.createObjectURL(new Blob([content],{type}));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url),30000);
+}
+
+async function importLedgerBackup(file) {
+  if (!file) return;
+  let next;
+  try {
+    if (file.size === 0 || file.size > 16 * 1024 * 1024) throw new Error("Invalid backup size");
+    const backup = JSON.parse(await file.text());
+    const original = backup?.state;
+    const isRecord = value => value && typeof value === "object" && !Array.isArray(value) &&
+      value.amounts && typeof value.amounts === "object" && !Array.isArray(value.amounts) &&
+      value.limits && typeof value.limits === "object" && !Array.isArray(value.limits);
+    if (backup?.format !== "asset-ledger" || backup?.version !== 1 || !isRecord(original?.personal) ||
+        !isRecord(original?.demo)) throw new Error("Invalid backup format");
+    next = {
+      mode:"personal",
+      demo:cleanRecord(original.demo),
+      personal:cleanRecord(original.personal)
+    };
+  } catch {
+    notify("请选择由资产账本导出的备份文件。");
+    return;
+  }
+  if (!window.confirm("导入备份会替换当前账本和未保存的修改。继续导入？")) return;
+  const saved = save(next);
+  amountDraft = null;
+  clearDetailDrafts();
+  resetAmountEdits();
+  selectedSlice = null;
+  managingCategories = false;
+  folded.legend = new Set(groupedCategoryIds());
+  renderMode();
+  if (page === "assets") renderAmounts();
+  else renderDashboard();
+  if (saved) notify("账本备份已导入");
+}
+
+function record() { return state[state.mode]; }
+
+function totals(amounts) {
+  const sum = {};
+  function subtotal(node) {
+    const value = (amounts[node.id] || 0) + (node.children ?? []).reduce((acc,child) => acc + subtotal(child),0);
+    sum[node.id] = value;
+    return value;
+  }
+  sum.total = portfolio.reduce((acc, node) => acc + subtotal(node), 0);
+  return sum;
+}
+
+function normalizeNumber(raw) {
+  return raw.trim().replace(/[０-９．，]/g, char => String.fromCharCode(char.charCodeAt(0) - 0xFEE0));
+}
+
+function parseFixed(raw, maximum, allowCommas) {
+  const value = normalizeNumber(raw);
+  const pattern = allowCommas ? /^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{0,2})?$|^\.\d{1,2}$/ : /^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/;
+  if (!pattern.test(value)) return null;
+  const [integer, fraction = ""] = value.replace(/,/g, "").split(".");
+  const whole = Number(integer) * 100;
+  const result = whole + Number((fraction + "00").slice(0, 2));
+  return Number.isSafeInteger(result) && result <= maximum ? result : null;
+}
+
+function capAtCurrentBase(amount, rate) {
+  // Split the product to preserve integer cents even for large balances.
+  const whole = Math.floor(amount / 10000);
+  return whole * rate + Math.floor((amount % 10000) * rate / 10000);
+}
+
+function targetLimitChain(id, limits, excluded) {
+  const chain = [];
+  const seen = new Set([excluded]);
+  while (limits[id] && !seen.has(id)) {
+    seen.add(id);
+    const limit = limits[id];
+    chain.push(limit);
+    if (limit.baseType !== "limit") return chain;
+    id = limit.base;
+  }
+  return null;
+}
+
+function limitBaseAmount(id, limit, sum, limits) {
+  if (limit.baseType !== "limit") return sum[limit.base];
+  const chain = targetLimitChain(limit.base,limits,id);
+  if (!chain) return null;
+  return chain.reduceRight((amount, item) => capAtCurrentBase(amount,item.rate),sum[chain.at(-1).base]);
+}
+
+function limitMetrics(id, limit, sum, limits) {
+  const base = limit ? limit.base : "total";
+  const denominator = limit ? limitBaseAmount(id,limit,sum,limits) : sum.total;
+  const current = sum[id];
+  const ratio = denominator > 0 ? current / denominator * 100 : null;
+  const metrics = {base,ratio,denominator,fill:0};
+  if (!limit) return {...metrics,status:"unset",description:"未设置上限"};
+  if (denominator === null) return {...metrics,status:"zero",description:"引用的目标上限不可用"};
+  if (ratio === null) return {...metrics,status:"zero",max:0,description:"基数为 0，无法计算占比"};
+  const max = capAtCurrentBase(denominator, limit.rate);
+  const difference = max - current;
+  const status = difference < 0 ? "over" : difference === 0 ? "at" : "under";
+  const fill = max > 0 ? Math.min(100, 100 * current / max) : 100;
+  const description = status === "under" ? "距上限 " + money(difference) :
+    status === "over" ? "超出 " + money(-difference) : "已达上限";
+  return {...metrics,status,fill,max,description};
+}
+
+function setPressed(selector, key, value) {
+  document.querySelectorAll(selector).forEach(button => {
+    button.setAttribute("aria-pressed", String(button.dataset[key] === value));
+  });
+}
+
+function renderMode() {
+  const personal = state.mode === "personal";
+  el("mode-badge").textContent = personal ? "我的账本" : "示例数据";
+  el("mode-badge").classList.toggle("personal", personal);
+  el("switch-mode").textContent = personal ? "查看示例" : "使用我的账本";
+}
+
+function categoryTree(node, view, renderRow) {
+  if (!node.children?.length) return renderRow(node, "");
+  const expanded = !folded[view].has(node.id);
+  const childId = view + "-children-" + node.id;
+  const toggle = '<button type="button" class="fold-button" data-fold="' + node.id + '" aria-expanded="' + expanded +
+    '" aria-controls="' + childId + '" aria-label="展开或折叠' + escapeHtml(node.name) + '"></button>';
+  return renderRow(node, toggle) + '<div id="' + childId + '" class="' + view + '-children"' +
+    (expanded ? "" : " hidden") + '>' + node.children.map(child => categoryTree(child, view, renderRow)).join("") + '</div>';
+}
+
+function toggleCategory(button, view) {
+  const id = button.dataset.fold;
+  const expanded = folded[view].has(id);
+  if (expanded) folded[view].delete(id);
+  else folded[view].add(id);
+  button.setAttribute("aria-expanded", String(expanded));
+  el(button.getAttribute("aria-controls")).hidden = !expanded;
+}
+
+function renderChart(sum) {
+  const direct = record().amounts;
+  function chartSlices(tree) {
+    return tree.flatMap(node => node.children && !folded.legend.has(node.id) ?
+      [{node,amount:direct[node.id] ?? 0},...chartSlices(node.children)] : [{node,amount:sum[node.id]}]);
+  }
+  const visible = nodes.filter(node => !node.parents.some(parent => folded.legend.has(parent)));
+  const selection = visible.find(node => node.id === selectedSlice);
+  selectedSlice = selection?.id ?? null;
+  const groups = visible.filter(node => node.children?.length);
+  const expanded = groups.filter(node => !folded.legend.has(node.id)).length;
+  const chartLevel = expanded === 0 ? "groups" : groups.every(node => !folded.legend.has(node.id)) ? "leaves" : "";
+  setPressed("[data-chart]", "chart", chartLevel);
+  const total = sum.total;
+  const context = el("chart").getContext("2d");
+  const center = 160;
+  const radius = 134;
+  context.clearRect(0, 0, 320, 320);
+  context.lineWidth = 39;
+  context.lineCap = "butt";
+  context.beginPath();
+  context.arc(center, center, radius, 0, Math.PI * 2);
+  context.strokeStyle = "#e9efe9";
+  context.stroke();
+
+  const slices = chartSlices(portfolio).filter(slice => slice.amount > 0);
+  let start = -Math.PI / 2;
+  slices.forEach(({node,amount}) => {
+    const sweep = (amount / total) * Math.PI * 2;
+    const gap = slices.length > 1 ? Math.min(.027, sweep / 3) : 0;
+    context.globalAlpha = selection && selection.id !== node.id && !node.parents.includes(selection.id) ? .26 : 1;
+    context.beginPath();
+    context.arc(center, center, radius, start + gap, start + sweep - gap);
+    context.strokeStyle = node.color;
+    context.stroke();
+    start += sweep;
+  });
+  context.globalAlpha = 1;
+  el("chart-number").textContent = selection && total ? percent(sum[selection.id] / total * 100) : String(nodes.filter(node => record().amounts[node.id] > 0).length);
+  el("chart-label").textContent = selection && total ? selection.name : "项持仓";
+  function legendRow(node, toggle) {
+    const ratio = total ? percent(sum[node.id] / total * 100) : "—";
+    const name = escapeHtml(node.name);
+    const own = toggle && !folded.legend.has(node.id) && direct[node.id] > 0 ? '本级 ' + money(direct[node.id]) : "";
+    return '<div class="legend-row"><button type="button" class="legend-item" data-slice="' + node.id + '" aria-pressed="' + (node.id === selectedSlice) +
+      '" aria-label="' + name + '，' + money(sum[node.id]) + '，占总资产 ' + escapeHtml(ratio) + (own ? '，' + own : '') +
+      '"><span class="dot" style="background:' + node.color +
+      '"></span><span class="legend-name">' + name + (own ? '<span class="legend-own">' + own + '</span>' : '') + '</span><span class="legend-amount">' + money(sum[node.id]) + '<small>' + escapeHtml(ratio) + '</small></span></button>' +
+      toggle + '</div>';
+  }
+  el("legend").innerHTML = portfolio.map(node => categoryTree(node, "legend", legendRow)).join("");
+}
+
+function renderLimits(sum) {
+  const settings = record().limits;
+  if (!portfolio.some(node => node.id === filter)) filter = "all";
+  el("filters").innerHTML = [{id:"all",name:"全部"},...portfolio].map(node =>
+    '<button type="button" data-filter="' + node.id + '" aria-pressed="' + (node.id === filter) + '">' +
+    escapeHtml(node.id === "cash" ? "现金" : node.name) + '</button>').join("");
+  const groups = filter === "all" ? portfolio : [byId[filter]];
+  function row(node, toggle) {
+    const limit = settings[node.id];
+    const metrics = limitMetrics(node.id, limit, sum, settings);
+    const current = metrics.ratio === null ? "—" : escapeHtml(percent(metrics.ratio));
+    const cap = limit ? percent(limit.rate / 100) : "—";
+    const depth = node.parents.length;
+    const name = escapeHtml(node.name);
+    return '<div class="limit-entry"><button type="button" class="limit-row depth-' + depth + '" data-limit="' + node.id + '" data-status="' + metrics.status +
+      '" aria-label="编辑' + name + '上限，当前 ' + current + '，上限 ' + cap + '，' + metrics.description + '">' +
+      '<span class="limit-top"><span class="limit-name"><span class="dot" style="background:' + node.color + '"></span><span class="label-text">' + name + '</span></span>' +
+      '<span class="limit-numbers"><strong>' + current + '</strong> / ' + cap + '</span></span>' +
+      '<span class="track" aria-hidden="true"><span style="width:' + metrics.fill + '%"></span></span>' +
+      '<span class="limit-bottom"><span class="label-text">占' + escapeHtml(baseName(metrics.base,limit?.baseType)) + '</span><span class="limit-status">' + metrics.description +
+      '</span></span></button>' + toggle + '</div>';
+  }
+  el("limits").dataset.filter = filter;
+  el("limits").toggleAttribute("data-classic",portfolio.map(node => node.id).join(",") === "cash,bond,securities");
+  el("limits").innerHTML = groups.map(group => '<div class="card limit-group" data-branch="' + group.id + '">' +
+    categoryTree(group, "limits", row) + '</div>').join("");
+}
+
+function renderDashboard() {
+  const sum = totals(record().amounts);
+  const formatted = formatAmount(sum.total);
+  el("total").textContent = formatted;
+  el("total-number").classList.toggle("long", formatted.length > 13);
+  el("summary-note").textContent = sum.total > 0 ? "已录入 " + nodes.filter(node => record().amounts[node.id] > 0).length + " 项资产" : "尚未录入资产金额";
+  renderChart(sum);
+  renderLimits(sum);
+}
+
+function amountRow(node, sum, toggle) {
+  const depth = node.parents.length;
+  const safeName = escapeHtml(node.name);
+  const name = '<span class="dot" style="background:' + node.color + '"></span><span class="label-text">' + safeName + '</span>';
+  const tools = managingCategories ?
+    (depth < maxCategoryDepth ? categoryButton("add",node.id,"在" + node.name + "下新增子类") : "") +
+      categoryButton("delete",node.id,"删除" + node.name) :
+    detailRowButton("details",node.id,node.name) + detailRowButton("history",node.id,node.name);
+  const rowTools = '<div class="amount-row-tools">' + tools + '</div>';
+  const rowName = '<button type="button" class="label amount-name-button" data-details="' + node.id + '" aria-label="打开' +
+    safeName + '资产明细">' + name + '</button>';
+  const rowClass = 'amount-row has-row-tools depth-' + depth + (node.children ? ' group' : '');
+  const row = '<div class="' + rowClass + '" data-open-details="' + node.id + '">';
+  if (node.children) {
+    return row + '<div class="amount-group-label">' + toggle + rowName +
+      '</div><output data-subtotal="' + node.id + '">' + money(sum[node.id]) + '</output>' + rowTools + '</div>';
+  }
+  return row + rowName + '<div class="amount-editor"><span class="money-field"><span aria-hidden="true">¥</span><input id="amount-' + node.id +
+    '" data-amount="' + node.id + '" aria-label="' + safeName + '金额" inputmode="decimal" maxlength="18" autocomplete="off" placeholder="0.00"></span>' +
+    '<div class="amount-adjust"><div class="amount-adjust-actions" role="group" aria-label="' + safeName + '金额增减">' +
+    '<button type="button" class="secondary" data-adjust-amount="income" aria-expanded="false" aria-controls="adjust-' + node.id + '">收入</button>' +
+    '<button type="button" class="danger" data-adjust-amount="expense" aria-expanded="false" aria-controls="adjust-' + node.id + '">支出</button></div>' +
+    '<div class="amount-adjust-entry" id="adjust-' + node.id + '" hidden><label class="money-field"><span aria-hidden="true">¥</span>' +
+    '<input data-adjust-value aria-label="变动金额" aria-describedby="adjust-error-' + node.id + '" inputmode="decimal" maxlength="18" autocomplete="off" placeholder="金额"></label>' +
+    '<div class="amount-adjust-actions"><button type="button" class="primary" data-apply-adjustment>确定</button>' +
+    '<button type="button" class="secondary" data-cancel-adjustment>取消</button></div>' +
+    '<p class="amount-adjust-error" id="adjust-error-' + node.id + '" role="alert" hidden></p></div></div></div>' + rowTools + '</div>';
+}
+
+function closeAmountAdjustment(editor, restoreFocus = false) {
+  const entry = editor.querySelector(".amount-adjust-entry");
+  if (entry.hidden) return;
+  if (restoreFocus) editor.querySelector("[data-amount]").focus({preventScroll:true});
+  entry.hidden = true;
+  editor.querySelectorAll("[data-adjust-amount]").forEach(button => button.setAttribute("aria-expanded","false"));
+}
+
+function openAmountAdjustment(editor, button) {
+  const entry = editor.querySelector(".amount-adjust-entry");
+  const delta = entry.querySelector("[data-adjust-value]");
+  const expense = button.dataset.adjustAmount === "expense";
+  entry.dataset.direction = expense ? "expense" : "income";
+  editor.querySelectorAll("[data-adjust-amount]").forEach(item => item.setAttribute("aria-expanded", String(item === button)));
+  delta.setAttribute("aria-label", expense ? "支出金额" : "收入金额");
+  delta.placeholder = expense ? "支出金额" : "收入金额";
+  delta.value = "";
+  delta.removeAttribute("aria-invalid");
+  entry.querySelector(".amount-adjust-error").hidden = true;
+  entry.hidden = false;
+  delta.focus({preventScroll:true});
+}
+
+function applyAmountAdjustment(editor) {
+  const current = editor.querySelector("[data-amount]");
+  const entry = editor.querySelector(".amount-adjust-entry");
+  const delta = entry.querySelector("[data-adjust-value]");
+  const starting = current.value.trim() ? parseFixed(current.value,maxAmount,true) : 0;
+  const change = parseFixed(delta.value,maxAmount,true);
+  const next = (starting ?? 0) + (entry.dataset.direction === "expense" ? -(change ?? 0) : (change ?? 0));
+  let message = "";
+  if (starting === null) message = "请先修正当前金额。";
+  else if (change === null || change <= 0) message = "请输入大于 0 的金额，最多两位小数。";
+  else if (next < 0) message = "支出不能超过当前金额。";
+  else if (next < positionTotal(current.dataset.amount)) message = "分类总金额不能低于具体资产合计，请在资产明细中调整项目金额。";
+  else if (next > maxAmount) message = "调整后金额超过可录入上限。";
+  if (message) {
+    const error = entry.querySelector(".amount-adjust-error");
+    error.textContent = message;
+    error.hidden = false;
+    if (starting !== null) delta.setAttribute("aria-invalid","true");
+    (starting === null ? current : delta).focus({preventScroll:true});
+    return;
+  }
+  recordAmountEdit(current,true);
+  trackMovement(current.dataset.amount,starting,"edit");
+  trackMovement(current.dataset.amount,next,entry.dataset.direction);
+  current.value = (next / 100).toFixed(2);
+  current.dispatchEvent(new Event("input",{bubbles:true}));
+  finishAmountTyping();
+  closeAmountAdjustment(editor,true);
+}
+
+function renderAmounts() {
+  finishAmountTyping();
+  const sum = totals(record().amounts);
+  const active = record().amounts;
+  el("amount-form").classList.toggle("managing", managingCategories);
+  el("manage-categories").setAttribute("aria-pressed", String(managingCategories));
+  el("manage-categories").textContent = managingCategories ? "完成管理" : "管理分类";
+  el("add-root-category").hidden = !managingCategories;
+  el("save-bottom-actions").hidden = managingCategories;
+  el("amount-groups").innerHTML = portfolio.map(node => '<div class="card amount-group">' +
+    categoryTree(node, "amounts", (row, toggle) => amountRow(row, sum, toggle)) + '</div>').join("");
+  leaves.forEach(node => {
+    const cents = active[node.id] || 0;
+    el("amount-" + node.id).value = amountDraft?.[node.id] ?? (cents ? (cents / 100).toFixed(2) : "");
+  });
+  el("amount-error").hidden = true;
+  refreshSubtotals();
+}
+
+function readAmounts() {
+  const amounts = {};
+  const invalid = [];
+  nodes.forEach(node => {
+    const cents = categoryDraftAmount(node.id);
+    if (cents === null) invalid.push(node.id);
+    amounts[node.id] = cents || 0;
+  });
+  return {amounts, invalid};
+}
+
+function refreshSubtotals() {
+  const entry = readAmounts();
+  const sum = totals(entry.amounts);
+  document.querySelectorAll("[data-subtotal]").forEach(output => {
+    const id = output.dataset.subtotal;
+    const valid = !entry.invalid.some(category => category === id || byId[category].parents.includes(id));
+    output.textContent = valid ? money(sum[id]) : "—";
+  });
+}
+
+function showPage(nextPage) {
+  if (nextPage === page) return;
+  page = nextPage;
+  const singlePage = ["settings","changelog","details","history"].includes(page);
+  el("dashboard").hidden = page !== "dashboard";
+  el("asset-page").hidden = page !== "assets";
+  el("detail-page").hidden = page !== "details";
+  el("settings-page").hidden = page !== "settings";
+  el("changelog-page").hidden = page !== "changelog";
+  el("history-page").hidden = page !== "history";
+  el("header").hidden = singlePage;
+  el("navigation").hidden = singlePage;
+  document.querySelectorAll("[data-page]").forEach(button => {
+    if (button.dataset.page === page) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  });
+  if (page === "dashboard") renderDashboard();
+  if (page === "assets") renderAmounts();
+  if (page === "details") renderAssetDetails();
+  window.scrollTo(0, 0);
+}
+
+function backFromSettings() {
+  const {previousPage, scroll} = settingsReturn;
+  settingsReturn = null;
+  showPage(previousPage);
+  window.scrollTo(0, scroll);
+  el("open-settings").focus({preventScroll:true});
+}
+
+function backFromChangelog() {
+  showPage("settings");
+  el("open-changelog").focus({preventScroll:true});
+}
+
+function canUseTargetBase(base) {
+  return targetLimitChain(base,record().limits,editingLimit) !== null;
+}
+
+function validLimitBase() {
+  return limitBaseType === "limit" ? canUseTargetBase(limitBase) :
+    canUseCurrentBase(editingLimit,limitBase === "total" ? limitBase : byId[limitBase]);
+}
+
+function limitDraft(rate) {
+  const limit = {base:limitBase,rate};
+  if (limitBaseType === "limit") limit.baseType = "limit";
+  return limit;
+}
+
+function renderLimitPreview() {
+  const preview = el("limit-preview");
+  const valid = validLimitBase();
+  el("save-limit").disabled = !valid;
+  if (!valid) {
+    preview.textContent = limitBaseType === "limit" ? "引用的目标上限不可用，请重新选择计算基数。" :
+      "请选一个可用于计算的分类。";
+    return;
+  }
+  const rate = parseFixed(el("limit-rate").value, 10000, false);
+  const sum = totals(record().amounts);
+  const metrics = limitMetrics(editingLimit,limitDraft(rate ?? 0),sum,record().limits);
+  el("limit-preview").innerHTML = '<p>基数金额 ' + money(metrics.denominator) + ' · 当前持仓 ' + money(sum[editingLimit]) + '</p>' +
+    (rate === null ? '<p>输入比例后可预览上限金额。</p>' :
+      '<p>上限金额 ' + money(metrics.max) + ' · ' + metrics.description + '</p>');
+}
+
+function renderLimitBaseFields() {
+  function selectable(node) {
+    return node.id === limitBase || canUseCurrentBase(editingLimit,node) ||
+      canUseTargetBase(node.id) || node.children?.some(selectable);
+  }
+  function fill(select, entries, selected) {
+    select.replaceChildren(new Option("无",""),...entries.map(node => new Option(node.name,node.id)));
+    select.value = entries.some(node => node.id === selected) ? selected : "";
+  }
+  const parent = byId[limitNestedParent || limitBranch];
+  const children = parent?.children?.filter(selectable) ?? [];
+  fill(el("limit-base-branch"),portfolio.filter(selectable),limitBranch);
+  fill(el("limit-base-child"),children,limitBase);
+  el("limit-child-field").hidden = !children.length;
+  el("limit-nested-label").textContent = limitNestedParent ? " · " + parent.name + "的下级" : "";
+  el("limit-level-up").hidden = !limitNestedParent;
+  const nextLevel = children.find(node => node.id === limitBase)?.children;
+  el("limit-level-down").hidden = !nextLevel?.some(selectable);
+
+  const current = limitBase !== "total" && canUseCurrentBase(editingLimit,byId[limitBase]);
+  const target = canUseTargetBase(limitBase);
+  const savedTarget = limitBaseType === "limit";
+  el("limit-current-choice").hidden = !current;
+  el("limit-target-choice").hidden = !target && !savedTarget;
+  el("limit-base-types").hidden = !current && !target && !savedTarget;
+  el("limit-current").checked = current && !savedTarget;
+  el("limit-target").checked = savedTarget;
+  el("limit-target").disabled = !target;
+  renderLimitPreview();
+}
+
+function selectLimitBase(base) {
+  limitBase = base;
+  const current = canUseCurrentBase(editingLimit,base === "total" ? base : byId[base]);
+  limitBaseType = !current && canUseTargetBase(base) ? "limit" : "current";
+  renderLimitBaseFields();
+}
+
+function showDialog(id, trigger, focusTarget) {
+  returnFocus = trigger;
+  el(id).hidden = false;
+  document.body.style.overflow = "hidden";
+  ["header","main","navigation"].forEach(id => { el(id).inert = true; });
+  el(focusTarget).focus();
+}
+
+function hideDialog(id) {
+  el(id).hidden = true;
+  document.body.style.overflow = "";
+  ["header","main","navigation"].forEach(id => { el(id).inert = false; });
+  if (returnFocus?.isConnected) returnFocus.focus({preventScroll:true});
+  returnFocus = null;
+}
+
+function openLimit(id, trigger) {
+  editingLimit = id;
+  const node = byId[id];
+  const setting = record().limits[id];
+  limitBase = setting?.base ?? "total";
+  limitBaseType = setting?.baseType ?? "current";
+  const base = byId[limitBase];
+  limitBranch = base ? base.parents.at(-1) ?? base.id : "";
+  limitNestedParent = base?.parents.length > 1 ? base.parents[0] : "";
+  el("limit-title").textContent = node.name;
+  el("limit-rate").value = setting ? String(setting.rate / 100) : "";
+  el("limit-rate").removeAttribute("aria-invalid");
+  el("limit-error").hidden = true;
+  el("remove-limit").hidden = !setting;
+  renderLimitBaseFields();
+  showDialog("limit-overlay", trigger, "limit-title");
+}
+
+function dismissLimit() {
+  editingLimit = null;
+  hideDialog("limit-overlay");
+}
+
+function commitLimit(limit) {
+  const id = editingLimit;
+  const next = copy(state);
+  if (limit) next[state.mode].limits[id] = limit;
+  else delete next[state.mode].limits[id];
+  const saved = save(next);
+  dismissLimit();
+  renderDashboard();
+  const button = el("limits").querySelector('[data-limit="' + id + '"]');
+  if (button) button.focus({preventScroll:true});
+  if (saved) notify(limit ? "上限已保存" : "上限已移除");
+}
+
+function openCategory(type, id, trigger) {
+  const node = byId[id];
+  const deleting = type === "delete";
+  categoryAction = {type,id};
+  el("category-title").textContent = deleting ? "确认删除分类" : node ? "新增子类" : "新增分类";
+  el("category-name-field").hidden = deleting;
+  el("category-name").value = "";
+  el("category-name").removeAttribute("aria-invalid");
+  el("category-error").hidden = true;
+  el("confirm-category").className = deleting ? "danger" : "primary";
+  el("confirm-category").textContent = deleting ? "确认删除" : "新增分类";
+  const description = el("category-description");
+  const name = escapeHtml(node?.name ?? "");
+  if (deleting) {
+    const affected = deletionImpact(node);
+    const count = affected.ids.size - 1;
+    const descendants = count ? '及其 <strong>' + count + '</strong> 个下级分类' : "";
+    const amount = money(totals(record().amounts)[id]);
+    const limits = affected.limitIds.length;
+    description.innerHTML = '<p>将删除<strong>「' + name + '」</strong>' + descendants + '，并从账本移除已记录金额 <strong>' + amount + '</strong>。</p>' +
+      (limits ? '<p>同时移除 <strong>' + limits + '</strong> 项相关仓位上限，包括以此分类或其下级分类为基数的设置。</p>' : "") +
+      (affected.hasDraft ? '<p>这些分类中未保存的金额修改也会移除。</p>' : '') +
+      '<p>此操作无法撤销。</p>';
+  } else {
+    description.innerHTML = node ? '<p>新增分类将放在<strong>「' + name + '」</strong>下。</p>' :
+      '<p>新增分类将与现金、债券和证券处于同一级。</p>';
+  }
+  showDialog("category-overlay", trigger, deleting ? "cancel-category" : "category-name");
+}
+
+function deletionImpact(node) {
+  const subtree = flatten([node]);
+  const ids = new Set(subtree.map(entry => entry.id));
+  const active = record();
+  const limitIds = Object.entries(active.limits).filter(([id, limit]) => ids.has(id) || ids.has(limit.base)).map(([id]) => id);
+  const hasDraft = subtree.some(entry => {
+    const draft = amountDraft?.[entry.id];
+    if (draft === undefined) return false;
+    const value = draft.trim() ? parseFixed(draft, maxAmount, true) : 0;
+    return value !== (active.amounts[entry.id] || 0);
+  });
+  return {ids,limitIds,hasDraft};
+}
+
+function dismissCategory() {
+  categoryAction = null;
+  hideDialog("category-overlay");
+}
+
+function newCategoryId() {
+  return "custom-" + Array.from(crypto.getRandomValues(new Uint8Array(8)),value =>
+    value.toString(16).padStart(2,"0")).join("");
+}
+
+function addCategory(node) {
+  const input = el("category-name");
+  const name = normalizeName(input.value);
+  const siblings = node ? node.children ?? [] : portfolio;
+  const error = categoryNameError(name,siblings) ||
+    (node && !node.children && categoryDraftAmount(node.id) === null ? "请先修正当前分类的金额，再新增子类。" : "");
+  if (error) {
+    el("category-error").textContent = error;
+    el("category-error").hidden = false;
+    input.setAttribute("aria-invalid","true");
+    input.focus();
+    return;
+  }
+  const next = copy(state);
+  const category = makeCategory(name,node?.id ?? null,siblings);
+  next[state.mode].categories.added.push(category);
+  const collapsed = groupedCategoryIds().every(id => folded.legend.has(id));
+  if (!save(next,true)) return;
+  if (node) {
+    folded.amounts.delete(node.id);
+    if (!node.children && collapsed) folded.legend.add(node.id);
+  }
+  dismissCategory();
+  renderAmounts();
+  el("amount-groups").querySelector('.amount-name-button[data-details="' + category.id + '"]').focus();
+  notify("已新增「" + name + "」");
+}
+
+function categoryNameError(name,siblings) {
+  if (!name) return "请输入分类名称。";
+  if (name.length > 24) return "分类名称最多 24 个字符。";
+  if (siblings.some(child => positionKey(child.name) === positionKey(name))) return "同一级下已有这个分类名称。";
+  return "";
+}
+
+function makeCategory(name,parent,siblings) {
+  return {id:newCategoryId(),name,parent,color:categoryColors[siblings.length % categoryColors.length]};
+}
+
+function deleteCategory(node) {
+  const {ids,limitIds} = deletionImpact(node);
+  const next = copy(state);
+  const active = next[state.mode];
+  active.categories.added = active.categories.added.filter(entry => !ids.has(entry.id));
+  pruneCategoryDetails(ids,active);
+  ids.forEach(id => {
+    if (defaultCategoryIds.has(id)) active.categories.removed.push(id);
+    delete active.amounts[id];
+  });
+  limitIds.forEach(id => { delete active.limits[id]; });
+  if (!save(next,true)) return;
+  discardCategoryDrafts(ids);
+  dismissCategory();
+  renderAmounts();
+  const parent = el("amount-groups").querySelector('[data-add-category="' + node.parents[0] + '"]');
+  (parent || el("add-root-category")).focus({preventScroll:true});
+  notify("已删除「" + node.name + "」");
+}
+
+function setImportStatus(message) {
+  el("import-status").textContent = message;
+  el("import-status").hidden = !message;
+}
+
+function resetImport() {
+  closeImportCategoryMenu();
+  importDeck.reset();
+  pickerSource = null;
+  importJob?.controller.abort();
+  importJob = null;
+  onlineReviewJob?.abort();
+  onlineReviewJob = null;
+  for (const screenshot of importScreenshots) URL.revokeObjectURL(screenshot.url);
+  importScreenshots.length = 0;
+  importRows = [];
+  manualImportRows = [];
+  recognitionResults.clear();
+  el("import-classification-details").open = false;
+  el("import-classification-details").hidden = true;
+  el("import-source-list").replaceChildren();
+  el("import-search-suggestions").replaceChildren();
+  importResultSource = "local";
+  el("import-actions").hidden = true;
+  el("recognize-local").disabled = true;
+  el("recognize-online").disabled = true;
+  el("recognize-online-model").disabled = false;
+  el("auto-classify-model").disabled = false;
+  el("import-add-row").disabled = false;
+  setOnlineReviewStatus("");
+  el("import-images").replaceChildren();
+  el("import-image-detail").hidden = true;
+  el("import-image-detail").open = false;
+  el("import-review").hidden = true;
+  el("import-select-all-label").hidden = true;
+  el("import-results").replaceChildren();
+  el("import-error").hidden = true;
+  el("import-progress").hidden = true;
+  el("apply-import").disabled = true;
+  el("import-method").value = "add";
+  el("import-file").disabled = false;
+  setImportStatus("");
+}
+
+function dismissImport() {
+  resetImport();
+  el("import-file").value = "";
+  importing = false;
+  hideDialog("import-overlay");
+}
+
+function reviewImport(focusIndex) {
+  closeImportCategoryMenu();
+  el("import-results").innerHTML = importRows.map((row,index) => {
+    const alternatives = row.amountText === "" && row.alternatives.length ?
+      " 候选金额 " + row.alternatives.map(money).join(" / ") : "";
+    return '<div class="deck-layer"><div class="import-row" data-import-row="' + index + '">' +
+      '<div class="import-row-heading">' +
+      '<label class="import-row-title"><input type="checkbox" data-import-field="selected"' + (row.selected ? " checked" : "") +
+      '><strong>' + escapeHtml(row.label) + '</strong>' +
+      (row.screenshot && importScreenshots.length > 1 ?  '<span class="import-image-index">图 ' + row.screenshot + '</span>' : "") + '</label>' +
+      importDeck.viewButton + '</div>' +
+      '<div class="import-row-fields"><div class="field">分类' + importCategoryTrigger(row) +
+      '</div><label class="field">金额（元）<input type="text" inputmode="decimal" autocomplete="off" maxlength="18" ' +
+      'data-import-field="amountText" value="' + escapeHtml(row.amountText) + '"></label></div>' +
+      positionImportFields() +
+      (row.note ? '<p class="import-row-note">' + escapeHtml(row.note + alternatives) + '</p>' : "") +
+      '<div class="import-review-line"><p class="import-row-status" data-pending="' + Boolean(row.pending) + '"' + (row.status ? "" : " hidden") + '>' + escapeHtml(row.status || "") + '</p>' +
+      '<button type="button" class="secondary import-retry" aria-label="重新搜索' + escapeHtml(row.label) + '"' +
+      (row.canRetry ? "" : " hidden") + '>重新搜索</button></div>' +
+      '</div></div>';
+  }).join("");
+  document.querySelectorAll("[data-import-row]").forEach(entry => {
+    const row = importRows[Number(entry.dataset.importRow)];
+    updatePositionImportFields(entry,row);
+  });
+  el("import-result-tabs").hidden = recognitionResults.size < 2;
+  el("import-result-tabs").querySelectorAll("[data-import-result]").forEach(button => {
+    const source = button.dataset.importResult;
+    button.hidden = !recognitionResults.has(source) || !recognitionResults.get(source).size;
+  });
+  setPressed("[data-import-result]","importResult",importResultSource);
+  renderImportSources();
+  el("import-review").hidden = false;
+  el("import-actions").hidden = false;
+  importDeck.refresh(focusIndex);
+  updateImportControls();
+}
+
+function renderImportSources() {
+  const sourceList = el("import-source-list");
+  const sources = new Map();
+  for (const row of importRows) {
+    const citations = (row.sources ?? (row.source ? [row.source] : [])).filter(source => source.url?.startsWith("https://"));
+    if (citations.length) sources.set(row.label + "\n" + citations[0].url,{row,citations});
+  }
+  sourceList.innerHTML = [...sources.values()].map(({row,citations}) =>
+    '<li><strong>' + escapeHtml(row.label) + '</strong> ' + escapeHtml(row.source?.reason ?? "") +
+    citations.map((source,index) => ' <a href="' + escapeHtml(source.url) +
+      '" target="_blank" rel="noopener noreferrer" title="' + escapeHtml(source.title) + '">' +
+      (citations.length > 1 ? "来源 " + (index + 1) : "来源") + '</a>').join("") + '</li>').join("");
+  el("import-classification-details").hidden = !sources.size && !importRows.some(row => row.suggestions?.length);
+  renderImportSearchSuggestions();
+}
+
+function renderImportSearchSuggestions() {
+  const suggestions = el("import-search-suggestions");
+  suggestions.replaceChildren();
+  const details = el("import-classification-details");
+  const markup = importRows.flatMap(row => row.suggestions ?? []);
+  if (details.hidden || !details.open || !markup.length) return;
+  const frame = document.createElement("iframe");
+  frame.title = "Google 搜索建议";
+  frame.setAttribute("sandbox","allow-popups allow-popups-to-escape-sandbox");
+  frame.referrerPolicy = "no-referrer";
+  frame.srcdoc = '<base target="_blank">' + [...new Set(markup)].join("");
+  suggestions.append(frame);
+}
+
+function importSelection() {
+  const entries = [];
+  const categories = new Set(importCategories().map(node => node.id));
+  let selected = 0;
+  let invalid = 0;
+  for (const row of importRows) {
+    if (!row.selected) continue;
+    selected += 1;
+    resolveImportPosition(row);
+    const cents = parseFixed(row.amountText, maxAmount, true);
+    const name = importPositionName(row);
+    if (!categories.has(row.category) || row.positionId === null || cents === null || !name || name.length > 64) {
+      invalid += 1;
+      continue;
+    }
+    entries.push({category:row.category,cents,name,positionId:row.positionId});
+  }
+  return {selected,invalid,entries};
+}
+
+function updateImportSummary() {
+  const {selected,invalid,entries} = importSelection();
+  const all = el("import-select-all");
+  el("import-select-all-label").hidden = !importRows.length;
+  all.checked = importRows.length > 0 && selected === importRows.length;
+  all.indeterminate = selected > 0 && selected < importRows.length;
+  const total = entries.reduce((sum,entry) => sum + entry.cents,0);
+  el("deck-summary").textContent = invalid ? invalid + " 项需核对" : "已选 " + selected + " / " + importRows.length + " 项";
+  const how = el("import-method").value === "add" ? "按项目累加金额。" :
+    "替换已有项目金额，新项目优先使用未分配金额。";
+  el("import-summary").textContent = invalid ? "有 " + invalid + " 行需要确认分类、项目、资产名称或金额。" :
+    selected ? "已选 " + selected + " 行，合计 " + money(total) + "。" + how :
+      "勾选需要导入的记录。";
+  el("apply-import").disabled = !selected || Boolean(invalid || importJob || onlineReviewJob);
+}
+
+function updateImportControls() {
+  const busy = Boolean(importJob || onlineReviewJob);
+  el("recognize-local").disabled = busy || !importScreenshots.length;
+  el("recognize-online").disabled = busy || !importScreenshots.length;
+  el("recognize-online-model").disabled = busy;
+  el("auto-classify").disabled = busy || !importRows.length;
+  el("auto-classify-model").disabled = busy;
+  for (const button of el("import-results").querySelectorAll(".import-retry")) button.disabled = busy;
+  el("import-add-row").disabled = busy;
+  for (const button of el("import-result-tabs").querySelectorAll("button")) button.disabled = busy;
+  updateImportSummary();
+}
+
+async function processScreenshot(job, duration, process) {
+  job.signal.throwIfAborted();
+  const single = new AbortController();
+  const abort = () => single.abort(job.signal.reason);
+  job.signal.addEventListener("abort",abort,{once:true});
+  const timeout = setTimeout(() => single.abort(new DOMException("截图处理超时","TimeoutError")),duration);
+  try {
+    return await process(single.signal);
+  } finally {
+    clearTimeout(timeout);
+    job.signal.removeEventListener("abort",abort);
+  }
+}
+
+function addImportScreenshot(file) {
+  const screenshot = {file,url:URL.createObjectURL(file),number:importScreenshots.length + 1};
+  importScreenshots.push(screenshot);
+  const figure = document.createElement("figure");
+  const image = document.createElement("img");
+  image.loading = "lazy";
+  image.alt = "待导入截图 " + screenshot.number;
+  image.src = screenshot.url;
+  const caption = document.createElement("figcaption");
+  caption.textContent = "截图 " + screenshot.number;
+  figure.append(image,caption);
+  el("import-images").append(figure);
+  return screenshot;
+}
+
+function selectImportFiles(files, sourceAtOpen) {
+  if (!importing) return;
+  const added = [];
+  let skipped = 0;
+  for (const file of files) {
+    if ((file.type && (!file.type.startsWith("image/") || file.type === "image/svg+xml")) ||
+        importScreenshots.some(({file:previous}) => previous.name === file.name && previous.size === file.size &&
+          previous.lastModified === file.lastModified && previous.type === file.type)) {
+      skipped += 1;
+      continue;
+    }
+    added.push(addImportScreenshot(file));
+  }
+  if (!added.length) {
+    if (importJob) showRecognitionProgress(importJob,"未添加新截图。");
+    else setImportStatus("未添加新截图。请选择不同的 PNG、JPG 或其他受支持的图片。");
+    return;
+  }
+
+  el("import-error").hidden = true;
+  el("import-image-summary").textContent = "查看原图（" + importScreenshots.length + " 张）";
+  el("import-image-detail").hidden = false;
+  el("import-pick-label").textContent = "继续添加截图";
+  const notice = skipped ? "已跳过 " + skipped + " 个重复或不支持的文件。" : "";
+  if (importJob) {
+    importJob.pending.push(...added);
+    showRecognitionProgress(importJob,"已追加 " + added.length + " 张。" + notice);
+  } else if (sourceAtOpen && !onlineReviewJob) {
+    // The active job may have finished while the system picker was open.
+    void recognizeImport(sourceAtOpen,added);
+  } else {
+    setImportStatus("已选择 " + importScreenshots.length + " 张截图。" + notice +
+      (onlineReviewJob ? "分类完成后可识别新增截图。" : ""));
+  }
+  updateImportControls();
+}
+
+function setOnlineReviewStatus(message, error = false) {
+  const status = el("online-review-status");
+  status.textContent = message;
+  status.dataset.error = String(error);
+  status.hidden = !message;
+  importDeck.progress(message);
+}
+
+function onlineStatusError(code, name) {
+  const provider = onlineProviders[name];
+  const messages = {
+    missing_api_key:window.ledgerOffline ? "请在账本设置中添加 Gemini 或 DeepSeek 的 API 密钥。" :
+      (provider ? "请在站点设置中配置 " + provider.secret + "。" : "站点还未配置 Gemini 或 DeepSeek 的 API 密钥。"),
+    sign_in_required:"请登录此站点后重试联网请求。",
+    image_too_large:"截图超过 10 MB，请缩小文件后重试。",
+    unsupported_image:"联网识别支持 PNG、JPG 和 WebP 截图。",
+    api_access_error:provider?.label + " 拒绝了 API 密钥或访问权限，请检查 " + provider?.account + "设置。",
+    api_model_unavailable:"目前无法访问 " + provider?.model + "，请检查模型访问权限。",
+    api_project_unavailable:"Google API 拒绝了此项目的请求，请检查地区和结算设置。",
+    api_connection_error:"站点暂时无法连接 " + provider?.label + "。",
+    api_insufficient_balance:"DeepSeek API 余额不足，请检查账户余额。",
+    api_busy_or_quota:"API 暂时繁忙或额度不足，请稍后重试或检查额度。",
+    api_timeout:"联网请求超时，请重试。",
+    incomplete_review:"模型未返回完整的复核结果，请重试。"
+  };
+  return messages[code] || "请求失败，请重试或切换模型。";
+}
+
+function applyImport() {
+  const {invalid,entries} = importSelection();
+  if (invalid || !entries.length) return;
+  const add = el("import-method").value === "add";
+  const prepared = planAssetImport(entries,add);
+  if (prepared.invalid) {
+    const category = byId[prepared.invalid].name;
+    el("import-error").textContent = prepared.duplicate ?
+      "「" + category + "」中已有同名资产。请选择已有资产，或为新项目填写不同的资产名称。" :
+      "请核对「" + category + "」的金额和资产名称。请避免同名冲突，并确保分类金额有效。";
+    el("import-error").hidden = false;
+    return;
+  }
+  recordAmountEdit();
+  applyAssetImport(prepared);
+  for (const {id} of prepared.plan) {
+    byId[id].parents.forEach(parent => folded.amounts.delete(parent));
+  }
+  dismissImport();
+  if (page === "details") renderAssetDetails();
+  else {
+    renderAmounts();
+    const id = prepared.plan[0].id;
+    (el("amount-" + id) ?? el("amount-groups").querySelector('.amount-name-button[data-details="' + id + '"]'))
+      ?.focus({preventScroll:true});
+  }
+  notify("已填入 " + entries.length + " 笔资产，请核对后保存金额。");
+}
+
+el("open-settings").addEventListener("click", () => {
+  settingsReturn = {previousPage:page,scroll:window.scrollY};
+  showPage("settings");
+  el("settings-heading").focus({preventScroll:true});
+});
+el("open-changelog").addEventListener("click", () => {
+  showPage("changelog");
+  el("changelog-heading").focus({preventScroll:true});
+});
+el("back-from-settings").addEventListener("click", backFromSettings);
+el("back-from-changelog").addEventListener("click", backFromChangelog);
+el("export-ledger").addEventListener("click", exportLedger);
+el("import-ledger").addEventListener("click", () => el("ledger-backup-file").click());
+el("ledger-backup-file").addEventListener("change", event => {
+  const file = event.target.files[0];
+  event.target.value = "";
+  void importLedgerBackup(file);
+});
+el("offline-api-settings").addEventListener("click", () => window.ledgerOffline?.openSettings());
+el("switch-mode").addEventListener("click", () => {
+  const next = copy(state);
+  next.mode = state.mode === "demo" ? "personal" : "demo";
+  if (amountDraft && !window.confirm("当前金额有未保存的修改。切换账本并放弃这些修改？")) return;
+  amountDraft = null;
+  clearDetailDrafts();
+  resetAmountEdits();
+  selectedSlice = null;
+  const saved = save(next);
+  folded.legend = new Set(groupedCategoryIds());
+  renderMode();
+  if (page === "assets") renderAmounts();
+  else renderDashboard();
+  if (saved) notify(state.mode === "personal" ? "已切换到我的账本" : "已切换到示例数据");
+});
+
+el("edit-amounts").addEventListener("click", () => {
+  showPage("assets");
+  el("amount-heading").focus();
+});
+el("navigation").addEventListener("click", event => {
+  const button = event.target.closest("[data-page]");
+  if (button) showPage(button.dataset.page);
+});
+document.querySelectorAll("[data-chart]").forEach(button => button.addEventListener("click", () => {
+  folded.legend = new Set(button.dataset.chart === "groups" ? groupedCategoryIds() : []);
+  selectedSlice = null;
+  renderChart(totals(record().amounts));
+}));
+el("legend").addEventListener("click", event => {
+  const toggle = event.target.closest("[data-fold]");
+  if (toggle) {
+    const id = toggle.dataset.fold;
+    toggleCategory(toggle, "legend");
+    renderChart(totals(record().amounts));
+    el("legend").querySelector('[data-fold="' + id + '"]').focus({preventScroll:true});
+    return;
+  }
+  const button = event.target.closest("[data-slice]");
+  if (!button) return;
+  const id = button.dataset.slice;
+  selectedSlice = selectedSlice === id ? null : id;
+  renderChart(totals(record().amounts));
+  el("legend").querySelector('[data-slice="' + id + '"]').focus({preventScroll:true});
+});
+el("filters").addEventListener("click", event => {
+  const button = event.target.closest("[data-filter]");
+  if (!button) return;
+  filter = button.dataset.filter;
+  renderLimits(totals(record().amounts));
+  el("filters").querySelector('[data-filter="' + filter + '"]').focus({preventScroll:true});
+});
+el("limits").addEventListener("click", event => {
+  const toggle = event.target.closest("[data-fold]");
+  if (toggle) {
+    toggleCategory(toggle, "limits");
+    return;
+  }
+  const button = event.target.closest("[data-limit]");
+  if (button) openLimit(button.dataset.limit, button);
+});
+el("manage-categories").addEventListener("click", () => {
+  managingCategories = !managingCategories;
+  renderAmounts();
+});
+el("add-root-category").addEventListener("click",event => openCategory("add",null,event.currentTarget));
+el("amount-groups").addEventListener("pointerdown", event => {
+  if (event.target.closest(".amount-adjust button")) event.preventDefault();
+});
+el("amount-groups").addEventListener("focusout", event => {
+  const editor = event.target.closest(".amount-editor");
+  if (editor && !editor.contains(event.relatedTarget)) closeAmountAdjustment(editor);
+});
+el("amount-groups").addEventListener("keydown", event => {
+  const editor = event.target.closest(".amount-editor");
+  if (!editor || editor.querySelector(".amount-adjust-entry").hidden || event.isComposing) return;
+  if (event.key === "Enter" && event.target.matches("[data-adjust-value]")) {
+    event.preventDefault();
+    applyAmountAdjustment(editor);
+  }
+  if (event.key === "Escape") {
+    event.preventDefault();
+    closeAmountAdjustment(editor,true);
+  }
+});
+el("amount-groups").addEventListener("click", event => {
+  const tools = event.target.closest("[data-details],[data-history]");
+  if (tools) {
+    if (tools.dataset.details) openAssetDetails(tools.dataset.details);
+    else openMovementHistory(tools.dataset.history,null,tools);
+    return;
+  }
+  const adjust = event.target.closest(".amount-adjust button");
+  if (adjust) {
+    const editor = adjust.closest(".amount-editor");
+    if (adjust.dataset.adjustAmount) openAmountAdjustment(editor,adjust);
+    else if (adjust.matches("[data-apply-adjustment]")) applyAmountAdjustment(editor);
+    else closeAmountAdjustment(editor,true);
+    return;
+  }
+  const toggle = event.target.closest("[data-fold]");
+  if (toggle) {
+    toggleCategory(toggle, "amounts");
+    return;
+  }
+  const add = event.target.closest("[data-add-category]");
+  const remove = event.target.closest("[data-delete-category]");
+  if (add) return openCategory("add", add.dataset.addCategory, add);
+  if (remove) return openCategory("delete", remove.dataset.deleteCategory, remove);
+  const row = event.target.closest("[data-open-details]");
+  if (row && !event.target.closest("input,.amount-adjust")) openAssetDetails(row.dataset.openDetails);
+});
+el("amount-form").addEventListener("input", event => {
+  if (event.target.matches("[data-adjust-value]")) {
+    event.target.removeAttribute("aria-invalid");
+    event.target.closest(".amount-adjust-entry").querySelector(".amount-adjust-error").hidden = true;
+    return;
+  }
+  if (!event.target.matches("[data-amount]")) return;
+  const {amount:id} = event.target.dataset;
+  if (amountEditText(id) !== event.target.value) recordAmountEdit(event.target);
+  (amountDraft ??= {})[id] = event.target.value;
+  event.target.removeAttribute("aria-invalid");
+  el("amount-error").hidden = true;
+  refreshSubtotals();
+});
+el("amount-form").addEventListener("change", event => {
+  const id = event.target.dataset.amount;
+  if (!id) return;
+  const value = categoryDraftAmount(id);
+  if (value !== null) trackMovement(id,value,"edit");
+});
+el("amount-form").addEventListener("submit", event => {
+  event.preventDefault();
+  saveLedgerAmounts();
+});
+el("detail-save").addEventListener("click", saveLedgerAmounts);
+
+function saveLedgerAmounts() {
+  const entry = readAmounts();
+  if (entry.invalid.length) {
+    const first = entry.invalid[0];
+    const message = byId[first].name + "：请输入有效金额，且分类总金额不得低于具体资产合计。";
+    if (page === "details") {
+      el("detail-error").textContent = message;
+      el("detail-error").hidden = false;
+      return;
+    }
+    leaves.forEach(node => el("amount-" + node.id).setAttribute("aria-invalid", String(entry.invalid.includes(node.id))));
+    byId[first].parents.forEach(id => {
+      const button = el("amount-groups").querySelector('[data-fold="' + id + '"]');
+      if (button?.getAttribute("aria-expanded") === "false") toggleCategory(button, "amounts");
+    });
+    el("amount-error").textContent = message;
+    el("amount-error").hidden = false;
+    (el("amount-" + first) ?? el("amount-error")).focus();
+    return;
+  }
+  for (const [id,amount] of Object.entries(entry.amounts)) trackMovement(id,amount,"edit");
+  const next = copy(state);
+  const active = next[state.mode];
+  active.amounts = entry.amounts;
+  if (positionsDraft) active.positions = positionsDraft;
+  active.movements = active.movements.concat(pendingMovements);
+  const saved = save(next);
+  amountDraft = null;
+  clearDetailDrafts();
+  markAmountSave();
+  if (page === "details") renderAssetDetails();
+  else showPage("dashboard");
+  if (saved) notify("资产金额已保存");
+}
+el("limit-rate").addEventListener("input", () => {
+  el("limit-error").hidden = true;
+  el("limit-rate").removeAttribute("aria-invalid");
+  renderLimitPreview();
+});
+el("limit-base-branch").addEventListener("change", event => {
+  limitBranch = event.target.value;
+  limitNestedParent = "";
+  selectLimitBase(limitBranch || "total");
+});
+el("limit-base-child").addEventListener("change", event => {
+  selectLimitBase(event.target.value || limitNestedParent || limitBranch);
+});
+el("limit-level-down").addEventListener("click", () => {
+  limitNestedParent = limitBase;
+  renderLimitBaseFields();
+  el("limit-base-child").focus();
+});
+el("limit-level-up").addEventListener("click", () => {
+  const previous = limitNestedParent;
+  const parent = byId[previous].parents[0];
+  limitNestedParent = parent === limitBranch ? "" : parent;
+  if (limitBase === previous) renderLimitBaseFields();
+  else selectLimitBase(previous);
+  el("limit-base-child").focus();
+});
+el("limit-base-types").addEventListener("change", event => {
+  limitBaseType = event.target.value;
+  renderLimitPreview();
+});
+el("limit-form").addEventListener("submit", event => {
+  event.preventDefault();
+  if (!validLimitBase()) return;
+  const rate = parseFixed(el("limit-rate").value, 10000, false);
+  if (rate === null) {
+    el("limit-error").textContent = "请输入 0 到 100 之间的比例，最多两位小数。";
+    el("limit-error").hidden = false;
+    el("limit-rate").setAttribute("aria-invalid", "true");
+    el("limit-rate").focus();
+    return;
+  }
+  commitLimit(limitDraft(rate));
+});
+el("remove-limit").addEventListener("click", () => commitLimit(null));
+el("close-limit").addEventListener("click", dismissLimit);
+el("cancel-limit").addEventListener("click", dismissLimit);
+el("limit-overlay").addEventListener("click", event => {
+  if (event.target === el("limit-overlay")) dismissLimit();
+});
+el("category-name").addEventListener("input", () => {
+  el("category-error").hidden = true;
+  el("category-name").removeAttribute("aria-invalid");
+});
+el("category-form").addEventListener("submit", event => {
+  event.preventDefault();
+  if (!categoryAction) return;
+  const node = byId[categoryAction.id];
+  if (categoryAction.type === "add" && (categoryAction.id === null || node?.parents.length < maxCategoryDepth)) addCategory(node);
+  else if (categoryAction.type === "delete" && node) deleteCategory(node);
+});
+el("close-category").addEventListener("click", dismissCategory);
+el("cancel-category").addEventListener("click", dismissCategory);
+el("category-overlay").addEventListener("click", event => {
+  if (event.target === el("category-overlay")) dismissCategory();
+});
+function openScreenshotImport(event) {
+  resetImport();
+  importing = true;
+  el("import-pick-label").textContent = "选择截图";
+  el("import-file").value = "";
+  showDialog("import-overlay", event.currentTarget, "import-title");
+}
+el("open-import").addEventListener("click", openScreenshotImport);
+el("detail-import").addEventListener("click", openScreenshotImport);
+el("import-file").addEventListener("click", () => { pickerSource = importJob?.source ?? null; });
+el("import-file").addEventListener("cancel", () => { pickerSource = null; });
+el("import-file").addEventListener("change", event => {
+  const sourceAtOpen = pickerSource;
+  pickerSource = null;
+  const files = Array.from(event.target.files);
+  event.target.value = "";
+  if (files.length) selectImportFiles(files,sourceAtOpen);
+});
+el("recognize-local").addEventListener("click", () => recognizeImport("local"));
+el("recognize-online").addEventListener("click", () => recognizeImport(el("recognize-online-model").value));
+el("auto-classify").addEventListener("click", () => classifyImport());
+el("import-results").addEventListener("click", event => {
+  const button = event.target.closest(".import-retry");
+  if (!button || button.disabled || button.hidden) return;
+  const index = Number(button.closest("[data-import-row]").dataset.importRow);
+  if (importRows[index]?.canRetry) void classifyImport(index);
+});
+el("import-result-tabs").addEventListener("click", event => {
+  const button = event.target.closest("[data-import-result]");
+  if (button) switchImportResults(button.dataset.importResult);
+});
+el("import-classification-details").addEventListener("toggle", renderImportSearchSuggestions);
+el("import-select-all").addEventListener("change", event => {
+  const selected = event.currentTarget.checked;
+  importRows.forEach(row => { row.selected = selected; });
+  el("import-results").querySelectorAll('[data-import-field="selected"]').forEach(checkbox => {
+    if (checkbox.checked === selected) return;
+    checkbox.checked = selected;
+    checkbox.dispatchEvent(new Event("change",{bubbles:true}));
+  });
+  el("import-error").hidden = true;
+  updateImportSummary();
+});
+el("import-results").addEventListener("input", event => {
+  const field = event.target.dataset.importField;
+  if (!field) return;
+  const rowElement = event.target.closest("[data-import-row]");
+  const row = importRows[Number(rowElement.dataset.importRow)];
+  if (field === "positionId" || field === "positionName") {
+    row.manualPosition = true;
+    setImportRetry(rowElement,row,false);
+  }
+  row[field] = field === "selected" ? event.target.checked : event.target.value;
+  if (field === "positionId") {
+    row.positionName = activePositions(row.category).find(item => item.id === row.positionId)?.name ?? defaultImportPositionName(row);
+  }
+  if (field === "positionId") updatePositionImportFields(rowElement,row);
+  el("import-error").hidden = true;
+  updateImportSummary();
+});
+el("import-add-row").addEventListener("click", () => {
+  const categories = importCategories();
+  const row = {label:"手动补录",category:categories.length === 1 ? categories[0].id : "",amountText:"",selected:true,note:"",alternatives:[]};
+  manualImportRows.push(row);
+  importRows.push(row);
+  reviewImport(importRows.length - 1);
+  el("import-results").lastElementChild.querySelector("[data-import-category-trigger]").focus();
+});
+el("import-method").addEventListener("change", () => {
+  el("import-error").hidden = true;
+  updateImportSummary();
+});
+el("apply-import").addEventListener("click", applyImport);
+el("close-import").addEventListener("click", dismissImport);
+el("cancel-import").addEventListener("click", dismissImport);
+el("import-overlay").addEventListener("click", event => {
+  if (event.target === el("import-overlay") && !importDeck.collapsePanel()) dismissImport();
+});
+document.addEventListener("keydown", event => {
+  if (handleImportCategoryKeys(event)) return;
+  if (importing && importDeck.handleKey(event)) return;
+  if (event.key === "Escape" && page === "changelog") return backFromChangelog();
+  if (event.key === "Escape" && page === "settings") return backFromSettings();
+  if (event.key === "Escape" && page === "history" && !detailOverlay) {
+    if (openHistoryRow) setHistoryRow(null,true);
+    else backFromMovementHistory();
+    return;
+  }
+  if (!editingLimit && !categoryAction && !importing && !detailOverlay) return;
+  if (event.key === "Escape") {
+    if (detailOverlay) closeDetailOverlay();
+    else if (importing) dismissImport();
+    else if (categoryAction) dismissCategory();
+    else dismissLimit();
+  }
+  if (event.key === "Tab") {
+    const overlay = el(detailOverlay || (importing ? "import-overlay" : categoryAction ? "category-overlay" : "limit-overlay"));
+    const focusable = Array.from(overlay.querySelectorAll("button, input, select, summary")).filter(item => !item.disabled && !item.closest("[inert]") && item.getClientRects().length);
+    let target;
+    if (event.shiftKey && (document.activeElement === focusable[0] || overlay.querySelector("h2") === document.activeElement)) target = focusable[focusable.length - 1];
+    if (!event.shiftKey && document.activeElement === focusable[focusable.length - 1]) target = focusable[0];
+    if (target) { event.preventDefault(); target.focus(); }
+  }
+});
+
+bindAssetDetails();
+bindMovementHistory();
+bindAmountEdits();
+bindPositionTransfer();
+bindImportCategoryPicker();
+importDeck.bind();
+renderMode();
+renderDashboard();
+</script>
+<script type="module" src="./offline-runtime.mjs"></script>
+</body>
+</html>

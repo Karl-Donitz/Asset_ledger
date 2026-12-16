@@ -1,0 +1,43 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'app.assetledger.mobile'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'app.assetledger.wallet'
+        minSdk 24
+        targetSdk 35
+        versionCode 29
+        versionName '2.4.13'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+    // Android Studio can also sign a release using Generate Signed Bundle / APK.
+    def store = System.getenv('LEDGER_KEYSTORE')
+    def password = System.getenv('LEDGER_STORE_PASSWORD')
+    if (store && password) {
+        signingConfigs {
+            release {
+                storeFile file(store)
+                storeType 'PKCS12'
+                storePassword password
+                keyAlias System.getenv('LEDGER_KEY_ALIAS') ?: 'investment-ledger'
+                keyPassword System.getenv('LEDGER_KEY_PASSWORD') ?: password
+                enableV2Signing true
+                enableV3Signing true
+            }
+        }
+        buildTypes.release.signingConfig signingConfigs.release
+    }
+    androidResources { noCompress += ['gz'] }
+}
+
+android.applicationVariants.all { variant ->
+    variant.outputs.all {
+        outputFileName = "投资账本-${variant.versionName}.apk"
+    }
+}

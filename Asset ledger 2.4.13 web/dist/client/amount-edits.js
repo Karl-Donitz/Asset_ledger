@@ -1,0 +1,198 @@
+const undoAmountEdits = [];
+const redoAmountEdits = [];
+let typingAmountInput = null;
+let amountSaveGeneration = 0;
+const detailSaveGenerations = new Map();
+
+function amountEditText(id) {
+  const saved = record().amounts[id] || 0;
+  return amountDraft?.[id] ?? (saved ? (saved / 100).toFixed(2) : "");
+}
+
+function captureAmountDraft() {
+  return {
+    generation:amountSaveGeneration,
+    categoryGenerations:new Map(detailSaveGenerations),
+    amounts:Object.fromEntries(nodes.map(node => [node.id,amountEditText(node.id)])),
+    positions:copy(draftPositions()),
+    movements:copy(pendingMovements)
+  };
+}
+
+function renderAmountEditButtons() {
+  for (const id of ["undo-amount","detail-undo"]) el(id).disabled = !undoAmountEdits.length;
+  for (const id of ["redo-amount","detail-redo"]) el(id).disabled = !redoAmountEdits.length;
+}
+
+function recordAmountEdit(input = null, force = false) {
+  if (!force && input && typingAmountInput === input) return;
+  undoAmountEdits.push(captureAmountDraft());
+  redoAmountEdits.length = 0;
+  typingAmountInput = input;
+  renderAmountEditButtons();
+}
+
+function finishAmountTyping() {
+  typingAmountInput = null;
+}
+
+function resetAmountEdits() {
+  undoAmountEdits.length = 0;
+  redoAmountEdits.length = 0;
+  detailSaveGenerations.clear();
+  finishAmountTyping();
+  renderAmountEditButtons();
+}
+
+function pruneAmountEdits(ids) {
+  for (const stack of [undoAmountEdits,redoAmountEdits]) {
+    for (let i = stack.length - 1; i >= 0; i--) {
+      const snapshot = stack[i];
+      if (snapshot.transfer) {
+        if (ids.has(snapshot.transfer.source) || ids.has(snapshot.transfer.target)) stack.splice(i,1);
+        continue;
+      }
+      if (ids.has(snapshot.autoCategory)) {
+        stack.splice(i,1);
+        continue;
+      }
+      for (const id of ids) {
+        delete snapshot.amounts[id];
+        delete snapshot.positions[id];
+        snapshot.categoryGenerations.delete(id);
+      }
+      snapshot.movements = snapshot.movements.filter(event => !ids.has(event.category));
+    }
+  }
+  renderAmountEditButtons();
+}
+
+function markAmountSave() {
+  amountSaveGeneration += 1;
+  detailSaveGenerations.clear();
+  finishAmountTyping();
+}
+
+function markDetailSave(category) {
+  detailSaveGenerations.set(category,(detailSaveGenerations.get(category) ?? 0) + 1);
+  finishAmountTyping();
+}
+
+function restoreAmountDraft(snapshot, direction, scope) {
+  const prior = captureAmountDraft();
+  amountDraft = {};
+  positionsDraft = {};
+  const rebase = new Set();
+  for (const {id} of nodes) {
+    const usingSnapshot = (!scope || scope === id) && Object.hasOwn(snapshot.amounts,id);
+    const source = usingSnapshot ? snapshot : prior;
+    if (usingSnapshot && (source.generation !== amountSaveGeneration ||
+        (source.categoryGenerations.get(id) ?? 0) !== (detailSaveGenerations.get(id) ?? 0))) rebase.add(id);
+    if (source.amounts[id] !== (record().amounts[id] ? (record().amounts[id]/100).toFixed(2) : "")) {
+      amountDraft[id] = source.amounts[id];
+    }
+    if (source.positions[id]) positionsDraft[id] = copy(source.positions[id]);
+  }
+  if (!Object.keys(amountDraft).length && JSON.stringify(positionsDraft) === JSON.stringify(record().positions)) {
+    amountDraft = null;
+  }
+  const movements = scope ? prior.movements.filter(event => event.category !== scope)
+    .concat(snapshot.movements.filter(event => event.category === scope)) : snapshot.movements;
+  pendingMovements = movements.filter(event => byId[event.category] && !rebase.has(event.category));
+  trackedAmounts.clear();
+  for (const event of pendingMovements) trackedAmounts.set(event.category,event.after);
+  if (rebase.size) trackAmountReversal(direction,rebase);
+  for (const {id,parents} of nodes) {
+    if (prior.amounts[id] !== amountEditText(id)) parents.forEach(parent => folded.amounts.delete(parent));
+  }
+  if (page === "assets") renderAmounts();
+  else if (page === "details") renderAssetDetails();
+  renderAmountEditButtons();
+}
+
+function trackAmountReversal(kind, categories) {
+  for (const id of categories) {
+    const start = record().amounts[id] || 0;
+    const end = categoryDraftAmount(id) ?? Math.max(start,positionTotal(id));
+    const saved = record().positions[id] ?? [];
+    const desired = new Map((positionsDraft[id] ?? []).map(item => [item.id,item]));
+    const savedById = new Map(saved.map(item => [item.id,item]));
+    for (const item of saved) {
+      if (!desired.has(item.id)) desired.set(item.id,{...item,amount:0,archived:true});
+    }
+    const changes = [];
+    let itemsDelta = 0;
+    for (const item of desired.values()) {
+      const old = savedById.get(item.id);
+      const before = old?.amount ?? 0;
+      if (old?.name === item.name && before === item.amount && Boolean(old.archived) === Boolean(item.archived)) continue;
+      const delta = item.amount - before;
+      itemsDelta += delta;
+      changes.push({delta,item,before});
+    }
+    if (desired.size) positionsDraft[id] = [...desired.values()];
+    const unassignedDelta = end - start - itemsDelta;
+    if (unassignedDelta) changes.push({delta:unassignedDelta});
+    changes.sort((left,right) => left.delta - right.delta);
+    let current = start;
+    for (const {delta,item,before} of changes) {
+      current += delta;
+      trackMovement(id,current,kind,item,before);
+    }
+  }
+}
+
+function recordTransferEdit(transfer) {
+  undoAmountEdits.push({transfer});
+  redoAmountEdits.length = 0;
+  renderAmountEditButtons();
+}
+
+function replayAmountEdit(undo) {
+  finishAmountTyping();
+  const from = undo ? undoAmountEdits : redoAmountEdits;
+  const to = undo ? redoAmountEdits : undoAmountEdits;
+  const snapshot = from.at(-1);
+  if (!snapshot) return;
+  if (snapshot.transfer) {
+    const {source,target,itemId} = snapshot.transfer;
+    try {
+      commitPositionTransfer(undo ? target : source,undo ? source : target,itemId);
+    } catch (error) {
+      notify(error.message);
+      return;
+    }
+    from.pop();
+    to.push(snapshot);
+    if (page === "assets") renderAmounts();
+    else if (page === "details") renderAssetDetails();
+    renderAmountEditButtons();
+    notify(undo ? "已撤销资产转移" : "已重做资产转移");
+    return;
+  }
+  from.pop();
+  const current = captureAmountDraft();
+  const category = snapshot.autoCategory;
+  current.autoCategory = category;
+  to.push(current);
+  restoreAmountDraft(snapshot,undo ? "undo" : "redo",category);
+  if (category && saveDetailCategory(category)) markDetailSave(category);
+}
+
+function closeLedgerSettings() {
+  if (page === "changelog") backFromChangelog();
+  else if (page === "settings") backFromSettings();
+  else if (page === "details") backFromAssetDetails();
+  else if (page === "history") backFromMovementHistory();
+  else return false;
+  return true;
+}
+
+function bindAmountEdits() {
+  for (const id of ["undo-amount","detail-undo"]) el(id).addEventListener("click",() => replayAmountEdit(true));
+  for (const id of ["redo-amount","detail-redo"]) el(id).addEventListener("click",() => replayAmountEdit(false));
+  el("amount-groups").addEventListener("focusout",event => {
+    if (event.target.matches("[data-amount]")) finishAmountTyping();
+  });
+  renderAmountEditButtons();
+}

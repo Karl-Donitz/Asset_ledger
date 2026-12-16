@@ -1,0 +1,11 @@
+Browser OCR uses Tesseract.js 6.0.1 and tesseract.js-core 6.0.0.
+Source: https://github.com/naptha/tesseract.js
+The compiled core includes Tesseract and Leptonica.
+Source: https://github.com/naptha/tesseract.js-core
+
+English and Simplified Chinese language data use the quantized language models
+distributed by the @tesseract.js-data/eng and @tesseract.js-data/chi_sim 1.0.0 packages.
+Source: https://github.com/naptha/tessdata
+The language data are covered by the Apache License, Version 2.0.
+Source: https://github.com/tesseract-ocr/tessdata_best
+A copy of the Apache License is included in LICENSE-tesseract-core.
