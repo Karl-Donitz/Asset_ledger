@@ -30,6 +30,8 @@ node web/local.mjs
 
 ### 在 Android 上运行
 
+直接下载Releases即可运行。想要使用联网识别功能，记得在右上角设置中配置API（目前支持Deepseek和Gemini）
+
 用 Android Studio 打开 `android/`，选择 JDK 17 或 21，安装 Android SDK Platform 35 和 Build Tools 35.0.0。也可以在仓库根目录构建调试版。
 
 ```sh
