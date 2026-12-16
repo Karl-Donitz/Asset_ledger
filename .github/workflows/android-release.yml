@@ -1,0 +1,159 @@
+name: Android 签名并补发 APK
+run-name: "Android APK · ${{ inputs.tag }}"
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 已发布且属于 main 历史的版本标签，例如 v2.4.14
+        required: true
+        type: string
+
+permissions: {}
+concurrency:
+  group: android-release-${{ inputs.tag }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ inputs.tag }}
+  EXPECTED_CERT: 00ca6f7e1f081a855358c14145e6d1b540cbd7cebac89307892db0743dac8f8d
+
+jobs:
+  build:
+    if: github.repository == 'Karl-Donitz/Asset_ledger' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      commit: ${{ steps.check.outputs.commit }}
+      release: ${{ steps.check.outputs.release }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: 核对标签、提交和已有的正式 Release
+        id: check
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          commit=$(git rev-parse --verify "refs/tags/$TAG^{commit}")
+          git merge-base --is-ancestor "$commit" "$GITHUB_SHA"
+          release=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG")
+          jq -e '.draft == false and .prerelease == false and all(.assets[]; (.name | ascii_downcase | endswith(".apk") | not))' <<< "$release" >/dev/null || {
+            echo "::error::请选择尚未附带 APK 的正式 Release。"
+            exit 1
+          }
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "release=$(jq -r .id <<< "$release")" >> "$GITHUB_OUTPUT"
+          echo "核对版本 $TAG · $commit" >> "$GITHUB_STEP_SUMMARY"
+          git checkout --detach "$commit"
+      - name: 构建未签名 APK
+        working-directory: Asset ledger android
+        shell: bash
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          if [[ ! -x "$ANDROID_HOME/build-tools/35.0.0/aapt2" || ! -f "$ANDROID_HOME/platforms/android-35/android.jar" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+          fi
+          bash gradlew --no-daemon :app:assembleRelease
+          cp "app/build/outputs/apk/release/投资账本-${TAG#v}.apk" "$RUNNER_TEMP/unsigned.apk"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: unsigned-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/unsigned.apk
+          retention-days: 1
+          if-no-files-found: error
+
+  sign:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: Android Releases
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: unsigned-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/apk
+      - name: 检查应用包名、版本和离线语言包
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          if [[ ! -x "$tools/apksigner" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0"
+          fi
+          apk="$RUNNER_TEMP/apk/unsigned.apk"
+          "$tools/zipalign" -c 4 "$apk"
+          info=$("$tools/aapt2" dump badging "$apk" | sed -n '1p')
+          [[ "$info" == "package: name='app.assetledger.wallet' "* && "$info" == *"versionName='${TAG#v}' "* ]]
+          for lang in chi_sim eng; do
+            unzip -p "$apk" "assets/ledger/ocr/lang/$lang.traineddata.gz" | gzip -t
+          done
+          echo "$info"
+      - name: 独立签名并核对原版证书
+        shell: bash
+        env:
+          LEDGER_KEYSTORE_BASE64: ${{ secrets.LEDGER_KEYSTORE_BASE64 }}
+          LEDGER_STORE_PASSWORD: ${{ secrets.LEDGER_STORE_PASSWORD }}
+          LEDGER_KEY_ALIAS: ${{ secrets.LEDGER_KEY_ALIAS }}
+          LEDGER_KEY_PASSWORD: ${{ secrets.LEDGER_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${LEDGER_KEYSTORE_BASE64:?缺少密钥库}" "${LEDGER_STORE_PASSWORD:?缺少密钥库密码}" "${LEDGER_KEY_ALIAS:?缺少别名}"
+          export LEDGER_KEY_PASSWORD="${LEDGER_KEY_PASSWORD:-$LEDGER_STORE_PASSWORD}"
+          umask 077
+          ks=$(mktemp "$RUNNER_TEMP/ledger.XXXXXXXX")
+          trap 'rm -f -- "$ks"' EXIT
+          printf '%s' "$LEDGER_KEYSTORE_BASE64" | base64 --decode > "$ks"
+          unset LEDGER_KEYSTORE_BASE64
+          signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          "$signer" sign --ks "$ks" --ks-key-alias "$LEDGER_KEY_ALIAS" \
+            --ks-pass env:LEDGER_STORE_PASSWORD --key-pass env:LEDGER_KEY_PASSWORD \
+            --v4-signing-enabled false --out "$RUNNER_TEMP/signed.apk" "$RUNNER_TEMP/apk/unsigned.apk"
+          unset LEDGER_STORE_PASSWORD LEDGER_KEY_PASSWORD LEDGER_KEY_ALIAS
+          cert=$("$signer" verify --print-certs "$RUNNER_TEMP/signed.apk" | sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p')
+          [[ "$cert" == "$EXPECTED_CERT" ]] || { echo "::error::签名与 v2.4.13 不一致，已停止上传。"; exit 1; }
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: signed-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/signed.apk
+          retention-days: 1
+          if-no-files-found: error
+
+  publish:
+    needs: [build, sign]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: signed-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release
+      - name: 确认版本未被替换并上传，不覆盖已有附件
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          COMMIT: ${{ needs.build.outputs.commit }}
+          RELEASE_ID: ${{ needs.build.outputs.release }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/release"
+          [[ "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" == "$COMMIT" ]]
+          release=$(gh api "repos/$GH_REPO/releases/tags/$TAG")
+          jq -e --arg id "$RELEASE_ID" '(.id | tostring) == $id and .draft == false and .prerelease == false and all(.assets[]; (.name | ascii_downcase | endswith(".apk") | not))' <<< "$release" >/dev/null
+          name="Asset-ledger-${TAG#v}.apk"
+          mv signed.apk "$name"
+          gh release upload "$TAG" "$name"
+          sha=$(sha256sum "$name" | cut -d' ' -f1)
+          gh api "repos/$GH_REPO/releases/$RELEASE_ID" | jq -e --arg name "$name" --arg sha "sha256:$sha" 'any(.assets[]; .name == $name and .state == "uploaded" and .digest == $sha)' >/dev/null
+          echo "已上传 $name · SHA-256 $sha" >> "$GITHUB_STEP_SUMMARY"
