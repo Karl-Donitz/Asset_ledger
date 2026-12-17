@@ -17,7 +17,7 @@ const bookkeeping = (() => {
     },
     income:{
       职业收入:[["salary","工资收入","薪金"],["overtime","加班收入","加班"],["bonus","奖金收入","奖杯"],["parttime","兼职收入","兼职"],["business","经营所得","经营"]],
-      投资收益:[["investment","投资收入","理财收益"],["interest","利息收入","利息"],["dividend","股息分红","分红"],["rental","租金收入","租金"]],
+      投资收益:[["investment","投资收益","理财收益"],["interest","利息收入","利息"],["dividend","股息分红","分红"],["rental","租金收入","租金"]],
       其他收入:[["gift","礼金收入","礼金"],["redpacket","红包收入","收红包"],["resale","二手收入","二手"],["refund","退款","退款"],["reimburse","报销","报销"],["prize","中奖收入","中奖"],["otherIncome","其他收入","收款"]]
     }
   };
@@ -103,9 +103,9 @@ const bookkeeping = (() => {
     return {id,name:book.categories[type][id] || item?.name,symbol:symbols[id] || item?.symbol || (type === "income" ? "收款" : "tag"),
       group:parents[id] || item?.group || "custom",tint:symbolTint(type,id,symbols[id])};
   }
-  function catalog() {
-    const ids = new Set([...defaults[kind].keys(),...Object.keys(record().cashbook.categories[kind])]);
-    return [...ids].map(id => categoryInfo(kind,id));
+  function catalog(type = kind) {
+    const ids = new Set([...defaults[type].keys(),...Object.keys(record().cashbook.categories[type])]);
+    return [...ids].map(id => categoryInfo(type,id));
   }
   const validHistoricalAccount = id => isCategoryId(id) || validPositionId(id);
   const text = (value,length) => typeof value === "string" ? value.trim().slice(0,length) : "";
@@ -178,12 +178,12 @@ const bookkeeping = (() => {
       if (!row.id) legacyIds.add(id);
       seen.add(id);
       entries.push({kind:row.kind,amount:row.amount,at:row.at,...(to ? {} : {categoryId:readCategory(row,categories)}),
-        note:text(row.note,200),account,to,id});
+        note:text(row.note,200),account,to,id,source:billMatch.cleanSource(row.source)});
     }
     linkHistory(movements,entries,legacyIds);
     const layout = cleanLayout(source?.layout,categories);
     const cover = bookArt.validImage(source?.cover,true) ? source.cover : "";
-    return {pins,entries,categories,layout,cover};
+    return {pins,entries,categories,layout,cover,rules:billMatch.cleanRules(source?.rules)};
   }
 
   function accounts(active) {
@@ -263,16 +263,13 @@ const bookkeeping = (() => {
 
   // Combine the reversal of an edited entry with its replacement before checking
   // balances. No intermediate state, including a single transfer leg, is saved.
-  function post(previous, entry) {
-    const next = copy(state);
-    const active = next[state.mode];
+  function applyPost(active,previous,entry,touched) {
     const list = accounts(active);
     const changes = new Map();
     if (legs(entry).some(leg => !validPositionId(leg.id))) throw Error("请选择具体资产作为记账账户。");
     if (entry) entry.id = previous?.id || newBillId();
     for (const leg of legs(previous)) changes.set(leg.id,-leg.delta);
     for (const leg of legs(entry)) changes.set(leg.id,(changes.get(leg.id) || 0) + leg.delta);
-    const touched = new Set();
     for (const [id,delta] of changes) {
       if (!delta) continue;
       // A legacy category may only be reversed, never used for a new posting.
@@ -302,8 +299,49 @@ const bookkeeping = (() => {
     const index = previous ? record().cashbook.entries.indexOf(previous) : active.cashbook.entries.length;
     if (index < 0) throw Error("账单已更新，请重新打开。");
     reviseHistory(active,previous,entry,list);
+    billMatch.rememberEdit(active.cashbook,previous,entry);
     if (entry) active.cashbook.entries[index] = entry;
     else active.cashbook.entries.splice(index,1);
+  }
+  function post(previous,entry) {
+    const next = copy(state), touched = new Set();
+    applyPost(next[state.mode],previous,entry,touched);
+    commitBooks(next,touched);
+  }
+  function postImport(rows,rules) {
+    // Run every leg against one isolated draft. Nothing is saved on a partial failure.
+    const next = copy(state), active = next[state.mode], touched = new Set();
+    const known = new Set(active.cashbook.entries.flatMap(row => row.source?.members || [row.source?.key]));
+    const list = accounts(active);
+    const ids = {income:new Set(catalog("income").map(i=>i.id)),expense:new Set(catalog("expense").map(i=>i.id))};
+    function snapshot(id) {
+      if (!list.has(id)) throw Error("请选择可用的具体资产。");
+      return {id,name:list.get(id).path};
+    }
+    for (const row of [...rows].sort((a,b)=>a.at-b.at)) {
+      try {
+        const keys = row.source.members || [row.source.key];
+        if (keys.some(key=>known.has(key))) throw Error("这笔流水已导入。");
+        const {kind,amount,at,categoryId,source} = row;
+        if (!Number.isSafeInteger(amount) || amount<=0 || amount>maxAmount) throw Error("请核对金额。");
+        if (kind!=="transfer" && !ids[kind]?.has(categoryId)) throw Error("请选择收支分类。");
+        const account = snapshot(row.from), to = kind==="transfer" ? snapshot(row.to) : null;
+        if (to?.id===account.id) throw Error("转出与转入账户不能相同。");
+        const note = [row.party,row.product].filter((s,i,all)=>s && s!=="/" && s!=="-" && all.indexOf(s)===i).join(" · ").slice(0,200);
+        applyPost(active,null,{kind,amount,at,account,to,note,source,...(to ? {} : {categoryId})},touched);
+        for (const key of keys) known.add(key);
+      } catch (error) {
+        throw Error("第 " + row.number + " 笔：" + error.message + " 本次未导入任何流水。");
+      }
+    }
+    Object.assign(active.cashbook.rules,rules);
+    commitBooks(next,touched);
+    if (rows.length) {
+      month = local(new Date(Math.max(...rows.map(r=>r.at)))).slice(0,7);
+      filterKind = "";
+    }
+  }
+  function commitBooks(next,touched) {
     if (!save(next,true)) throw Error("保存失败，余额未变动。请重试。");
     resetCategoryDrafts(touched);
     pruneAmountEdits(touched);
@@ -311,6 +349,7 @@ const bookkeeping = (() => {
 
   const paths = {
     ...bookArt.paths,
+    importBill:"M12 3v12m-5-5 5 5 5-5M3 15v4q0 2 2 2h14q2 0 2-2v-4",
     check:"M4 12l5 5L20 6", edit:"M14 5l5 5M4 20l5-1L21 7l-4-4L5 15z", tag:"M3 3h9l10 10-9 9L3 12zM8 8h.5",
     水果:"M12 8C1 1 1 22 10 21l2-1 2 1C23 22 23 1 12 8zM12 8q-1-5 5-6",
     饮品:"M4 8h13v6q0 5-5 5H9q-5 0-5-5zM17 9h2a3 3 0 0 1 0 6h-2M8 3v2m5-2v2",
@@ -1003,6 +1042,7 @@ const bookkeeping = (() => {
     });
   }
   function back() {
+    if (page === "billImport") return billImport.back();
     if (!el("book-overlay").hidden) {
       if (!el("book-crop").hidden) crop.cancel();
       else if (!el("book-category-editor").hidden) categoryList();
@@ -1042,6 +1082,7 @@ const bookkeeping = (() => {
     el("book-category-cancel").onclick = categoryList;
     document.querySelectorAll("[data-bk-icon]").forEach(node => node.innerHTML = icon(node.dataset.bkIcon));
     bindArt();
+    billImport.bind({accounts,catalog,foldersFor,postImport,renderBills,local});
     document.querySelectorAll("[data-book-open]").forEach(button => button.onclick = () => openEntry());
     document.querySelectorAll("[data-book-back]").forEach(button => button.onclick = back);
     document.querySelectorAll("#book-page [data-pick]").forEach(button => button.onclick = () => pick(button));

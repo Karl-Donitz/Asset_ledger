@@ -723,6 +723,56 @@ h2 { font-size:17px; letter-spacing:.025em }
   #book-overlay:not([hidden]) .dialog,.bk-page:not([hidden]) { animation:bk-enter .2s ease-out }
   @keyframes bk-enter { from { opacity:0; transform:translateY(14px) } }
 }
+#bill-import-open { background:#e1f0e6; color:var(--green) }
+#bi-replace { padding:0 12px }
+#bill-import-page { padding-bottom:105px; overflow-wrap:anywhere }
+#bill-import-page .card { padding:16px; margin-bottom:12px }
+#bill-import-page h3 { font-size:16px; color:var(--forest) }
+#bill-import-page p { color:var(--muted); line-height:1.65; margin-top:7px; font-size:13px }
+#bill-import-page p:empty { display:none }
+#bill-import-page .bi-intro { text-align:center; padding:27px 16px }
+.bi-intro [data-bk-icon] { display:grid; place-items:center; margin:0 auto 12px; width:58px; height:58px; background:var(--mint); color:var(--green); border-radius:18px }
+.bi-intro svg { width:29px; height:29px }
+#bi-pick,#bi-confirm { width:100%; min-height:46px; font-size:16px; border-radius:14px }
+#bi-pick { margin-top:19px }
+.bi-help strong { color:var(--green) }
+.bi-privacy { padding:3px 8px }
+.bi-flex { display:flex; align-items:center; justify-content:space-between; gap:8px }
+.bi-hero { background:linear-gradient(120deg,#e0efe6,#eff3de); border:1px solid #d3e3d7 }
+#bi-mode,.bi-pill { flex:none; font-size:12px; font-weight:600; color:var(--green); border-radius:8px; padding:3px 7px; background:#ffffffb3 }
+#bill-import-page #bi-warning,.bi-pill.pending { color:#94521b }
+#bi-yield { margin-top:10px; color:var(--green); font-size:13px; padding:10px 0 2px; border-top:1px solid #0b463325 }
+#bi-yield .bi-flex { display:grid; grid-template-columns:1fr 1fr 1fr; margin-top:6px; font-variant-numeric:tabular-nums }
+#bi-yield b { text-align:right }
+#bi-tabs { margin:12px 0 0 }
+#bi-tabs button { font-size:14px }
+.bi-tools { font-size:13px; color:var(--muted); gap:4px }
+.bi-tools .bi-check { margin-right:auto; padding:0 4px 0 15px; min-height:42px; font-weight:670; color:var(--green); cursor:pointer }
+#bill-import-page .bi-row { padding:13px 14px }
+.bi-check { min-width:0; display:flex; align-items:center; gap:8px }
+.bi-check strong { font-size:15px; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden }
+.bi-check input { accent-color:var(--green); flex:none; width:19px; height:19px; margin:0 }
+.bi-row b { white-space:nowrap; font-size:16px; color:var(--forest) }
+#bill-import-page .bi-meta { font-size:12px; margin:5px 0 }
+.bi-pill { padding:2px 6px; background:var(--mint); display:inline-block }
+.bi-pill.pending { background:#fff2dd }
+.bi-fields { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.24fr); gap:9px; margin-top:10px }
+.bi-fields label:last-child:nth-child(odd) { grid-column:1/-1 }
+.bi-fields label { min-width:0; color:var(--muted); font-size:12px }
+.bi-fields select,.bi-fields input { display:block; height:40px; width:100%; border-radius:11px; background:#f5f8f4; border:1px solid var(--line); padding:6px; font-size:14px; color:var(--ink); margin-top:4px }
+.bi-fields select:invalid,.bi-fields input:invalid { border-color:#e7c493; background:#fffaf1 }
+#bi-dock { position:fixed; bottom:0; left:50%; transform:translateX(-50%); z-index:3; background:white; border-radius:21px 21px 0 0; width:min(100%,640px); padding:5px 16px calc(12px + env(safe-area-inset-bottom,0px)); box-shadow:0 -5px 22px #11282012 }
+#bi-dock > .bi-flex { min-height:40px }
+#bi-total { color:var(--forest); font-size:13px }
+#bi-learn { flex:none; font-size:13px }
+#bill-import-page #bi-error,#bill-import-page #bi-notice { margin:0 0 8px; color:var(--rust) }
+#bi-pages { margin:18px 0 35px }
+@media(max-width:360px) {
+  #bills-page .bk-head { gap:6px }
+  #bills-page .bk-head h2 { font-size:18px }
+  #bills-page [data-book-open] { padding:0 7px }
+  .bi-fields select { font-size:13px }
+}
 </style>
 </head>
 <body>
@@ -743,7 +793,7 @@ h2 { font-size:17px; letter-spacing:.025em }
       <li><button type="button" class="settings-row" id="import-ledger">导入备份</button></li>
       <li><button type="button" class="settings-row" id="export-ledger">导出备份</button></li>
       <li><button type="button" class="settings-row" id="offline-api-settings" hidden>联网请求密钥</button></li>
-      <li><button type="button" class="settings-row" id="open-changelog">更新日志<span class="settings-version">3.0.1</span></button></li>
+      <li><button type="button" class="settings-row" id="open-changelog">更新日志<span class="settings-version">3.1.0</span></button></li>
     </ul>
     <input type="file" id="ledger-backup-file" accept="application/json,.json" hidden>
   </section>
@@ -753,6 +803,15 @@ h2 { font-size:17px; letter-spacing:.025em }
       <h2 id="changelog-heading" tabindex="-1">更新日志</h2>
     </div>
     <ol class="changelog" reversed>
+      <li class="card">
+        <div class="release-head"><h3>3.1.0</h3><time datetime="2026-12-18">2026-12-18</time></div>
+        <ul class="release-items">
+          <li>月账单右上角新增导入入口，支持微信支付和支付宝导出的 XLSX、CSV 交易明细。账单在本机解析，确认导入后才写入流水并调整资产余额。</li>
+          <li>自动匹配收支分类和具体资产账户，记住当前账本中的手动纠正。缺少金额时，可补填金额或仅保存纠正。</li>
+          <li>导入前自动跳过重复流水，支持全选和只勾选已匹配的流水。信息不完整时提示补全，遇到需核对的流水时，全选前会再次确认。</li>
+          <li>余额宝等理财产品已到账的收益按自然月、产品和账户汇总，归入「投资收益」。本金转入、转出和申购赎回不计为收益。</li>
+        </ul>
+      </li>
       <li class="card">
         <div class="release-head"><h3>3.0.1</h3><time datetime="2026-12-18">2026-12-18</time></div>
         <ul class="release-items">
@@ -1036,6 +1095,7 @@ h2 { font-size:17px; letter-spacing:.025em }
   </section>
   <section class="bk-page" id="bills-page" hidden>
     <div class="bk-head"><button data-book-back data-bk-icon="back" aria-label="返回总览"></button><h2>月账单</h2>
+      <button type="button" id="bill-import-open" data-bk-icon="importBill" aria-label="导入账单" title="导入账单"></button>
       <button data-book-open><span data-bk-icon="plus"></span>记一笔</button>
     </div>
     <div class="bk-month">
@@ -1050,6 +1110,55 @@ h2 { font-size:17px; letter-spacing:.025em }
     </div>
     <div id="bill-days"></div>
     <div class="bk-empty card" id="bill-empty"><span data-bk-icon="note"></span><p>这个月还没有符合条件的记录</p><button class="secondary" data-book-open>记一笔</button></div>
+  </section>
+  <section class="bk-page" id="bill-import-page" hidden>
+    <div class="bk-head">
+      <button id="bi-back" data-bk-icon="back" aria-label="返回月账单"></button>
+      <h2>导入账单</h2>
+      <button id="bi-replace" hidden>换文件</button>
+    </div>
+    <input id="bi-file" type="file" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
+    <div id="bi-start">
+      <div class="card bi-intro">
+        <span data-bk-icon="importBill"></span>
+        <h3>选择交易明细</h3>
+        <p>支持微信支付、支付宝导出的 XLSX 或 CSV 文件</p>
+        <button class="primary" id="bi-pick">选择账单文件</button>
+      </div>
+      <div class="card bi-help">
+        <h3>如何获取账单</h3>
+        <p><strong>微信支付</strong>　在钱包的账单中下载用于个人对账的交易明细。</p>
+        <p><strong>支付宝</strong>　在账单中选择开具交易流水证明，下载用于个人对账的明细。</p>
+        <p>请先解压邮件中的压缩包，再选择明细文件。</p>
+      </div>
+      <p class="bi-privacy">在本机解析和匹配，不上传账单。确认后才会写入月账单并调整资产余额。</p>
+    </div>
+    <p id="bi-notice" role="status"></p>
+    <div id="bi-review" hidden>
+      <div class="card bi-hero">
+        <div class="bi-flex"><h3 id="bi-title"></h3><span id="bi-mode"></span></div>
+        <p id="bi-summary"></p>
+        <div id="bi-yield" hidden></div>
+        <p id="bi-warning"></p>
+      </div>
+      <div class="bk-tabs" id="bi-tabs">
+        <button data-view="all">全部</button><button data-view="pending">待核对</button><button data-view="ready">已匹配</button><button data-view="selected">已选</button>
+      </div>
+      <div class="bi-flex bi-tools">
+        <label class="bi-check"><input type="checkbox" id="bi-all">全选</label>
+        <button class="text-button" id="bi-select">勾选已匹配</button>
+        <button class="text-button" id="bi-clear">清空选择</button>
+      </div>
+      <div id="bi-rows"></div>
+      <div class="bi-flex" id="bi-pages">
+        <button class="secondary" id="bi-prev">上一页</button><span id="bi-page"></span><button class="secondary" id="bi-next">下一页</button>
+      </div>
+      <div id="bi-dock">
+        <div class="bi-flex"><strong id="bi-total"></strong><button id="bi-learn" class="text-button" hidden>仅保存纠正</button></div>
+        <p id="bi-error" role="alert"></p>
+        <button id="bi-confirm" class="primary">确认导入</button>
+      </div>
+    </div>
   </section>
   <div id="dashboard">
     <div class="top-grid">
@@ -1522,17 +1631,20 @@ h2 { font-size:17px; letter-spacing:.025em }
 </div>
 <div id="toast" class="toast" role="status" hidden></div>
 
-<script src="./asset-details.js?v=3.0.1"></script>
-<script src="./movement-history.js?v=3.0.1"></script>
-<script src="./amount-edits.js?v=3.0.1"></script>
-<script src="./position-transfer.js?v=3.0.1"></script>
-<script src="./detail-actions.js?v=3.0.1"></script>
-<script src="./import-category-picker.js?v=3.0.1"></script>
-<script src="./deck-canvas.js?v=3.0.1"></script>
-<script src="./import-deck.js?v=3.0.1"></script>
-<script src="./screenshot-import.js?v=3.0.1"></script>
-<script src="./book-art.js?v=3.0.1"></script>
-<script src="./bookkeeping.js?v=3.0.1"></script>
+<script src="./asset-details.js?v=3.1.0"></script>
+<script src="./movement-history.js?v=3.1.0"></script>
+<script src="./amount-edits.js?v=3.1.0"></script>
+<script src="./position-transfer.js?v=3.1.0"></script>
+<script src="./detail-actions.js?v=3.1.0"></script>
+<script src="./import-category-picker.js?v=3.1.0"></script>
+<script src="./deck-canvas.js?v=3.1.0"></script>
+<script src="./import-deck.js?v=3.1.0"></script>
+<script src="./screenshot-import.js?v=3.1.0"></script>
+<script src="./book-art.js?v=3.1.0"></script>
+<script src="./bill-file.js?v=3.1.0"></script>
+<script src="./bill-match.js?v=3.1.0"></script>
+<script src="./bill-import.js?v=3.1.0"></script>
+<script src="./bookkeeping.js?v=3.1.0"></script>
 <script>
 "use strict";
 
@@ -2121,9 +2233,10 @@ function refreshSubtotals() {
 function showPage(nextPage) {
   if (nextPage === page) return;
   page = nextPage;
-  const singlePage = ["settings","changelog","details","history","book","bills"].includes(page);
+  const singlePage = ["settings","changelog","details","history","book","bills","billImport"].includes(page);
   el("book-page").hidden = page !== "book";
   el("bills-page").hidden = page !== "bills";
+  el("bill-import-page").hidden = page !== "billImport";
   el("dashboard").hidden = page !== "dashboard";
   el("asset-page").hidden = page !== "assets";
   el("detail-page").hidden = page !== "details";
