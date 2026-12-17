@@ -167,10 +167,73 @@ const importDeck = (() => {
     }
   }
 
+  // Use the same local object URLs as the import sheet. Only reset the view
+  // when the source changes, so consecutive rows can share a zoomed detail.
+  let originalNumber = 0, zoom = 1;
+  function zoomOriginal(value,point) {
+    const viewport = el("original-viewport");
+    const image = el("original-image");
+    // Short screenshots are centered, so the blank margins are outside the image.
+    const centerX = point?.offsetX ?? viewport.scrollLeft + Math.min(image.clientWidth,viewport.clientWidth) / 2;
+    const centerY = point?.offsetY ?? viewport.scrollTop + Math.min(image.clientHeight,viewport.clientHeight) / 2;
+    const ratio = value / zoom;
+    zoom = value;
+    image.style.width = zoom * 100 + "%";
+    image.style.cursor = zoom === 1 ? "zoom-in" : "zoom-out";
+    el("original-fit").textContent = image.style.width;
+    el("original-less").disabled = zoom <= 1;
+    el("original-more").disabled = zoom >= 4;
+    viewport.scrollLeft = zoom === 1 ? 0 : centerX * ratio - viewport.clientWidth / 2;
+    viewport.scrollTop = zoom === 1 ? 0 : centerY * ratio - viewport.clientHeight / 2;
+  }
+
+  function syncOriginal() {
+    el("original-drawer").hidden = !importScreenshots.length;
+    if (el("deck-original").inert) return;
+    const linked = importRows[index]?.screenshot;
+    const number = linked || originalNumber || 1;
+    const choice = el("original-choice");
+    choice.hidden = !!linked;
+    el("original-title").hidden = !linked;
+    if (!linked) {
+      if (choice.length !== importScreenshots.length) {
+        choice.replaceChildren(...importScreenshots.map(({number}) => new Option("参考图 " + number,number)));
+      }
+      choice.value = number;
+    }
+    el("original-title").textContent = "原图 " + number + " / " + importScreenshots.length;
+    if (number !== originalNumber) showOriginal(number);
+  }
+
+  function showOriginal(number) {
+    originalNumber = number;
+    const image = el("original-image");
+    image.alt = "导入截图 " + number;
+    image.src = importScreenshots[number - 1].url;
+    zoomOriginal(1);
+  }
+
+  function compare(open) {
+    if (open && (!importScreenshots.length || !stacked)) return;
+    const button = el("deck-original-toggle");
+    el("original-drawer").classList.toggle("is-open",open);
+    el("deck-original").inert = !open;
+    button.setAttribute("aria-expanded",String(open));
+    button.querySelector("span").textContent = open ? "收起原图" : "查看原图";
+    if (open) syncOriginal();
+  }
+
+  function toggleOriginal() {
+    if (folding || expanded || drag) return;
+    closeImportCategoryMenu();
+    compare(el("deck-original").inert);
+  }
+
   function place() {
     el("deck-prev").disabled = !index;
     el("deck-next").disabled = index === importRows.length - 1;
     el("deck-page").textContent = (index + 1) + " / " + importRows.length;
+    syncOriginal();
     remember();
   }
 
@@ -193,7 +256,13 @@ const importDeck = (() => {
     flushText();
     scene.reset();
     if (asCards) el("close-import").before(classify);
-    else panel.querySelector(".classify-actions").append(classify);
+    else {
+      compare(false);
+      originalNumber = 0;
+      el("original-image").removeAttribute("src");
+      el("original-choice").replaceChildren();
+      panel.querySelector(".classify-actions").append(classify);
+    }
     shell.classList.toggle("deck-open",stacked);
     el("import-overlay").classList.toggle("show-deck",stacked);
     deck.hidden = toggle.hidden = !stacked;
@@ -281,7 +350,14 @@ const importDeck = (() => {
 
   function handleKey(event) {
     if (!stacked) return false;
-    if (event.key === "Escape") return collapsePanel();
+    if (event.key === "Escape") {
+      if (collapsePanel()) return true;
+      if (el("deck-original").inert) return false;
+      toggleOriginal();
+      el("deck-original-toggle").focus({preventScroll:true});
+      return true;
+    }
+    if (event.target.closest("#deck-original")) return false;
     if (expanded || event.altKey || event.ctrlKey || event.metaKey ||
       event.target.closest("input,select,textarea,summary") || !["ArrowLeft","ArrowRight"].includes(event.key)) return false;
     event.preventDefault();
@@ -422,6 +498,12 @@ const importDeck = (() => {
     classify = el("auto-classify").parentElement;
     toggle.addEventListener("click",() => tray(!expanded,true));
     el("deck-shade").addEventListener("click",collapsePanel);
+    el("deck-original-toggle").addEventListener("click",toggleOriginal);
+    el("original-image").addEventListener("click",event => zoomOriginal(zoom === 1 ? 2.5 : 1,event));
+    el("original-choice").addEventListener("change",event => showOriginal(Number(event.target.value)));
+    el("original-less").addEventListener("click",() => zoomOriginal(Math.max(1,zoom - .5)));
+    el("original-more").addEventListener("click",() => zoomOriginal(Math.min(4,zoom + .5)));
+    el("original-fit").addEventListener("click",() => zoomOriginal(1));
     el("deck-prev").addEventListener("click",() => turn(-1));
     el("deck-next").addEventListener("click",() => turn(1));
     results.addEventListener("click",event => {
@@ -442,5 +524,5 @@ const importDeck = (() => {
     });
   }
 
-  return {viewButton,bind,refresh,reset,progress,collapsePanel,handleKey,afterSlide};
+  return {viewButton,bind,refresh,reset,syncOriginal,progress,collapsePanel,handleKey,afterSlide};
 })();

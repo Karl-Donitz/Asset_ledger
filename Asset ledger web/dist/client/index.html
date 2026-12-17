@@ -429,9 +429,9 @@ h2 { font-size:17px; letter-spacing:.025em }
 #import-overlay.show-deck { background:#102f28f2 }
 .deck-open { position:relative; height:min(100vh,850px); height:min(100dvh,850px) }
 #import-deck { position:absolute; isolation:isolate; inset:0 0 calc(85px + env(safe-area-inset-bottom,0px)); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; padding:calc(35px + env(safe-area-inset-top,0px)) 0 10px }
-#deck-host { position:relative; flex:1; width:calc(100% - 60px); max-height:600px; min-height:0 }
+#deck-stage { position:relative; flex:1; width:100%; max-height:600px; min-height:0 }
+#deck-host { position:relative; margin:auto; width:calc(100% - 60px); height:100% }
 /* The canvas stays underneath the centered editor, including at rest. */
-#import-deck { overflow:hidden; overflow:clip }
 #deck-host canvas { position:absolute; pointer-events:none }
 #deck-host .import-results { position:absolute; display:block; margin:0; inset:0; touch-action:pan-y pinch-zoom; user-select:none; opacity:1; transition:opacity 70ms linear }
 #deck-host[data-drawing] .import-results { opacity:0; transition:none }
@@ -482,8 +482,38 @@ h2 { font-size:17px; letter-spacing:.025em }
 #deck-toggle small { font-size:11px; color:var(--muted); font-weight:500 }
 #deck-toggle::before { content:""; width:9px; height:9px; border:solid var(--green); border-width:2px 2px 0 0; transform:rotate(-45deg); grid-row:1/3; margin-top:5px }
 #deck-toggle[aria-expanded=true]::before { transform:rotate(135deg); margin-top:-5px }
-#deck-shade { position:absolute; inset:0; background:#102d275e; z-index:4 }
+#deck-shade { position:absolute; inset:0 calc(50% - 50vw); background:#102d275e; z-index:4 }
 #import-category-menu { z-index:7 }
+/* The drawer is anchored to the window. Only it moves, never the canvas or form. */
+#original-drawer { --tab:32px; position:absolute; z-index:2; inset:0 auto 0 calc(50% - 50vw); width:min(50vw,280px); transform:translateX(-100%); transition:transform .26s cubic-bezier(.2,.75,.26,1) }
+#original-drawer.is-open { transform:none }
+#deck-original-toggle { position:absolute; left:100%; top:50%; transform:translateY(-50%); display:flex; flex-direction:column; align-items:center; gap:6px; width:var(--tab); padding:13px 0 10px; border:1px solid #ffffff45; border-left:0; border-radius:0 14px 14px 0; color:white; background:var(--green); font-weight:650; box-shadow:2px 3px 12px #001e182b }
+#deck-original-toggle span { writing-mode:vertical-rl; letter-spacing:.12em; white-space:nowrap }
+#deck-original-toggle:hover { background:var(--forest) }
+#deck-original-toggle[aria-expanded=true] { background:var(--mint); color:var(--forest) }
+#deck-original-toggle[aria-expanded=true] svg { transform:rotate(180deg) }
+#deck-original-toggle svg,.original-zoom svg { width:18px; height:18px; stroke:currentColor; fill:none; stroke-linejoin:round; stroke-linecap:round; stroke-width:2 }
+#deck-original { display:flex; flex-direction:column; height:100%; background:white; border-radius:0 18px 18px 0; overflow:hidden; box-shadow:4px 8px 24px #001e1833 }
+#deck-original[inert] { visibility:hidden; transition:visibility 0s .26s }
+.original-heading,.original-zoom { flex:none; display:flex; align-items:center; justify-content:center; color:var(--forest); min-height:44px }
+.original-heading { border-bottom:1px solid var(--line) }
+#original-choice { max-width:100%; color:inherit; border:0; font-weight:650; padding:6px 2px; background:white }
+#original-viewport { display:flex; flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; background:#edf2ee; scrollbar-width:thin }
+#original-image { flex:none; width:100%; margin:auto; height:auto; user-select:none }
+.original-zoom { border-top:1px solid var(--line) }
+.original-zoom button { display:grid; place-items:center; min-width:0; flex:1; max-width:46px; height:42px; padding:0; border:0; background:none; color:var(--green) }
+.original-zoom button:hover:not(:disabled) { background:#eaf3eb }
+#original-fit { max-width:60px; font-size:13px; font-weight:650; font-variant-numeric:tabular-nums }
+#deck-original :focus-visible { outline-offset:-3px }
+@media (min-width:740px) {
+  /* Reserve the centered card's 250px half-width, the tab and a gap. */
+  #original-drawer { --tab:36px; width:min(440px,calc(50vw - 250px - var(--tab) - 10px)) }
+}
+@media (min-width:740px) and (max-width:900px) {
+  #original-drawer { --tab:30px }
+  #original-fit { flex:0 0 40px; font-size:12px }
+  .original-heading { font-size:12px }
+}
 @media(max-width:370px) {
   #deck-host { width:calc(100% - 48px) }
   #deck-host .import-row { padding-inline:12px }
@@ -498,7 +528,7 @@ h2 { font-size:17px; letter-spacing:.025em }
   #deck-host .import-row-heading { position:static }
 }
 @media(prefers-reduced-motion:reduce) {
-  #import-overlay,#deck-host .import-row,#deck-host .import-results { transition:none }
+  #import-overlay,#deck-host .import-row,#deck-host .import-results,#original-drawer,#deck-original[inert] { transition:none }
 }
 </style>
 </head>
@@ -520,7 +550,7 @@ h2 { font-size:17px; letter-spacing:.025em }
       <li><button type="button" class="settings-row" id="import-ledger">导入备份</button></li>
       <li><button type="button" class="settings-row" id="export-ledger">导出备份</button></li>
       <li><button type="button" class="settings-row" id="offline-api-settings" hidden>联网请求密钥</button></li>
-      <li><button type="button" class="settings-row" id="open-changelog">更新日志<span class="settings-version">2.4.14</span></button></li>
+      <li><button type="button" class="settings-row" id="open-changelog">更新日志<span class="settings-version">2.4.15</span></button></li>
     </ul>
     <input type="file" id="ledger-backup-file" accept="application/json,.json" hidden>
   </section>
@@ -530,6 +560,14 @@ h2 { font-size:17px; letter-spacing:.025em }
       <h2 id="changelog-heading" tabindex="-1">更新日志</h2>
     </div>
     <ol class="changelog" reversed>
+      <li class="card">
+        <div class="release-head"><h3>2.4.15</h3><time datetime="2026-12-17">2026-12-17</time></div>
+        <ul class="release-items">
+          <li>截图识别结果堆叠显示时，点左侧「查看原图」可向右展开截图。卡片位置和大小保持不变，宽屏可并排核对，手机上原图可覆盖部分卡片。</li>
+          <li>长截图按预览区宽度等比例显示，可上下滑动、点按放大或还原。翻卡时自动切换对应截图，同一张图的缩放和滚动位置会保留。</li>
+          <li>示例账本新增 23 个虚构资产项目，总资产仍为 24 万元。短债、成长资产和黄金分别预留 420 元、680 元和 260 元，方便试用未分配金额的编辑和转移。</li>
+        </ul>
+      </li>
       <li class="card">
         <div class="release-head"><h3>2.4.14</h3><time datetime="2026-12-16">2026-12-16</time></div>
         <ul class="release-items">
@@ -1043,7 +1081,29 @@ h2 { font-size:17px; letter-spacing:.025em }
 <div class="overlay" id="import-overlay" hidden>
   <section class="import-shell" id="import-shell" role="dialog" aria-modal="true" aria-label="截图导入">
     <div id="import-deck" hidden>
-      <div id="deck-host"><canvas hidden aria-hidden="true"></canvas></div>
+      <div id="deck-stage">
+        <div id="original-drawer" hidden>
+          <button type="button" id="deck-original-toggle" aria-controls="deck-original" aria-expanded="false">
+            <span>查看原图</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+          </button>
+          <aside id="deck-original" aria-label="截图原图" inert>
+            <div class="original-heading">
+              <strong id="original-title" aria-live="polite"></strong>
+              <select id="original-choice" aria-label="手动补录参考图" hidden></select>
+            </div>
+            <div id="original-viewport" tabindex="0" role="region" aria-label="原图，可滚动查看">
+              <img id="original-image" alt="" title="点击放大或还原" draggable="false">
+            </div>
+            <div class="original-zoom" role="group" aria-label="原图缩放">
+              <button type="button" id="original-less" aria-label="缩小原图" title="缩小原图"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+              <button type="button" id="original-fit" aria-label="恢复适合宽度" title="恢复适合宽度">100%</button>
+              <button type="button" id="original-more" aria-label="放大原图" title="放大原图"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button>
+            </div>
+          </aside>
+        </div>
+        <div id="deck-host"><canvas hidden aria-hidden="true"></canvas></div>
+      </div>
       <p id="deck-progress" hidden></p>
       <div class="deck-pager" role="group" aria-label="切换资产">
         <button type="button" id="deck-prev" aria-label="上一项资产"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
@@ -1120,7 +1180,7 @@ h2 { font-size:17px; letter-spacing:.025em }
 <script src="./detail-actions.js?v=2.4.14"></script>
 <script src="./import-category-picker.js?v=2.4.6"></script>
 <script src="./deck-canvas.js?v=2.4.13"></script>
-<script src="./import-deck.js?v=2.4.12"></script>
+<script src="./import-deck.js?v=2.4.15"></script>
 <script src="./screenshot-import.js?v=2.4.8"></script>
 <script>
 "use strict";
@@ -1159,8 +1219,57 @@ const onlineProviders = {
   gemini:{label:"Gemini",model:"Google Gemini 4 Hydrogen",account:"Google AI Studio 项目",secret:"Snapshot identification"},
   deepseek:{label:"DeepSeek",model:"DeepSeek V4.1 Flash",account:"DeepSeek 账户",secret:"DEEPSEEK API"}
 };
+// Fictional holdings with stable IDs. Amounts are in cents.
+function demoPosition(id,name,amount) {
+  return {id:"position-" + String(id).padStart(16,"0"),name,amount};
+}
+
 const demoRecord = {
   amounts:{cash:5200000,longBond:3600000,shortBond:2400000,dividend:3200000,growth:2500000,lowVol:1600000,csi300:2200000,gold:1400000,other:1900000},
+  // Leave small unallocated balances in short bonds, growth and gold for the demo.
+  positions:{
+    cash:[
+      demoPosition(101,"棠湾银行日常活期",1_280_000),
+      demoPosition(102,"青屿日日盈货币 A",2_327_546),
+      demoPosition(103,"松露溪现金管理货币 B",1_592_454)
+    ],
+    longBond:[
+      demoPosition(201,"鹭原十年期国债指数 A",1_546_028),
+      demoPosition(202,"北栖长久期纯债 C",1_218_547),
+      demoPosition(203,"云汀七至十年政金债 A",835_425)
+    ],
+    shortBond:[
+      demoPosition(301,"栖禾安盈短债 A",1_032_671),
+      demoPosition(302,"溪桥三十天滚动持有短债 C",826_849),
+      demoPosition(303,"棠湾优选超短债 B",498_480)
+    ],
+    dividend:[
+      demoPosition(401,"榆岸高股息精选 A",1_448_052),
+      demoPosition(402,"青屿央企红利指数 C",978_620),
+      demoPosition(403,"杉岭港股通红利 ETF",773_328)
+    ],
+    growth:[
+      demoPosition(501,"星岬智能制造混合 A",1_124_216),
+      demoPosition(502,"北栖科技成长精选 C",843_509),
+      demoPosition(503,"云汀创新医药 ETF",464_275)
+    ],
+    lowVol:[
+      demoPosition(601,"栖禾红利低波指数 A",984_260),
+      demoPosition(602,"榆岸高息低波 ETF",615_740)
+    ],
+    csi300:[
+      demoPosition(701,"鹭原沪深300 ETF",1_357_084),
+      demoPosition(702,"杉岭沪深300指数增强 C",842_916)
+    ],
+    gold:[
+      demoPosition(801,"星岬黄金 ETF 联接 A",886_536),
+      demoPosition(802,"棠湾银行积存金",487_464)
+    ],
+    other:[
+      demoPosition(901,"溪桥物流园仓储 REIT",1_178_350),
+      demoPosition(902,"青屿大宗商品指数 A",721_650)
+    ]
+  },
   limits:{
     cash:{base:"total",rate:2500}, bond:{base:"total",rate:3000},
     longBond:{base:"bond",rate:5500}, shortBond:{base:"bond",rate:5000},
@@ -1290,6 +1399,18 @@ function cleanRecord(record) {
   return {amounts,limits,categories,...cleanAssetDetails(record,catalog,amounts)};
 }
 
+function cleanDemoRecord(source) {
+  const demo = cleanRecord(source);
+  // Older installations saved the original demo even when only switching modes.
+  // Fill that exact allocation once, leaving customized books and history alone.
+  if (!demo.categories.added.length && !demo.categories.removed.length &&
+      !demo.movements.length && !Object.keys(demo.positions).length &&
+      [...defaultCategoryIds].every(id => (demo.amounts[id] || 0) === (demoRecord.amounts[id] || 0))) {
+    demo.positions = copy(demoRecord.positions);
+  }
+  return demo;
+}
+
 function load() {
   const fallback = {mode:"demo", demo:cleanRecord(demoRecord), personal:cleanRecord(null)};
   try {
@@ -1297,7 +1418,7 @@ function load() {
     if (!saved || typeof saved !== "object") return fallback;
     return {
       mode:saved.mode === "personal" ? "personal" : "demo",
-      demo:saved.demo ? cleanRecord(saved.demo) : fallback.demo,
+      demo:saved.demo ? cleanDemoRecord(saved.demo) : fallback.demo,
       personal:cleanRecord(saved.personal)
     };
   } catch (error) { return fallback; }
@@ -1364,7 +1485,7 @@ async function importLedgerBackup(file) {
         !isRecord(original?.demo)) throw new Error("Invalid backup format");
     next = {
       mode:"personal",
-      demo:cleanRecord(original.demo),
+      demo:cleanDemoRecord(original.demo),
       personal:cleanRecord(original.personal)
     };
   } catch {
@@ -2188,6 +2309,7 @@ function selectImportFiles(files, sourceAtOpen) {
   }
 
   el("import-error").hidden = true;
+  importDeck.syncOriginal();
   el("import-image-summary").textContent = "查看原图（" + importScreenshots.length + " 张）";
   el("import-image-detail").hidden = false;
   el("import-pick-label").textContent = "继续添加截图";
