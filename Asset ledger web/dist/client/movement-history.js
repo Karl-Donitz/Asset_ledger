@@ -32,7 +32,8 @@ function matchesMovementHistory(event) {
 }
 
 function visibleMovements() {
-  return record().movements.map((event,index) => ({event,index}))
+  const bills = new Map(record().cashbook.entries.map(row => [row.id,row]));
+  return record().movements.map((event,index) => ({event,index,bill:bills.get(event.bookId)}))
     .filter(({event}) => matchesMovementHistory(event)).reverse();
 }
 
@@ -55,10 +56,11 @@ function renderMovementHistory() {
   el("history-empty").hidden = entries.length > 0;
   el("history-export").disabled = !entries.length;
   el("history-clear").disabled = !entries.length;
-  el("history-entries").innerHTML = entries.map(({event,index}) => {
+  el("history-entries").innerHTML = entries.map(({event,index,bill}) => {
     const [before,after] = movementAmounts(event);
     const categoryDelta = event.after - event.before;
-    const context = [movementDate.format(event.at),event.categoryName,event.itemName].filter(Boolean);
+    const title = bookkeeping.movementTitle(event,bill);
+    const context = [movementDate.format(event.at),event.categoryName,event.itemName,bill?.note].filter(Boolean);
     const total = event.item && categoryDelta !== after - before ?
       '<p class="section-copy">分类变动 ' + signedMoney(categoryDelta) + '</p>' : '';
     return '<li class="card history-row" data-movement="' + index + '">' +
@@ -66,7 +68,7 @@ function renderMovementHistory() {
       '<button type="button" class="secondary" data-movement-action="edit"' +
       (isTransferMovement(event) ? ' disabled title="请在资产项目页转移资产"' : '') + '>编辑</button>' +
       '<button type="button" class="danger" data-movement-action="delete">删除</button></div>' +
-      '<div class="history-card"><div class="history-head"><strong>' + movementLabels[event.kind] +
+      '<div class="history-card"><div class="history-head"><strong>' + escapeHtml(title) +
       '</strong><div class="history-more"><strong class="history-delta">' + signedMoney(after - before) +
       '</strong><button type="button" class="detail-icon history-toggle" data-movement-toggle aria-expanded="false" ' +
       'aria-label="动账记录操作" aria-controls="actions-movement-' + index + '">⋯</button></div></div>' +
@@ -75,7 +77,7 @@ function renderMovementHistory() {
   }).join("");
 }
 
-function setHistoryRow(row, focusToggle = false) {
+function setHistoryRow(row, focusToggle = false, revealLeft = false) {
   const previous = openHistoryRow;
   openHistoryRow = row;
   if (previous && previous !== row) {
@@ -85,6 +87,7 @@ function setHistoryRow(row, focusToggle = false) {
     if (focusToggle) previous.querySelector("[data-movement-toggle]").focus({preventScroll:true});
   }
   if (row) {
+    row.classList.toggle("reveal-left",revealLeft);
     row.classList.add("open");
     row.querySelector(".history-actions").inert = false;
     row.querySelector("[data-movement-toggle]").setAttribute("aria-expanded","true");
@@ -95,7 +98,8 @@ function startHistorySwipe(event) {
   const card = event.target.closest(".history-card");
   if (!card || historyGesture || !event.isPrimary || event.button !== 0 || event.target.closest("button")) return;
   const row = card.closest("[data-movement]");
-  historyGesture = {row,pointer:event.pointerId,x:event.clientX,y:event.clientY,dragging:false};
+  const start = openHistoryRow !== row ? 0 : row.classList.contains("reveal-left") ? 112 : -112;
+  historyGesture = {row,start,pointer:event.pointerId,x:event.clientX,y:event.clientY,dragging:false};
 }
 
 function moveHistorySwipe(event) {
@@ -115,8 +119,10 @@ function moveHistorySwipe(event) {
     row.setPointerCapture(event.pointerId);
     if (openHistoryRow !== row) setHistoryRow(null);
   }
-  const start = openHistoryRow === row ? -112 : 0;
-  row.style.setProperty("--swipe",Math.min(0,Math.max(-112,start + dx)) + "px");
+  const {start} = gesture;
+  const offset = Math.max(start > 0 ? 0 : -112,Math.min(start < 0 ? 0 : 112,start + dx));
+  if (!start) row.classList.toggle("reveal-left",offset > 0);
+  row.style.setProperty("--swipe",offset + "px");
 }
 
 function endHistorySwipe(event) {
@@ -127,8 +133,8 @@ function endHistorySwipe(event) {
   if (!dragging) return;
   const dx = event.clientX - gesture.x;
   if (event.type === "pointerup") {
-    if (dx < -36) setHistoryRow(row);
-    if (dx > 36 && openHistoryRow === row) setHistoryRow(null);
+    if (!gesture.start && Math.abs(dx) > 36) setHistoryRow(row,false,dx > 0);
+    else if (gesture.start && dx * Math.sign(gesture.start) < -36) setHistoryRow(null);
   }
   row.classList.remove("swiping");
   row.style.removeProperty("--swipe");
@@ -139,12 +145,21 @@ function openMovementAction(row, button) {
   const event = record().movements[index];
   const [before,after] = movementAmounts(event);
   const deleting = button.dataset.movementAction === "delete";
+  const bill = event.bookId && record().cashbook.entries.find(row => row.id === event.bookId);
+  if (bill && !deleting) {
+    setHistoryRow(null);
+    bookkeeping.editBill(bill);
+    return;
+  }
   movementAction = {index,deleting};
   el("movement-title").textContent = deleting ? "删除动账记录" : "编辑动账金额";
-  el("movement-context").textContent = [event.categoryName,event.itemName,movementLabels[event.kind]].filter(Boolean).join(" · ");
+  el("movement-context").textContent = [event.categoryName,event.itemName,bookkeeping.movementTitle(event,bill)].filter(Boolean).join(" · ");
   el("movement-value-field").hidden = deleting;
   el("movement-delete-copy").hidden = !deleting;
-  el("movement-delete-copy").textContent = isTransferMovement(event) ?
+  el("movement-delete-copy").textContent = bill ?
+    (bill.to ? "确定删除这笔转账？将同时删除转出、转入记录和月账单中的这笔转账，并还原双方余额。" :
+      "确定删除这笔" + (bill.kind === "income" ? "收入" : "支出") + " " + money(bill.amount) + "？将同步删除月账单中的这笔记录并还原余额。") :
+    isTransferMovement(event) ?
     "确定删除这条转移记录？所记资产和当前余额会保留。" :
     "确定删除这条动账记录并扣回它对余额的影响？";
   el("movement-value").value = ((after - before) / 100).toFixed(2);
@@ -161,8 +176,8 @@ function signedCents(raw) {
   return amount === null ? null : text.startsWith("-") ? -amount : amount;
 }
 
-function validHistoryAmount(amount) {
-  return Number.isSafeInteger(amount) && amount >= 0 && amount <= maxAmount;
+function validHistoryAmount(amount,signed = false) {
+  return Number.isSafeInteger(amount) && (signed || amount >= 0) && Math.abs(amount) <= maxAmount;
 }
 
 function shiftMovement(event, category, item, categoryChange, itemChange, shiftBefore) {
@@ -174,7 +189,7 @@ function shiftMovement(event, category, item, categoryChange, itemChange, shiftB
     event.itemAfter += itemChange;
     if (!validHistoryAmount(event.itemBefore) || !validHistoryAmount(event.itemAfter)) throw Error("调整后有项目的历史余额超出有效范围。");
   }
-  if (!validHistoryAmount(event.before) || !validHistoryAmount(event.after)) throw Error("调整后有分类的历史余额超出有效范围。");
+  if (!validHistoryAmount(event.before,true) || !validHistoryAmount(event.after,true)) throw Error("调整后有分类的历史余额超出有效范围。");
 }
 
 function shiftPosition(positions, category, item, change) {
@@ -194,6 +209,12 @@ function shiftPosition(positions, category, item, change) {
 }
 
 function updateMovement(index, delta, deleting) {
+  const id = record().movements[index].bookId;
+  if (id) {
+    const bill = record().cashbook.entries.find(row => row.id === id);
+    if (!bill || !deleting) throw Error("账单已更新，请重新打开。");
+    return bookkeeping.deleteBill(bill);
+  }
   const next = copy(state);
   const active = next[state.mode];
   const event = active.movements[index];
@@ -233,7 +254,8 @@ function updateMovement(index, delta, deleting) {
   if (byId[category]) {
     const newAmount = (active.amounts[category] || 0) + categoryChange;
     shiftPosition(active.positions,category,item,itemChange);
-    if (!validHistoryAmount(newAmount) || newAmount < positionTotal(category,active.positions)) {
+    const floor = Math.min(0,(record().amounts[category] || 0) - positionTotal(category,record().positions));
+    if (!validHistoryAmount(newAmount,true) || newAmount - positionTotal(category,active.positions) < floor || positionTotal(category,active.positions) > maxAmount) {
       throw Error("调整后分类金额不足以覆盖具体资产，或超过可录入上限。");
     }
     active.amounts[category] = newAmount;
@@ -244,9 +266,9 @@ function updateMovement(index, delta, deleting) {
     if (amountDraft || positionsDraft) {
       const raw = amountDraft?.[category];
       const draftAmount = raw === undefined ? newAmount :
-        (raw.trim() ? parseFixed(raw,maxAmount,true) : 0);
+        (raw.trim() ? signedCents(raw) : 0);
       const adjusted = draftAmount === null ? null : draftAmount + (raw === undefined ? 0 : categoryChange);
-      if (!validHistoryAmount(adjusted) || adjusted < positionTotal(category,correctedPositionsDraft ?? active.positions)) {
+      if (!validHistoryAmount(adjusted,true) || adjusted - positionTotal(category,correctedPositionsDraft ?? active.positions) < floor) {
         throw Error("该分类的未保存金额与这次调整冲突。请先修正草稿。");
       }
       if (raw !== undefined && categoryChange) correctedAmountDraft = {...amountDraft,[category]:(adjusted / 100).toFixed(2)};
@@ -295,9 +317,9 @@ function csvText(value) {
 
 function movementCsv(entries) {
   const fixed = cents => (cents / 100).toFixed(2);
-  const rows = entries.map(({event}) => {
+  const rows = entries.map(({event,bill}) => {
     const [before,after] = movementAmounts(event);
-    return [...[movementDate.format(event.at),event.categoryName,event.itemName ?? "",movementLabels[event.kind]].map(csvText),
+    return [...[movementDate.format(event.at),event.categoryName,event.itemName ?? "",bookkeeping.movementTitle(event,bill)].map(csvText),
       ...[after - before,before,after,event.after - event.before,event.before,event.after].map(fixed)].join(",");
   });
   return "\ufeff时间,分类,资产名称,操作,变动金额（元）,变动前（元）,变动后（元）,分类变动（元）,分类变动前（元）,分类变动后（元）\r\n" +

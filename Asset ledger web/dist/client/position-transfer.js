@@ -131,7 +131,7 @@ function commitTransfers(moves, additions = []) {
         value > active.amounts[source] - positionTotal(source,active.positions)) {
       throw Error("转出金额必须大于零且不能超过未分配余额。");
     }
-    if (active.amounts[target] + value > maxAmount) throw Error("转移后目标分类的本级金额超过可录入上限。");
+    if (active.amounts[target] + value > maxAmount || positionTotal(target,active.positions) > maxAmount) throw Error("转移后目标分类的本级金额超过可录入上限。");
     for (const [id,change,kind] of [[source,-value,"transferOut"],[target,value,"transferIn"]]) {
       const before = active.amounts[id];
       active.amounts[id] += change;

@@ -101,7 +101,7 @@ function restoreAmountDraft(snapshot, direction, scope) {
   pendingMovements = movements.filter(event => byId[event.category] && !rebase.has(event.category));
   trackedAmounts.clear();
   for (const event of pendingMovements) trackedAmounts.set(event.category,event.after);
-  if (rebase.size) trackAmountReversal(direction,rebase);
+  if (rebase.size) trackAmountReversal(direction,rebase,scope);
   for (const {id,parents} of nodes) {
     if (prior.amounts[id] !== amountEditText(id)) parents.forEach(parent => folded.amounts.delete(parent));
   }
@@ -110,10 +110,10 @@ function restoreAmountDraft(snapshot, direction, scope) {
   renderAmountEditButtons();
 }
 
-function trackAmountReversal(kind, categories) {
+function trackAmountReversal(kind, categories, scope) {
   for (const id of categories) {
     const start = record().amounts[id] || 0;
-    const end = categoryDraftAmount(id) ?? Math.max(start,positionTotal(id));
+    const end = categoryDraftAmount(id,scope?.has(id)) ?? Math.max(start,positionTotal(id));
     const saved = record().positions[id] ?? [];
     const desired = new Map((positionsDraft[id] ?? []).map(item => [item.id,item]));
     const savedById = new Map(saved.map(item => [item.id,item]));
@@ -180,6 +180,7 @@ function replayAmountEdit(undo) {
 }
 
 function closeLedgerSettings() {
+  if (bookkeeping.back()) return true;
   if (page === "changelog") backFromChangelog();
   else if (page === "settings") backFromSettings();
   else if (page === "details") backFromAssetDetails();

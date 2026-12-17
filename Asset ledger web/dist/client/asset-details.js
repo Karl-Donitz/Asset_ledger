@@ -1,4 +1,5 @@
 const movementLabels = {
+  bookIncome:"记账收入", bookExpense:"记账支出", bookIn:"转账转入", bookOut:"转账转出", bookCorrection:"账单更正",
   edit:"修改金额", income:"收入", expense:"支出", import:"截图导入",
   create:"新增项目", allocate:"分配已有金额", rename:"修改项目名称", delete:"删除项目", deleteCategory:"删除分类",
   undo:"撤销金额修改", redo:"重做金额修改", clearFunds:"清除分类资金",
@@ -54,16 +55,19 @@ function cleanAssetDetails(source, catalog, amounts) {
     }
     if (!clean.length) continue;
     positions[node.id] = clean;
-    amounts[node.id] = Math.max(amounts[node.id] || 0,total);
+    // Older ledgers never allowed negative unallocated balances.
+    if (!Array.isArray(source.cashbook?.entries) || !Object.hasOwn(amounts,node.id) || amounts[node.id] - total < -maxAmount) {
+      amounts[node.id] = Math.max(amounts[node.id] || 0,total);
+    }
   }
   const movements = [];
   if (Array.isArray(source?.movements)) {
     for (const entry of source.movements) {
       const id = entry?.category;
       if (!isCategoryId(id) ||
-          !Object.hasOwn(movementLabels,entry.kind) ||
+          typeof entry.kind !== "string" || !Object.hasOwn(movementLabels,entry.kind) ||
           !Number.isSafeInteger(entry.at) || entry.at < 0 || entry.at > 8640000000000000 ||
-          !validCents(entry.before) || !validCents(entry.after)) continue;
+          !validHistoryAmount(entry.before,true) || !validHistoryAmount(entry.after,true)) continue;
       const node = catalog.byId[id];
       const categoryName = positionName(entry.categoryName).slice(0,24) || node?.name;
       if (!categoryName) continue;
@@ -78,6 +82,7 @@ function cleanAssetDetails(source, catalog, amounts) {
           item:entry.item,itemName:name,itemBefore:entry.itemBefore,itemAfter:entry.itemAfter
         });
       }
+      if (entry.kind.startsWith("book") && bookkeeping.validBillId(entry.bookId)) movement.bookId = entry.bookId;
       movements.push(movement);
     }
   }
@@ -96,11 +101,15 @@ function positionTotal(category, positions = draftPositions()) {
   return activePositions(category,positions).reduce((sum,item) => sum + item.amount,0);
 }
 
-function categoryDraftAmount(id) {
+function categoryDraftAmount(id,restoring = false) {
   const raw = amountDraft?.[id];
   if (raw === undefined) return record().amounts[id] || 0;
-  const amount = raw.trim() ? parseFixed(raw,maxAmount,true) : 0;
-  return amount !== null && amount >= positionTotal(id) ? amount : null;
+  const amount = raw.trim() ? signedCents(raw) : 0;
+  const savedRemainder = (record().amounts[id] || 0) - positionTotal(id,record().positions);
+  const undoing = pendingMovements.some(entry => entry.category === id && entry.after === amount &&
+    (entry.kind === "undo" || entry.kind === "redo"));
+  const minimum = restoring || undoing ? -maxAmount : Math.min(0,savedRemainder);
+  return amount !== null && amount - positionTotal(id) >= minimum ? amount : null;
 }
 
 function setCategoryAmountDraft(id, amount) {
@@ -192,10 +201,10 @@ function renderAssetDetails() {
   el("detail-heading").textContent = node.name;
   el("detail-total").textContent = complete ? money(total) : "—";
   el("detail-clear").disabled = !categories.some(category =>
-    categoryDraftAmount(category.id) !== 0 || (record().amounts[category.id] || 0) > 0);
+    categoryDraftAmount(category.id) !== 0 || positionTotal(category.id) > 0 || (record().amounts[category.id] || 0) !== 0);
   el("detail-batch").disabled = !active.length;
   el("remainder-edit").disabled = !complete;
-  el("remainder-transfer").disabled = !complete || total === allocated;
+  el("remainder-transfer").disabled = !complete || !categories.some(node => categoryDraftAmount(node.id) > positionTotal(node.id));
   el("detail-count").textContent = "具体资产 " + active.length + " 项";
   el("detail-remainder").textContent = complete ? money(total - allocated) : "—";
   el("detail-items").innerHTML = active.map(({category,item}) => {
@@ -209,8 +218,7 @@ function renderAssetDetails() {
       positionIcon("transfer","转移" + item.name + "所属分类",'<path d="M4 7h15m-4-4 4 4-4 4M20 17H5m4-4-4 4 4 4"/>') +
       '</div></div><p class="position-share">占' + escapeHtml(node.name) + ' ' + share + '</p>' +
       '<div class="position-foot"><div class="position-actions">' +
-      '<button type="button" class="secondary" data-position-action="income">收入</button>' +
-      '<button type="button" class="danger" data-position-action="expense">支出</button>' +
+      '<button type="button" class="secondary" data-position-action="book">记账</button>' +
       detailRowButton("item-history",item.id,item.name) +
       '<button type="button" class="danger" data-position-action="delete">删除</button></div>' +
       '<strong class="position-amount">' + money(item.amount) + '</strong></div></article>';
@@ -261,7 +269,7 @@ function openPositionDialog(kind, category, id, trigger) {
   el("position-name-field").hidden = !isCreate && !isEdit;
   el("position-name").value = item?.name ?? "";
   el("position-value-field").hidden = isDelete;
-  el("position-value-label").textContent = kind === "income" || kind === "expense" ? "变动金额（元）" : "金额（元）";
+  el("position-value-label").textContent = "金额（元）";
   el("position-value").value = isEdit ? (item.amount / 100).toFixed(2) : "";
   el("position-delete-copy").hidden = !isDelete;
   if (isDelete) el("position-delete-copy").textContent = "确认删除「" + item.name + "」？分类金额将减少 " + money(item.amount) + "，该项目的动账记录仍可查阅。";
@@ -295,21 +303,18 @@ function applyPositionDialog() {
   const current = categoryDraftAmount(category);
   const oldAmount = item?.amount ?? 0;
   const deleting = kind === "delete";
-  const adjusting = kind === "income" || kind === "expense";
   const name = kind === "create" || kind === "edit" ? positionName(el("position-name").value) : item.name;
-  const entered = deleting ? 0 : parseFixed(el("position-value").value,maxAmount,true);
-  const amount = adjusting ? oldAmount + (kind === "expense" ? -entered : entered) : entered;
+  const amount = deleting ? 0 : parseFixed(el("position-value").value,maxAmount,true);
   const allocation = kind === "create" && el("position-allocate").checked ?
-    Math.min(amount,(current ?? 0) - positionTotal(category)) : 0;
+    Math.min(amount,Math.max(0,(current ?? 0) - positionTotal(category))) : 0;
   const nextTotal = (current ?? 0) + amount - oldAmount - allocation;
   let message = "";
   if (current === null) message = "请先回到资产明细页，修正该分类的总金额。";
   else if (!name || name.length > 64) message = "请输入 1 到 64 个字符的资产名称。";
   else if (activePositions(category).some(entry => entry.id !== item?.id && positionKey(entry.name) === positionKey(name))) {
     message = "这个分类下已有同名资产。";
-  } else if (entered === null || (adjusting && entered === 0)) message = "请输入有效金额，最多两位小数。";
-  else if (amount < 0) message = "支出不能超过该项目余额。";
-  else if (nextTotal > maxAmount) message = "该分类的金额超过可录入上限。";
+  } else if (amount === null) message = "请输入有效金额，最多两位小数。";
+  else if (nextTotal > maxAmount || positionTotal(category) + amount - oldAmount > maxAmount) message = "该分类的金额超过可录入上限。";
   if (message) {
     el("position-error").textContent = message;
     el("position-error").hidden = false;
@@ -374,6 +379,8 @@ function handleDetailAction(event) {
   if (button.hasAttribute("data-item-history")) {
     const item = (draftPositions()[positionCategory] ?? []).find(entry => entry.id === position);
     if (item) openMovementHistory(positionCategory,item,button);
+  } else if (button.dataset.positionAction === "book") {
+    bookkeeping.openFor(position);
   } else if (button.dataset.positionAction === "transfer") {
     openPositionTransfer(positionCategory,position,button);
   } else if (button.dataset.positionAction) {
@@ -388,7 +395,7 @@ function openClearDialog(target, trigger) {
   const scope = target === "history" ? movementHistory.scope : byId[detailsCategory].name;
   const messages = {
     funds:["清除分类内所有资金","将「" + scope + "」及下级分类的所有资金归零，包括未分配金额，并放弃范围内未保存的金额修改。已保存的资产项目和原有动账记录会保留。"],
-    history:["清空动账记录","将删除「" + scope + "」当前显示的全部动账记录。现有资产与金额保持原值。"],
+    history:["清空动账记录","将删除「" + scope + "」当前显示的全部动账记录。月账单和资产余额会保留。"],
     archive:["清空已删除项目","将永久移除「" + scope + "」及下级分类中已删除的资产项目。其已保存的动账记录仍可从分类历史查看。"]
   };
   el("clear-confirm").textContent = "确认清空";
@@ -596,7 +603,7 @@ function planAssetImport(rows, add) {
       if (amount > maxAmount) return {invalid:id};
       if (old && old.name === name && old.amount === amount) continue;
       // Existing matches keep their own balance. Only new positions draw on the unassigned balance.
-      const allocation = !add && !old ? Math.min(amount,unassigned) : 0;
+      const allocation = !add && !old ? Math.min(amount,Math.max(0,unassigned)) : 0;
       unassigned -= allocation;
       const item = {id:old?.id ?? newPositionId(),name,amount};
       all[old ? all.findIndex(entry => entry.id === old.id) : all.length] = item;
@@ -605,7 +612,7 @@ function planAssetImport(rows, add) {
     const names = activePositions(id,positions).map(item => positionKey(item.name));
     if (new Set(names).size !== names.length) return {invalid:id,duplicate:true};
     const total = positionTotal(id,positions) + unassigned;
-    if (!Number.isSafeInteger(total) || total < 0 || total > maxAmount) return {invalid:id};
+    if (!Number.isSafeInteger(total) || Math.abs(total) > maxAmount || positionTotal(id,positions) > maxAmount) return {invalid:id};
     actions.sort((a,b) => a.change - b.change);
     plan.push({id,start,total,actions});
   }

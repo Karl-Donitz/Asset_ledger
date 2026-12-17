@@ -226,6 +226,10 @@ h2 { font-size:17px; letter-spacing:.025em }
 .history-card { position:relative; padding:12px 14px; background:#fff; transform:translateX(var(--swipe,0px)); transition:transform 160ms ease }
 .history-row.swiping .history-card { transition:none; user-select:none }
 .history-row.open { --swipe:-112px }
+.history-row.open.reveal-left { --swipe:112px }
+.history-row.reveal-left .history-actions { left:0; right:auto }
+.history-head>strong { min-width:0 }
+.history-more { flex:none }
 .history-actions { position:absolute; inset:0 0 0 auto; display:flex; width:112px }
 .history-actions button { width:56px; border:0; border-radius:0; padding:0; font-weight:650 }
 .history-actions button:focus-visible { outline-offset:-4px }
@@ -247,13 +251,7 @@ h2 { font-size:17px; letter-spacing:.025em }
 .money-field:has([aria-invalid=true]) { border-color:var(--rust) }
 .amount-adjust { display:none; margin-top:5px }
 .amount-editor:focus-within .amount-adjust { display:block }
-.amount-adjust-actions { display:flex; flex-wrap:wrap; gap:4px }
-.amount-adjust-actions button { flex:1; min-height:36px; padding:3px 5px; border:0; border-radius:8px; font-size:14px; font-weight:650 }
-.amount-adjust-entry { margin-top:6px }
-.amount-adjust-entry .money-field { padding-left:6px; padding-right:6px }
-.amount-adjust-entry .amount-adjust-actions { margin-top:4px }
-.amount-adjust-error { margin-top:4px; color:var(--rust); font-size:13px; overflow-wrap:anywhere }
-.form-error,.modal-error { color:var(--rust); font-size:12px; font-weight:600 }
+.amount-adjust button { width:100%; min-height:36px; padding:4px; border-radius:9px }\n.form-error,.modal-error { color:var(--rust); font-size:12px; font-weight:600 }
 .form-actions { display:flex; justify-content:flex-end }
 .navigation { position:fixed; z-index:2; bottom:0; left:0; right:0; border-top:1px solid #dfe6df; background:#fff; padding-bottom:env(safe-area-inset-bottom, 0px) }
 .nav-inner { max-width:440px; margin:auto; display:grid; grid-template-columns:1fr 1fr; gap:12px; padding:7px 18px }
@@ -531,6 +529,144 @@ h2 { font-size:17px; letter-spacing:.025em }
 @media(prefers-reduced-motion:reduce) {
   #import-overlay,#deck-host .import-row,#deck-host .import-results,#original-drawer,#deck-original[inert] { transition:none }
 }
+/* 记账与月账单 */
+.nav-inner { grid-template-columns:repeat(3,1fr); gap:6px; padding-block:5px }
+.nav-inner button { flex-direction:column; font-size:12px; gap:5px; min-height:56px }
+.nav-inner .nav-icon { width:19px; height:19px; border-width:2px }
+.nav-inner .ledger:after { top:4px; left:3px; width:9px; height:4px }
+#book-add { gap:2px; color:var(--forest) }
+#book-add span { display:grid; place-items:center; width:32px; height:32px; background:var(--green); border-radius:9px; color:white; box-shadow:0 3px 6px #145c4024 }
+#book-add svg { width:25px; height:25px; stroke-width:2.2 }
+.bk-icon { display:block; width:20px; height:20px; flex:none }
+.bk-overview { min-width:0; display:flex; flex-direction:column; gap:12px }
+.bk-overview .hero { flex:1 }
+.toast { pointer-events:none }
+@media(min-width:620px) {
+  .distribution { display:flex; flex-direction:column }
+  .chart-layout { flex:1; align-content:center }
+  .distribution:has([data-chart=groups][aria-pressed=true]) .chart-layout { grid-template-columns:1fr; gap:12px }
+  .distribution:has([data-chart=groups][aria-pressed=true]) .donut { max-width:176px }
+  .legend-name,.legend-amount { font-size:14px }
+  .legend-amount small { font-size:12px }
+}
+#book-banner { position:relative; isolation:isolate; overflow:hidden; padding:15px 19px 17px; background:linear-gradient(110deg,#e0efe6 35%,#eff3de); border-radius:20px; border:1px solid #d3e3d7; color:var(--forest); text-align:left }
+.bk-landscape { position:absolute; right:0; bottom:0; height:100%; max-width:56%; z-index:-1 }
+.bk-banner-head,.bk-banner-head>span,.bk-head,.bk-month,.bk-head button,.bk-month button,.bk-field,.bk-actions,.bk-account,.bk-line { display:flex; align-items:center }
+.bk-banner-head { justify-content:space-between; font-weight:700; font-size:15px; margin-bottom:8px }
+.bk-banner-head>span { font-size:12px; font-weight:600; gap:3px }
+.bk-banner-head svg,.bk-field [data-bk-icon=arrow] svg { width:16px }
+.bk-stats { display:flex; gap:8px 24px; flex-wrap:wrap; font-variant-numeric:tabular-nums; font-size:12px; font-weight:500 }
+.bk-stats>span { min-width:0; overflow-wrap:anywhere }
+.bk-stats strong { display:block; font-size:16px; line-height:1.3; margin-top:2px }
+.bk-stats>span:first-child { width:100% }
+.bk-stats>span:first-child strong { font-size:27px; letter-spacing:-.6px }
+#book-summary strong { text-shadow:0 0 6px #e0efe6,0 0 3px #e0efe6 }
+.bk-page { max-width:610px; margin:auto; padding-top:12px }
+.bk-head { gap:10px; margin-bottom:17px; min-height:44px; color:var(--forest) }
+.bk-head h2 { flex:1; font-size:20px; outline:none }
+.bk-head button,.bk-month button,#book-swap,.bk-field,.bk-account button,.bk-line,.bk-tabs button,.bk-categories button { border:none; background:none; padding:0 }
+.bk-head button,.bk-month button,#book-swap { justify-content:center; gap:4px; min-width:40px; min-height:40px; background:#e5eee6; border-radius:12px; font-weight:650 }
+.bk-head [data-book-open],#book-delete { padding-inline:12px }
+#book-delete,#book-error,#book-delete-error { color:var(--rust) }
+#book-delete { background:#fae7e1 }
+#book-error,#book-delete-error { margin:12px 4px; overflow-wrap:anywhere }
+.bk-tabs { display:flex; background:#e4ebe4; padding:4px; border-radius:15px; margin:15px 0; color:var(--muted) }
+.bk-tabs button { flex:1; font-size:15px; font-weight:650; min-height:40px; border-radius:12px }
+.bk-tabs button[aria-pressed=true] { color:var(--forest); background:white; box-shadow:0 1px 4px #09352812 }
+.bk-form-card { padding:0 20px }
+.bk-amount { display:block; padding:19px 0 14px; color:var(--muted); font-size:13px }
+.bk-amount span { display:flex; align-items:baseline; margin-top:4px; gap:8px; font-weight:650; color:var(--green); font-size:26px }
+.bk-page input { width:100%; min-width:0; background:none; border:none; padding:0; color:var(--ink); height:38px }
+.bk-amount input { height:58px; font-size:clamp(30px,9vw,40px); font-weight:650; color:var(--forest) }
+.bk-amount input::placeholder { color:#95b6a7 }
+.bk-field { width:100%; border-top:1px solid var(--line); color:var(--muted); gap:9px; min-height:67px; padding:12px 0; text-align:left; white-space:nowrap }
+.bk-field>strong { flex:1; min-width:0; font-size:15px; color:var(--ink); margin-left:5px; white-space:normal; overflow-wrap:anywhere }
+.bk-field>input { margin-left:5px; flex:1; font-size:15px }
+.bk-field>span:first-child { color:var(--green) }
+.bk-source { position:relative }
+#book-swap { position:absolute; right:16px; bottom:-18px; transform:rotate(90deg); color:var(--green); min-width:36px; min-height:36px; display:grid; place-items:center }
+#book-category { display:flex; align-items:center; gap:9px }
+.bk-actions { gap:12px; margin-top:20px }
+.bk-actions button { flex:1; border-radius:15px; min-height:49px; font-size:16px }
+#book-again { order:-1; flex:.6 }
+.bk-month { justify-content:space-between; margin:8px 0 14px }
+.bk-calendar { position:relative; display:flex; align-items:center; min-height:38px; color:var(--ink); font-size:17px; font-weight:680 }
+.bk-field .bk-calendar { flex:1; margin-left:5px; font-size:14px; font-weight:500; white-space:normal }
+.bk-calendar input { position:absolute; inset:0; height:100%; opacity:0; cursor:pointer }
+.bk-calendar input::-webkit-calendar-picker-indicator { position:absolute; inset:0; width:100%; height:100%; margin:0; padding:0; cursor:pointer }
+.bk-calendar:focus-within { outline:2px solid var(--green); border-radius:6px }
+.bk-calendar:has(input:focus-visible) span { visibility:hidden }
+.bk-calendar input:focus-visible { opacity:1; outline:0; font-size:14px }
+#bill-summary { background:linear-gradient(120deg,#12372d,#1d5340); color:white; border-radius:20px; padding:18px 22px; justify-content:space-between }
+#bill-summary>span:not(:first-child) { flex:1 }
+.bk-day h3,#book-options h3 { font-size:13px; color:var(--muted); margin:19px 3px 9px }
+.bk-day .card { padding:0 15px }
+.bk-line { width:100%; gap:12px; padding:15px 0; text-align:left }
+.bk-line+.bk-line { border-top:1px solid var(--line) }
+.bk-line>span:last-child { flex:1; display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:3px 10px; font-size:15px; overflow-wrap:anywhere }
+.bk-line small,.bk-field small,.bk-account small { display:block; width:100%; font-weight:400; font-size:12px; color:var(--muted); margin-top:2px }
+.bk-income { color:var(--green) }
+.bk-expense { color:var(--rust) }
+.bk-empty { padding:35px 12px; text-align:center; color:var(--muted) }
+.bk-empty svg { margin:auto; width:36px; height:36px; color:var(--green) }
+.bk-empty p { margin:12px 0 19px }
+#book-overlay .dialog { display:flex; flex-direction:column; overflow:hidden; min-width:0; max-height:85vh; max-height:85dvh }
+#book-overlay .bk-head { margin:0 0 8px }
+#book-options { overflow:auto; overscroll-behavior:contain; padding:0 4px; margin:0 -4px }
+#book-hint { font-size:12px; color:var(--muted); margin-bottom:6px }
+.bk-group { display:flex; align-items:center; width:100%; min-height:42px; gap:8px; padding:7px 5px 7px calc(4px + var(--level)*13px); background:none; border:0; color:var(--muted); font-size:13px; font-weight:560; text-align:left }
+.bk-group span { flex:1; overflow-wrap:anywhere }
+.bk-group small { font-size:12px; font-weight:400 }
+.bk-group svg { width:16px; height:16px }
+.bk-group[aria-expanded=true] svg { transform:rotate(90deg) }
+.bk-account+.bk-group { border-top:1px solid var(--line); margin-top:6px }
+.bk-account { padding-left:calc(var(--level)*13px); gap:4px; color:var(--muted) }
+.bk-account button { min-height:44px; display:grid; place-items:center; touch-action:manipulation }
+.bk-account [data-account] { flex:1; min-width:0; display:flex; gap:11px; font-weight:600; font-size:15px; color:var(--ink); text-align:left; padding:9px 5px; border-radius:12px; overflow-wrap:anywhere; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none }
+.bk-wallet { flex:none; display:grid; place-items:center; width:34px; height:34px; border-radius:12px; background:var(--bg); background:color-mix(in srgb,currentColor 12%,white) }
+.bk-account [data-pin] { width:44px; flex:none }
+.bk-account [aria-pressed=true] { color:var(--green) }
+.bk-account [data-pin][aria-pressed=true] svg { fill:var(--green) }
+.bk-account [data-account][aria-pressed=true] { background:#e8f4ec }
+#book-category-tools { display:flex; gap:7px; margin:4px 0 0; padding-bottom:12px; border-bottom:1px solid var(--line) }
+#book-search,#book-category-name { min-width:0; width:100%; padding:10px 12px; border:1px solid var(--line); border-radius:12px; background:#f6f8f5; color:var(--ink); font-size:15px }
+#book-category-tools button { padding-inline:12px; display:flex; align-items:center; justify-content:center; gap:2px }
+#book-add-category svg { width:16px }
+#book-edit-categories[aria-pressed=true] { color:white; background:var(--green) }
+#book-category-name { display:block; height:48px; margin:8px 0 }
+#book-category-editor { padding:6px 4px; overflow:auto }
+#book-rename-hint,.bk-no-match { font-size:13px; color:var(--muted) }
+.bk-no-match { padding:35px 0; text-align:center }
+#book-form-error { color:var(--rust); margin-top:8px }
+.bk-categories { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:5px 4px }
+.bk-categories button { position:relative; display:grid; min-width:0; overflow-wrap:anywhere; align-content:start; justify-items:center; gap:6px; font-size:13px; padding:9px 2px; border-radius:14px }
+.bk-renaming button>.bk-icon { position:absolute; top:2px; right:3px; background:var(--forest); color:white; padding:4px; border-radius:50% }
+#book-options .bk-categories+h3 { margin-top:14px; padding-top:14px; border-top:1px solid var(--line) }
+@media(max-width:374px) { .bk-categories { grid-template-columns:repeat(4,minmax(0,1fr)) } }
+.bk-categories button[aria-pressed=true] { background:#ecf5ef; box-shadow:inset 0 0 0 1px #6eaa8f }
+.bk-badge { width:39px; height:39px; border-radius:14px; display:grid; place-items:center; flex:none; color:#227554; background:#def1e5 }
+.tint-1 { color:#34688d; background:#e4eff9 }
+.tint-2 { color:#a7592c; background:#f9ebda }
+.tint-3 { color:#735c99; background:#eee9fa }
+@media(max-width:619px) {
+  .bk-overview { gap:11px }
+  #book-banner { padding:12px 16px 14px }
+  .bk-stats { gap:6px 18px }
+  .bk-stats strong { font-size:15px }
+  .bk-stats>span:first-child strong { font-size:25px }
+  .bk-form-card { padding-inline:14px }
+  .bk-field { gap:6px }
+}
+@media(max-width:365px) {
+  .bk-field>input { margin-left:0 }
+  .bk-field .bk-calendar { margin-left:0; font-size:13px }
+  .bk-stats { column-gap:13px }
+  .bk-stats strong { font-size:14px }
+}
+@media(prefers-reduced-motion:no-preference) {
+  #book-overlay:not([hidden]) .dialog,.bk-page:not([hidden]) { animation:bk-enter .2s ease-out }
+  @keyframes bk-enter { from { opacity:0; transform:translateY(14px) } }
+}
 </style>
 </head>
 <body>
@@ -551,7 +687,7 @@ h2 { font-size:17px; letter-spacing:.025em }
       <li><button type="button" class="settings-row" id="import-ledger">导入备份</button></li>
       <li><button type="button" class="settings-row" id="export-ledger">导出备份</button></li>
       <li><button type="button" class="settings-row" id="offline-api-settings" hidden>联网请求密钥</button></li>
-      <li><button type="button" class="settings-row" id="open-changelog">更新日志<span class="settings-version">2.4.15</span></button></li>
+      <li><button type="button" class="settings-row" id="open-changelog">更新日志<span class="settings-version">3.0.0</span></button></li>
     </ul>
     <input type="file" id="ledger-backup-file" accept="application/json,.json" hidden>
   </section>
@@ -561,6 +697,16 @@ h2 { font-size:17px; letter-spacing:.025em }
       <h2 id="changelog-heading" tabindex="-1">更新日志</h2>
     </div>
     <ol class="changelog" reversed>
+      <li class="card">
+        <div class="release-head"><h3>3.0.0</h3><time datetime="2026-12-17">2026-12-17</time></div>
+        <ul class="release-items">
+          <li>新增「记一笔」，可记录支出、收入和转账，填写金额、账户、时间和备注。点「再记一笔」可连续录入。</li>
+          <li>首页新增「本月收支统计」，显示总支出、总收入和结余。点开月账单可切换月份、按类型筛选、按天查看流水。账户间转账不计入收支。</li>
+          <li>收支分类与资产分类分开管理。收入和支出可分别新增分类、修改名称，已有账单同步显示新名称。转账只需选择转出和转入账户。</li>
+          <li>记账只使用具体资产。资产分类可逐级展开，长按常用账户即可置顶。从资产明细点「记账」可直接定位分类或选中项目，记账不改变未分配金额。</li>
+          <li>动账记录使用「工资收入」「早午晚餐」等收支分类作为标题。在全部、分类和具体资产的记录中右滑可编辑或删除，账单和余额同步更新，转账两端一起调整。</li>
+        </ul>
+      </li>
       <li class="card">
         <div class="release-head"><h3>2.4.15</h3><time datetime="2026-12-17">2026-12-17</time></div>
         <ul class="release-items">
@@ -794,14 +940,79 @@ h2 { font-size:17px; letter-spacing:.025em }
       </li>
     </ol>
   </section>
+  <section class="bk-page" id="book-page" hidden>
+    <div class="bk-head">
+      <button data-book-back data-bk-icon="back" aria-label="返回"></button>
+      <h2 id="book-title">记一笔</h2>
+      <button id="book-delete" data-pick="delete" hidden>删除</button>
+    </div>
+    <form id="book-form" novalidate>
+      <div class="bk-tabs" id="book-kinds" role="group" aria-label="动账类型">
+        <button type="button" data-kind="expense">支出</button>
+        <button type="button" data-kind="income">收入</button>
+        <button type="button" data-kind="transfer">转账</button>
+      </div>
+      <div class="card bk-form-card">
+        <label class="bk-amount">金额（元）
+          <span>¥<input id="book-amount" inputmode="decimal" maxlength="18" placeholder="0.00" autocomplete="off" aria-label="金额（元）"></span>
+        </label>
+        <button type="button" class="bk-field" id="book-category-row" data-pick="category"><span data-bk-icon="category"></span>分类<strong id="book-category"></strong><span data-bk-icon="arrow"></span></button>
+        <div class="bk-source">
+          <button type="button" class="bk-field" data-pick="from"><span data-bk-icon="wallet"></span><span id="book-from-label">账户</span><strong id="book-from"></strong><span data-bk-icon="arrow"></span></button>
+          <button type="button" id="book-swap" aria-label="互换转出和转入账户" data-bk-icon="swap" hidden></button>
+        </div>
+        <button type="button" class="bk-field" data-pick="to" id="book-to-row" hidden><span data-bk-icon="wallet"></span>转入账户<strong id="book-to"></strong><span data-bk-icon="arrow"></span></button>
+        <label class="bk-field"><span data-bk-icon="time"></span>时间<span class="bk-calendar"><span id="book-date-label"></span><input type="datetime-local" aria-label="记账时间" id="book-date" min="1970-01-01T00:00" required></span><span data-bk-icon="arrow"></span></label>
+        <label class="bk-field"><span data-bk-icon="note"></span>备注<input id="book-note" placeholder="添加备注（选填）" maxlength="200" autocomplete="off"></label>
+      </div>
+      <p id="book-error" role="alert"></p>
+      <div class="bk-actions"><button type="submit" class="primary">完成</button><button type="submit" class="secondary" id="book-again">再记一笔</button></div>
+    </form>
+  </section>
+  <section class="bk-page" id="bills-page" hidden>
+    <div class="bk-head"><button data-book-back data-bk-icon="back" aria-label="返回总览"></button><h2>月账单</h2>
+      <button data-book-open><span data-bk-icon="plus"></span>记一笔</button>
+    </div>
+    <div class="bk-month">
+      <button data-month-step="-1" aria-label="上个月" data-bk-icon="back"></button>
+      <label class="bk-calendar"><span id="bill-month-label"></span><input type="month" id="bill-month" min="1970-01" max="9999-12" aria-label="账单月份"></label>
+      <button data-month-step="1" aria-label="下个月" data-bk-icon="arrow"></button>
+    </div>
+    <div class="bk-stats" id="bill-summary"></div>
+    <div class="bk-tabs" id="bill-filters" role="group" aria-label="筛选账单">
+      <button data-filter-kind="">全部</button><button data-filter-kind="expense">支出</button>
+      <button data-filter-kind="income">收入</button><button data-filter-kind="transfer">转账</button>
+    </div>
+    <div id="bill-days"></div>
+    <div class="bk-empty card" id="bill-empty"><span data-bk-icon="note"></span><p>这个月还没有符合条件的记录</p><button class="secondary" data-book-open>记一笔</button></div>
+  </section>
   <div id="dashboard">
     <div class="top-grid">
-      <section class="hero" aria-labelledby="total-label">
-        <h2 id="total-label" class="hero-label">总资产 <span aria-label="人民币">· CNY</span></h2>
-        <p class="hero-number" id="total-number"><span class="hero-currency">¥</span><span id="total">0.00</span></p>
-        <p class="hero-note" id="summary-note"></p>
-        <button class="hero-action" type="button" id="edit-amounts"><i class="pencil" aria-hidden="true"></i>编辑金额</button>
-      </section>
+      <div class="bk-overview">
+        <section class="hero" aria-labelledby="total-label">
+          <h2 id="total-label" class="hero-label">总资产 <span aria-label="人民币">· CNY</span></h2>
+          <p class="hero-number" id="total-number"><span class="hero-currency">¥</span><span id="total">0.00</span></p>
+          <p class="hero-note" id="summary-note"></p>
+          <button class="hero-action" type="button" id="edit-amounts"><i class="pencil" aria-hidden="true"></i>编辑金额</button>
+        </section>
+        <button type="button" id="book-banner">
+          <svg class="bk-landscape" viewBox="0 0 228 162" aria-hidden="true" fill="none" preserveAspectRatio="xMaxYMax meet">
+            <defs><linearGradient id="bk-mist"><stop stop-color="white" stop-opacity="0"/><stop offset="1" stop-color="white"/></linearGradient>
+              <mask id="bk-fade"><rect width="228" height="162" fill="url(#bk-mist)"/></mask></defs>
+            <circle cx="159" cy="68" r="24" fill="#f5d6a5"/>
+            <g mask="url(#bk-fade)">
+              <path d="M0 111Q52 100 84 79T148 76T228 52V162H0" fill="#a3ccbc"/>
+              <path d="M0 126Q42 93 89 98T162 89T228 77V162H0" fill="#74ac98"/>
+              <path d="M0 133Q59 102 107 112T228 96V162H0" fill="#41836e"/>
+              <path d="M74 162Q89 141 151 132T160 118H126Q211 124 172 136T144 162" fill="#ddf0de"/>
+              <path d="M115 53q5-1 8 4 2-6 8-7m-28 13q4 0 6 3 2-4 6-5" stroke="#325c4c" stroke-width="2" stroke-linecap="round"/>
+              <path d="M190 162Q202 141 228 131V162M199 149l9-31 8 26M214 143l9-39 8 32" fill="#1b614f"/>
+            </g>
+          </svg>
+          <span class="bk-banner-head">本月收支统计<span><span id="bill-link"></span><span data-bk-icon="arrow"></span></span></span>
+          <span class="bk-stats" id="book-summary"></span>
+        </button>
+      </div>
       <section class="card distribution" aria-labelledby="distribution-title">
         <div class="card-head">
           <h2 id="distribution-title">资产分布</h2>
@@ -934,9 +1145,31 @@ h2 { font-size:17px; letter-spacing:.025em }
 <nav class="navigation" aria-label="页面导航" id="navigation">
   <div class="nav-inner">
     <button type="button" data-page="dashboard" aria-current="page"><span class="nav-icon overview" aria-hidden="true"></span>总览</button>
+    <button type="button" id="book-add" data-book-open><span data-bk-icon="plus"></span>记一笔</button>
     <button type="button" data-page="assets"><span class="nav-icon ledger" aria-hidden="true"></span>资产明细</button>
   </div>
 </nav>
+<div class="overlay" id="book-overlay" hidden>
+  <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="book-picker-title">
+    <div class="bk-head"><h2 id="book-picker-title" tabindex="-1">选择账户</h2>
+      <button id="book-close" data-bk-icon="close" aria-label="关闭"></button>
+    </div>
+    <p id="book-hint">点分类展开或收起，长按具体资产可置顶。</p>
+    <div id="book-category-tools" hidden>
+      <input type="search" id="book-search" placeholder="搜索分类" aria-label="搜索分类" autocomplete="off">
+      <button type="button" class="secondary" id="book-edit-categories">编辑</button>
+      <button type="button" class="primary" id="book-add-category"><span data-bk-icon="plus"></span>新增</button>
+    </div>
+    <form id="book-category-editor" hidden>
+      <label>分类名称<input id="book-category-name" placeholder="请输入分类名称" maxlength="24" autocomplete="off"></label>
+      <p id="book-rename-hint">改名后，已有账单会同步显示新名称。</p>
+      <p id="book-form-error" role="alert"></p>
+      <div class="bk-actions"><button type="button" class="secondary" id="book-category-cancel">取消</button>
+        <button type="submit" class="primary">保存</button></div>
+    </form>
+    <div id="book-options"></div>
+  </section>
+</div>
 <div class="overlay" id="limit-overlay" hidden>
   <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="limit-title">
     <div class="dialog-head"><div><p class="section-copy">编辑仓位上限</p><h2 id="limit-title" tabindex="-1"></h2></div><button class="close" type="button" id="close-limit" aria-label="关闭">×</button></div>
@@ -1175,15 +1408,16 @@ h2 { font-size:17px; letter-spacing:.025em }
 </div>
 <div id="toast" class="toast" role="status" hidden></div>
 
-<script src="./asset-details.js?v=2.4.14"></script>
-<script src="./movement-history.js?v=2.3.7"></script>
-<script src="./amount-edits.js?v=2.4.14"></script>
-<script src="./position-transfer.js?v=2.4.14"></script>
-<script src="./detail-actions.js?v=2.4.14"></script>
-<script src="./import-category-picker.js?v=2.4.6"></script>
-<script src="./deck-canvas.js?v=2.4.15.1"></script>
-<script src="./import-deck.js?v=2.4.15.1"></script>
-<script src="./screenshot-import.js?v=2.4.8"></script>
+<script src="./asset-details.js?v=3.0.0"></script>
+<script src="./movement-history.js?v=3.0.0"></script>
+<script src="./amount-edits.js?v=3.0.0"></script>
+<script src="./position-transfer.js?v=3.0.0"></script>
+<script src="./detail-actions.js?v=3.0.0"></script>
+<script src="./import-category-picker.js?v=3.0.0"></script>
+<script src="./deck-canvas.js?v=3.0.0"></script>
+<script src="./import-deck.js?v=3.0.0"></script>
+<script src="./screenshot-import.js?v=3.0.0"></script>
+<script src="./bookkeeping.js?v=3.0.0"></script>
 <script>
 "use strict";
 
@@ -1380,10 +1614,10 @@ function cleanRecord(record) {
   const limits = {};
   const categories = cleanCategoryChanges(record?.categories);
   const catalog = buildCatalog(categories);
-  if (!record || typeof record !== "object") return {amounts,limits,categories,positions:{},movements:[]};
+  if (!record || typeof record !== "object") return {amounts,limits,categories,cashbook:bookkeeping.clean(),positions:{},movements:[]};
   catalog.nodes.forEach(node => {
     const value = (record.amounts || {})[node.id];
-    if (Number.isSafeInteger(value) && value >= 0 && value <= maxAmount) amounts[node.id] = value;
+    if (Number.isSafeInteger(value) && (value >= 0 || Array.isArray(record.cashbook?.entries)) && Math.abs(value) <= maxAmount) amounts[node.id] = value;
   });
   catalog.nodes.forEach(node => {
     const limit = (record.limits || {})[node.id];
@@ -1398,7 +1632,9 @@ function cleanRecord(record) {
       limits[node.id] = {base:limit.base,rate:limit.rate};
     }
   });
-  return {amounts,limits,categories,...cleanAssetDetails(record,catalog,amounts)};
+  const details = cleanAssetDetails(record,catalog,amounts);
+  const cashbook = bookkeeping.clean(record.cashbook,details.movements);
+  return {amounts,limits,categories,cashbook,...details};
 }
 
 function cleanDemoRecord(source) {
@@ -1569,11 +1805,11 @@ function limitMetrics(id, limit, sum, limits) {
   const metrics = {base,ratio,denominator,fill:0};
   if (!limit) return {...metrics,status:"unset",description:"未设置上限"};
   if (denominator === null) return {...metrics,status:"zero",description:"引用的目标上限不可用"};
-  if (ratio === null) return {...metrics,status:"zero",max:0,description:"基数为 0，无法计算占比"};
+  if (ratio === null) return {...metrics,status:"zero",max:0,description:"基数不大于 0，无法计算占比"};
   const max = capAtCurrentBase(denominator, limit.rate);
   const difference = max - current;
   const status = difference < 0 ? "over" : difference === 0 ? "at" : "under";
-  const fill = max > 0 ? Math.min(100, 100 * current / max) : 100;
+  const fill = max > 0 ? Math.max(0,Math.min(100, 100 * current / max)) : 100;
   const description = status === "under" ? "距上限 " + money(difference) :
     status === "over" ? "超出 " + money(-difference) : "已达上限";
   return {...metrics,status,fill,max,description};
@@ -1637,9 +1873,10 @@ function renderChart(sum) {
   context.stroke();
 
   const slices = chartSlices(portfolio).filter(slice => slice.amount > 0);
+  const positive = slices.reduce((sum,slice) => sum + slice.amount,0);
   let start = -Math.PI / 2;
   slices.forEach(({node,amount}) => {
-    const sweep = (amount / total) * Math.PI * 2;
+    const sweep = (amount / positive) * Math.PI * 2;
     const gap = slices.length > 1 ? Math.min(.027, sweep / 3) : 0;
     context.globalAlpha = selection && selection.id !== node.id && !node.parents.includes(selection.id) ? .26 : 1;
     context.beginPath();
@@ -1649,12 +1886,12 @@ function renderChart(sum) {
     start += sweep;
   });
   context.globalAlpha = 1;
-  el("chart-number").textContent = selection && total ? percent(sum[selection.id] / total * 100) : String(nodes.filter(node => record().amounts[node.id] > 0).length);
-  el("chart-label").textContent = selection && total ? selection.name : "项持仓";
+  el("chart-number").textContent = selection && total > 0 ? percent(sum[selection.id] / total * 100) : String(nodes.filter(node => record().amounts[node.id] > 0).length);
+  el("chart-label").textContent = selection && total > 0 ? selection.name : "项持仓";
   function legendRow(node, toggle) {
-    const ratio = total ? percent(sum[node.id] / total * 100) : "—";
+    const ratio = total > 0 ? percent(sum[node.id] / total * 100) : "—";
     const name = escapeHtml(node.name);
-    const own = toggle && !folded.legend.has(node.id) && direct[node.id] > 0 ? '本级 ' + money(direct[node.id]) : "";
+    const own = toggle && !folded.legend.has(node.id) && direct[node.id] ? '本级 ' + money(direct[node.id]) : "";
     return '<div class="legend-row"><button type="button" class="legend-item" data-slice="' + node.id + '" aria-pressed="' + (node.id === selectedSlice) +
       '" aria-label="' + name + '，' + money(sum[node.id]) + '，占总资产 ' + escapeHtml(ratio) + (own ? '，' + own : '') +
       '"><span class="dot" style="background:' + node.color +
@@ -1693,11 +1930,12 @@ function renderLimits(sum) {
 }
 
 function renderDashboard() {
+  bookkeeping.renderSummary();
   const sum = totals(record().amounts);
   const formatted = formatAmount(sum.total);
   el("total").textContent = formatted;
   el("total-number").classList.toggle("long", formatted.length > 13);
-  el("summary-note").textContent = sum.total > 0 ? "已录入 " + nodes.filter(node => record().amounts[node.id] > 0).length + " 项资产" : "尚未录入资产金额";
+  el("summary-note").textContent = nodes.some(node => record().amounts[node.id] < 0) ? "含负余额，分布图仅展示正金额" : sum.total > 0 ? "已录入 " + nodes.filter(node => record().amounts[node.id] > 0).length + " 项资产" : "尚未录入资产金额";
   renderChart(sum);
   renderLimits(sum);
 }
@@ -1721,67 +1959,8 @@ function amountRow(node, sum, toggle) {
   }
   return row + rowName + '<div class="amount-editor"><span class="money-field"><span aria-hidden="true">¥</span><input id="amount-' + node.id +
     '" data-amount="' + node.id + '" aria-label="' + safeName + '金额" inputmode="decimal" maxlength="18" autocomplete="off" placeholder="0.00"></span>' +
-    '<div class="amount-adjust"><div class="amount-adjust-actions" role="group" aria-label="' + safeName + '金额增减">' +
-    '<button type="button" class="secondary" data-adjust-amount="income" aria-expanded="false" aria-controls="adjust-' + node.id + '">收入</button>' +
-    '<button type="button" class="danger" data-adjust-amount="expense" aria-expanded="false" aria-controls="adjust-' + node.id + '">支出</button></div>' +
-    '<div class="amount-adjust-entry" id="adjust-' + node.id + '" hidden><label class="money-field"><span aria-hidden="true">¥</span>' +
-    '<input data-adjust-value aria-label="变动金额" aria-describedby="adjust-error-' + node.id + '" inputmode="decimal" maxlength="18" autocomplete="off" placeholder="金额"></label>' +
-    '<div class="amount-adjust-actions"><button type="button" class="primary" data-apply-adjustment>确定</button>' +
-    '<button type="button" class="secondary" data-cancel-adjustment>取消</button></div>' +
-    '<p class="amount-adjust-error" id="adjust-error-' + node.id + '" role="alert" hidden></p></div></div></div>' + rowTools + '</div>';
-}
-
-function closeAmountAdjustment(editor, restoreFocus = false) {
-  const entry = editor.querySelector(".amount-adjust-entry");
-  if (entry.hidden) return;
-  if (restoreFocus) editor.querySelector("[data-amount]").focus({preventScroll:true});
-  entry.hidden = true;
-  editor.querySelectorAll("[data-adjust-amount]").forEach(button => button.setAttribute("aria-expanded","false"));
-}
-
-function openAmountAdjustment(editor, button) {
-  const entry = editor.querySelector(".amount-adjust-entry");
-  const delta = entry.querySelector("[data-adjust-value]");
-  const expense = button.dataset.adjustAmount === "expense";
-  entry.dataset.direction = expense ? "expense" : "income";
-  editor.querySelectorAll("[data-adjust-amount]").forEach(item => item.setAttribute("aria-expanded", String(item === button)));
-  delta.setAttribute("aria-label", expense ? "支出金额" : "收入金额");
-  delta.placeholder = expense ? "支出金额" : "收入金额";
-  delta.value = "";
-  delta.removeAttribute("aria-invalid");
-  entry.querySelector(".amount-adjust-error").hidden = true;
-  entry.hidden = false;
-  delta.focus({preventScroll:true});
-}
-
-function applyAmountAdjustment(editor) {
-  const current = editor.querySelector("[data-amount]");
-  const entry = editor.querySelector(".amount-adjust-entry");
-  const delta = entry.querySelector("[data-adjust-value]");
-  const starting = current.value.trim() ? parseFixed(current.value,maxAmount,true) : 0;
-  const change = parseFixed(delta.value,maxAmount,true);
-  const next = (starting ?? 0) + (entry.dataset.direction === "expense" ? -(change ?? 0) : (change ?? 0));
-  let message = "";
-  if (starting === null) message = "请先修正当前金额。";
-  else if (change === null || change <= 0) message = "请输入大于 0 的金额，最多两位小数。";
-  else if (next < 0) message = "支出不能超过当前金额。";
-  else if (next < positionTotal(current.dataset.amount)) message = "分类总金额不能低于具体资产合计，请在资产明细中调整项目金额。";
-  else if (next > maxAmount) message = "调整后金额超过可录入上限。";
-  if (message) {
-    const error = entry.querySelector(".amount-adjust-error");
-    error.textContent = message;
-    error.hidden = false;
-    if (starting !== null) delta.setAttribute("aria-invalid","true");
-    (starting === null ? current : delta).focus({preventScroll:true});
-    return;
-  }
-  recordAmountEdit(current,true);
-  trackMovement(current.dataset.amount,starting,"edit");
-  trackMovement(current.dataset.amount,next,entry.dataset.direction);
-  current.value = (next / 100).toFixed(2);
-  current.dispatchEvent(new Event("input",{bubbles:true}));
-  finishAmountTyping();
-  closeAmountAdjustment(editor,true);
+    (managingCategories ? '' : '<div class="amount-adjust"><button type="button" class="secondary" aria-label="为' +
+      safeName + '记账">记账</button></div>') + '</div>' + rowTools + '</div>';
 }
 
 function renderAmounts() {
@@ -1827,7 +2006,9 @@ function refreshSubtotals() {
 function showPage(nextPage) {
   if (nextPage === page) return;
   page = nextPage;
-  const singlePage = ["settings","changelog","details","history"].includes(page);
+  const singlePage = ["settings","changelog","details","history","book","bills"].includes(page);
+  el("book-page").hidden = page !== "book";
+  el("bills-page").hidden = page !== "bills";
   el("dashboard").hidden = page !== "dashboard";
   el("asset-page").hidden = page !== "assets";
   el("detail-page").hidden = page !== "details";
@@ -2019,7 +2200,7 @@ function deletionImpact(node) {
   const hasDraft = subtree.some(entry => {
     const draft = amountDraft?.[entry.id];
     if (draft === undefined) return false;
-    const value = draft.trim() ? parseFixed(draft, maxAmount, true) : 0;
+    const value = draft.trim() ? signedCents(draft) : 0;
     return value !== (active.amounts[entry.id] || 0);
   });
   return {ids,limitIds,hasDraft};
@@ -2474,22 +2655,6 @@ el("add-root-category").addEventListener("click",event => openCategory("add",nul
 el("amount-groups").addEventListener("pointerdown", event => {
   if (event.target.closest(".amount-adjust button")) event.preventDefault();
 });
-el("amount-groups").addEventListener("focusout", event => {
-  const editor = event.target.closest(".amount-editor");
-  if (editor && !editor.contains(event.relatedTarget)) closeAmountAdjustment(editor);
-});
-el("amount-groups").addEventListener("keydown", event => {
-  const editor = event.target.closest(".amount-editor");
-  if (!editor || editor.querySelector(".amount-adjust-entry").hidden || event.isComposing) return;
-  if (event.key === "Enter" && event.target.matches("[data-adjust-value]")) {
-    event.preventDefault();
-    applyAmountAdjustment(editor);
-  }
-  if (event.key === "Escape") {
-    event.preventDefault();
-    closeAmountAdjustment(editor,true);
-  }
-});
 el("amount-groups").addEventListener("click", event => {
   const tools = event.target.closest("[data-details],[data-history]");
   if (tools) {
@@ -2499,11 +2664,7 @@ el("amount-groups").addEventListener("click", event => {
   }
   const adjust = event.target.closest(".amount-adjust button");
   if (adjust) {
-    const editor = adjust.closest(".amount-editor");
-    if (adjust.dataset.adjustAmount) openAmountAdjustment(editor,adjust);
-    else if (adjust.matches("[data-apply-adjustment]")) applyAmountAdjustment(editor);
-    else closeAmountAdjustment(editor,true);
-    return;
+    return bookkeeping.openFor(adjust.closest("[data-open-details]").dataset.openDetails);
   }
   const toggle = event.target.closest("[data-fold]");
   if (toggle) {
@@ -2518,11 +2679,6 @@ el("amount-groups").addEventListener("click", event => {
   if (row && !event.target.closest("input,.amount-adjust")) openAssetDetails(row.dataset.openDetails);
 });
 el("amount-form").addEventListener("input", event => {
-  if (event.target.matches("[data-adjust-value]")) {
-    event.target.removeAttribute("aria-invalid");
-    event.target.closest(".amount-adjust-entry").querySelector(".amount-adjust-error").hidden = true;
-    return;
-  }
   if (!event.target.matches("[data-amount]")) return;
   const {amount:id} = event.target.dataset;
   if (amountEditText(id) !== event.target.value) recordAmountEdit(event.target);
@@ -2547,7 +2703,7 @@ function saveLedgerAmounts() {
   const entry = readAmounts();
   if (entry.invalid.length) {
     const first = entry.invalid[0];
-    const message = byId[first].name + "：请输入有效金额，且分类总金额不得低于具体资产合计。";
+    const message = byId[first].name + "：请输入有效金额，未分配金额不能低于零或已有负余额。";
     if (page === "details") {
       el("detail-error").textContent = message;
       el("detail-error").hidden = false;
@@ -2721,6 +2877,7 @@ el("import-overlay").addEventListener("click", event => {
   if (event.target === el("import-overlay") && !importDeck.collapsePanel()) dismissImport();
 });
 document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && bookkeeping.back()) return;
   if (handleImportCategoryKeys(event)) return;
   if (importing && importDeck.handleKey(event)) return;
   if (event.key === "Escape" && batching && !detailOverlay) return setBatchMode(false);
@@ -2755,6 +2912,7 @@ bindPositionTransfer();
 bindDetailActions();
 bindImportCategoryPicker();
 importDeck.bind();
+bookkeeping.bind();
 renderMode();
 renderDashboard();
 </script>

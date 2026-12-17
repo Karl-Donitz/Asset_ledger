@@ -75,7 +75,7 @@ function renderRemainderFields(container, transfer) {
   const fields = [];
   for (const node of detailCategories()) {
     const available = categoryDraftAmount(node.id) - positionTotal(node.id);
-    if (transfer && !available) continue;
+    if (transfer && available <= 0) continue;
     const path = [...node.parents].reverse().concat(node.id);
     const name = path.slice(path.indexOf(detailsCategory)).map(id => byId[id].name).join(" / ");
     fields.push('<label class="field"><span>' + escapeHtml(name) + '<small>' +
@@ -90,13 +90,13 @@ function readRemainderFields(container, transfer) {
   const changes = [];
   for (const input of container.querySelectorAll("input")) {
     const source = input.dataset.remainder;
-    const amount = parseFixed(input.value,maxAmount,true);
+    const amount = transfer ? parseFixed(input.value,maxAmount,true) : signedCents(input.value);
     const current = categoryDraftAmount(source);
     const allocated = positionTotal(source);
     const available = current - allocated;
     let message;
     if (current === null) message = "请先修正分类金额。";
-    else if (amount === null) message = "请输入非负金额，最多两位小数。";
+    else if (amount === null || amount < Math.min(0,available)) message = "请输入有效金额，最多两位小数，不能新增或扩大负余额。";
     else if (transfer && amount > available) message = "转出金额不能超过本级未分配余额。";
     else if (!transfer && amount + allocated > maxAmount) message = "本级金额超过可录入上限。";
     if (message) throw Error(byId[source].name + "：" + message);
