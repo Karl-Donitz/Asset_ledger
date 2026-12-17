@@ -2,24 +2,23 @@
 // deliberately separate from cash flow. Account names are snapshots for receipts.
 const bookkeeping = (() => {
   const kinds = {expense:"支出",income:"收入",transfer:"转账"};
-  // Transaction categories are independent of asset nodes. Only name changes
-  // and user-created categories are persisted, scoped to one ledger and kind.
+  // Income and expense categories are independent of asset nodes.
   const groups = {
     expense:{
-      食品酒水:[["meals","早午晚餐","餐饮"],["snacks","水果零食","水果"],["drinks","饮料甜品","饮品"],["groceries","买菜食材","购物"]],
+      食品酒水:[["meals","早午晚餐","餐饮"],["snacks","水果零食","水果"],["drinks","饮料甜品","饮品"],["groceries","买菜食材","生鲜"]],
       行车交通:[["transit","公共交通","公交"],["taxi","打车租车","交通"],["vehicle","私家车费","加油"],["rail","长途出行","旅行"]],
       居家生活:[["rent","房租房贷","居家"],["utility","水电燃气","水滴"],["supplies","日常用品","购物"],["phone","通讯网络","通讯"],["pets","宠物","宠物"]],
-      购物消费:[["shopping","购物","购物"],["clothes","衣服鞋帽","衣物"],["beauty","美容护理","人情"],["digital","数码产品","兼职"]],
+      购物消费:[["shopping","购物","购物"],["clothes","衣服鞋帽","衣物"],["beauty","美容护理","美妆"],["digital","数码产品","数码"]],
       休闲娱乐:[["fun","休闲娱乐","娱乐"],["travel","旅行度假","旅行"],["exercise","运动健身","运动"],["film","电影演出","电影"]],
-      学习成长:[["books","书籍资料","学习"],["tuition","教育培训","兼职"],["school","学杂费","工资"]],
+      学习成长:[["books","书籍资料","学习"],["tuition","教育培训","培训"],["school","学杂费","学费"]],
       医疗健康:[["medical","看病就医","医疗"],["medicine","药品保健","药品"],["insurance","保险","保障"]],
-      人情往来:[["gifts","礼金红包","红包"],["social","聚会请客","餐饮"],["family","孝敬家人","人情"],["charity","公益捐赠","奖金"]],
-      其他支出:[["fees","手续费","报销"],["tax","税费","银行"],["otherExpense","其他支出","wallet"]]
+      人情往来:[["gifts","礼金红包","红包"],["social","聚会请客","聚餐"],["family","孝敬家人","人情"],["charity","公益捐赠","捐赠"]],
+      其他支出:[["fees","手续费","手续费"],["tax","税费","税费"],["otherExpense","其他支出","wallet"]]
     },
     income:{
-      职业收入:[["salary","工资收入","工资"],["overtime","加班收入","time"],["bonus","奖金收入","奖杯"],["parttime","兼职收入","兼职"],["business","经营所得","购物"]],
-      投资收益:[["investment","投资收入","理财收益"],["interest","利息收入","银行"],["dividend","股息分红","金币"],["rental","租金收入","居家"]],
-      其他收入:[["gift","礼金收入","奖金"],["redpacket","红包收入","红包"],["resale","二手收入","购物"],["refund","退款","退款"],["reimburse","报销","报销"],["prize","中奖收入","奖杯"],["otherIncome","其他收入","wallet"]]
+      职业收入:[["salary","工资收入","薪金"],["overtime","加班收入","加班"],["bonus","奖金收入","奖杯"],["parttime","兼职收入","兼职"],["business","经营所得","经营"]],
+      投资收益:[["investment","投资收入","理财收益"],["interest","利息收入","利息"],["dividend","股息分红","分红"],["rental","租金收入","租金"]],
+      其他收入:[["gift","礼金收入","礼金"],["redpacket","红包收入","收红包"],["resale","二手收入","二手"],["refund","退款","退款"],["reimburse","报销","报销"],["prize","中奖收入","中奖"],["otherIncome","其他收入","收款"]]
     }
   };
   const defaults = {};
@@ -56,12 +55,53 @@ const bookkeeping = (() => {
     if (typeof row.category === "string" && Object.hasOwn(legacy[type],row.category)) return legacy[type][row.category];
     return type === "expense" ? "otherExpense" : "otherIncome";
   }
+  // Old backups store only name overrides. Keep those and the stable category
+  // IDs separate from display settings so moving a category never rewrites bills.
+  const baseFolders = {};
+  for (const type of Object.keys(groups)) {
+    baseFolders[type] = new Map();
+    for (const [label,items] of Object.entries(groups[type])) {
+      const key = "base-" + items[0][0];
+      baseFolders[type].set(key,label);
+      for (const [id] of items) defaults[type].get(id).group = key;
+    }
+    baseFolders[type].set("custom","自定义分类");
+  }
+  function cleanLayout(source,categories) {
+    const result = {};
+    for (const type of Object.keys(groups)) {
+      const folders = {}, parents = {}, symbols = {};
+      const layout = source?.[type];
+      for (const [id,value] of Object.entries(layout?.folders || {})) {
+        if (!baseFolders[type].has(id) && !/^group-[a-f0-9]{16}$/.test(id)) continue;
+        const name = normalizeName(value);
+        if (name && name.length <= 24) folders[id] = name;
+      }
+      for (const id of new Set([...defaults[type].keys(),...Object.keys(categories[type])])) {
+        const parent = layout?.parents?.[id], symbol = layout?.symbols?.[id];
+        if (typeof parent === "string" && (baseFolders[type].has(parent) || Object.hasOwn(folders,parent))) parents[id] = parent;
+        if (bookArt.tints.has(symbol) || bookArt.validImage(symbol,false)) symbols[id] = symbol;
+      }
+      result[type] = {folders,parents,symbols};
+    }
+    return result;
+  }
+  function foldersFor(type) {
+    const saved = Object.entries(record().cashbook.layout[type].folders);
+    return new Map([...saved.filter(([id]) => !baseFolders[type].has(id)),...baseFolders[type],...saved]);
+  }
+  function symbolTint(type,id,symbol) {
+    const original = defaults[type].get(id);
+    if (!symbol || original?.symbol === symbol) return original?.tint ?? 2;
+    return bookArt.tints.get(symbol) ?? 2;
+  }
   function categoryInfo(type,id) {
     if (type === "transfer") return {name:"转账",symbol:"swap",tint:1};
+    const book = record().cashbook;
+    const {parents,symbols} = book.layout[type];
     const item = defaults[type].get(id);
-    const name = record().cashbook.categories[type][id];
-    if (item) return name ? {...item,name} : item;
-    return {id,name,symbol:"tag",group:"自定义分类",tint:2};
+    return {id,name:book.categories[type][id] || item?.name,symbol:symbols[id] || item?.symbol || (type === "income" ? "收款" : "tag"),
+      group:parents[id] || item?.group || "custom",tint:symbolTint(type,id,symbols[id])};
   }
   function catalog() {
     const ids = new Set([...defaults[kind].keys(),...Object.keys(record().cashbook.categories[kind])]);
@@ -141,7 +181,9 @@ const bookkeeping = (() => {
         note:text(row.note,200),account,to,id});
     }
     linkHistory(movements,entries,legacyIds);
-    return {pins,entries,categories};
+    const layout = cleanLayout(source?.layout,categories);
+    const cover = bookArt.validImage(source?.cover,true) ? source.cover : "";
+    return {pins,entries,categories,layout,cover};
   }
 
   function accounts(active) {
@@ -268,7 +310,8 @@ const bookkeeping = (() => {
   }
 
   const paths = {
-    edit:"M14 5l5 5M4 20l5-1L21 7l-4-4L5 15z", tag:"M3 3h9l10 10-9 9L3 12zM8 8h.5",
+    ...bookArt.paths,
+    check:"M4 12l5 5L20 6", edit:"M14 5l5 5M4 20l5-1L21 7l-4-4L5 15z", tag:"M3 3h9l10 10-9 9L3 12zM8 8h.5",
     水果:"M12 8C1 1 1 22 10 21l2-1 2 1C23 22 23 1 12 8zM12 8q-1-5 5-6",
     饮品:"M4 8h13v6q0 5-5 5H9q-5 0-5-5zM17 9h2a3 3 0 0 1 0 6h-2M8 3v2m5-2v2",
     公交:"M5 19V5q0-2 7-2t7 2v14zM5 12h14M8 15h.5m7 0h.5M7 19v2m10-2v2",
@@ -309,9 +352,91 @@ const bookkeeping = (() => {
   function icon(key) {
     return '<svg aria-hidden="true" class="bk-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="' + paths[key] + '"/></svg>';
   }
+  function artBadge(symbol,tint) {
+    if (symbol.startsWith("data:")) return '<span class="bk-badge bk-picture"><img alt="" draggable="false" src="' + symbol + '"></span>';
+    return '<span class="bk-badge tint-' + tint + '">' + icon(symbol) + '</span>';
+  }
   function badge(id,type) {
     const {symbol,tint} = categoryInfo(type,id);
-    return '<span class="bk-badge tint-' + tint + '">' + icon(symbol) + '</span>';
+    return artBadge(symbol,tint);
+  }
+
+  let updateCoverTone;
+  function setCover(id,image) {
+    const node = el(id);
+    node.classList.toggle("bk-photo",!!image);
+    node.style.backgroundImage = image ?
+      'linear-gradient(95deg,rgba(8,35,27,.82),rgba(8,35,27,.56) 48%,rgba(8,35,27,.12)),url("' + image + '")' : "";
+    node.querySelector(".bk-landscape").style.display = image ? "none" : "";
+    if (id === "book-banner") updateCoverTone(image);
+  }
+  let draftCover, draftSymbol, crop, imageRequest = 0;
+  function openCover() {
+    pick(el("book-wallpaper"));
+    draftCover = record().cashbook.cover;
+    setCover("book-sample",draftCover);
+    el("book-image-error").textContent = "";
+    summary(el("book-sample-stats"),inMonth(thisMonth()));
+  }
+  function saveBook(patch) {
+    // Preserve object identity of the entry currently being edited.
+    const cashbook = {...record().cashbook,...patch};
+    if (save({...state,[state.mode]:{...record(),cashbook}},true)) return true;
+    el("toast").hidden = true;
+    return false;
+  }
+  function bindArt() {
+    crop = bookArt.bindCrop(selectSymbol);
+    updateCoverTone = bookArt.bindCoverTone(el("book-banner"),el("book-wallpaper"));
+    for (const id of ["book-banner","bill-cover","book-sample"]) {
+      // Mask fragment identifiers must stay unique even when a page is hidden.
+      el(id).insertAdjacentHTML("afterbegin",el("bk-scene").innerHTML.replaceAll("bk-mist",id+"-mist").replaceAll("bk-fade",id+"-fade"));
+    }
+    el("book-wallpaper").onclick = openCover;
+    el("book-reset-cover").onclick = () => {
+      imageRequest++;
+      draftCover = "";
+      setCover("book-sample","");
+      el("book-image-error").textContent = "";
+      el("book-save-cover").disabled = false;
+    };
+    el("book-save-cover").onclick = () => {
+      if (!saveBook({cover:draftCover})) {
+        el("book-image-error").textContent = "保存失败，请检查剩余存储空间。";
+        return;
+      }
+      renderSummary();
+      hideDialog("book-overlay");
+      notify("账单背景已更新");
+    };
+    const file = el("book-file");
+    el("book-upload-icon").onclick = el("book-upload-cover").onclick = () => {
+      file.value = "";
+      file.click();
+    };
+    file.onchange = async () => {
+      if (!file.files.length) return;
+      const request = ++imageRequest;
+      const cover = picking === "cover";
+      const error = el(cover ? "book-image-error" : "book-form-error");
+      const saveButton = cover ? el("book-save-cover") : el("book-category-editor").querySelector("[type=submit]");
+      error.textContent = "正在处理图片…";
+      saveButton.disabled = true;
+      try {
+        const image = await bookArt.readImage(file.files[0]);
+        if (request !== imageRequest || el("book-overlay").hidden) return;
+        if (cover) {
+          draftCover = bookArt.encode(image,true);
+          setCover("book-sample",draftCover);
+        } else crop.open(image);
+        error.textContent = "";
+      } catch (err) {
+        if (request === imageRequest) error.textContent = err.message;
+      } finally {
+        if (request === imageRequest) saveButton.disabled = false;
+        file.value = "";
+      }
+    };
   }
   const local = date => new Date(+date - date.getTimezoneOffset()*60000).toISOString().slice(0,16);
   const thisMonth = () => local(new Date()).slice(0,7);
@@ -332,7 +457,8 @@ const bookkeeping = (() => {
   }
   function renderSummary() {
     const key = thisMonth();
-    el("bill-link").textContent = Number(key.slice(5)) + " 月账单";
+    setCover("book-banner",record().cashbook.cover);
+    setCover("bill-cover",record().cashbook.cover);
     summary(el("book-summary"),inMonth(key));
   }
   function renderBills() {
@@ -534,96 +660,244 @@ const bookkeeping = (() => {
     if (index < 0) el("book-options").scrollTop = 0;
     notify(index < 0 ? "已置顶到常用账户" : "已取消置顶");
   }
-  let editingNames = false;
+  let editingCategories = false;
   function renderCategories() {
     const options = el("book-options");
     const term = normalizeName(el("book-search").value).toLowerCase();
-    const sections = new Map();
-    const items = catalog();
-    if (!term && !editingNames) {
-      const recent = new Set();
+    const folders = foldersFor(kind);
+    const sections = new Map([...folders.keys()].map(id => [id,[]]));
+    const recent = new Set();
+    if (!term && !editingCategories) {
       for (let i = entries().length-1; i >= 0 && recent.size < 5; i--) {
         const row = entries()[i];
         if (row.kind === kind) recent.add(row.categoryId);
       }
-      if (recent.size) sections.set("最近使用",[...recent].map(id => categoryInfo(kind,id)));
     }
-    for (const item of items) {
-      if (!(item.group + item.name).toLowerCase().includes(term)) continue;
-      if (!sections.has(item.group)) sections.set(item.group,[]);
-      sections.get(item.group).push(item);
+    for (const item of catalog()) {
+      if ((folders.get(item.group) + item.name).toLowerCase().includes(term)) sections.get(item.group).push(item);
     }
-    el("book-picker-title").textContent = (editingNames ? "编辑" : "选择") + kinds[kind] + "分类";
-    el("book-edit-categories").textContent = editingNames ? "完成" : "编辑";
-    el("book-edit-categories").setAttribute("aria-pressed",String(editingNames));
-    options.classList.toggle("bk-renaming",editingNames);
-    let html = "";
-    for (const [title,choices] of sections) {
-      html += '<h3>' + title + '</h3><div class="bk-categories">' + choices.map(item =>
+    el("book-picker-title").textContent = (editingCategories ? "编辑" : "选择") + kinds[kind] + "分类";
+    const editButton = el("book-edit-categories");
+    editButton.innerHTML = icon(editingCategories ? "check" : "edit");
+    editButton.title = editingCategories ? "完成编辑" : "编辑分类";
+    editButton.setAttribute("aria-label",editButton.title);
+    editButton.setAttribute("aria-pressed",String(editingCategories));
+    el("book-group-tip").textContent = editingCategories ? "拖动图标更换一级分类" : "点铅笔移动分类或换图标";
+    options.classList.toggle("bk-renaming",editingCategories);
+    function grid(items) {
+      return '<div class="bk-categories">' + items.map(item =>
         '<button type="button" data-category-choice="' + item.id + '" aria-pressed="' + (category === item.id) + '">' +
-        badge(item.id,kind) + '<span>' + escapeHtml(item.name) + '</span>' + (editingNames ? icon("edit") : "") +
+        badge(item.id,kind) + '<span>' + escapeHtml(item.name) + '</span>' + (editingCategories ? icon("edit") : "") +
         '</button>').join("") + '</div>';
+    }
+    let html = recent.size ? '<div class="bk-section"><h3>最近使用</h3>' + grid([...recent].map(id => categoryInfo(kind,id))) + '</div>' : "";
+    for (const [id,items] of sections) {
+      const title = folders.get(id);
+      if (!items.length && (!editingCategories || term && !title.toLowerCase().includes(term))) continue;
+      html += '<section class="bk-section" data-folder="' + id + '"><h3>' +
+        (editingCategories ? '<button class="bk-edit-group" data-edit-group="' + id + '">' + escapeHtml(title) + icon("edit") + '</button>' +
+          '<button class="bk-add-here" data-add-here="' + id + '" aria-label="在' + escapeHtml(title) + '下新增分类">' + icon("plus") + '</button>' : escapeHtml(title)) +
+        '</h3>' + (items.length ? grid(items) : '<div class="bk-drop-empty">将分类图标拖到这里</div>') + '</section>';
     }
     options.innerHTML = html || '<p class="bk-no-match">未找到匹配的分类</p>';
   }
   function categoryList() {
+    imageRequest++;
     el("book-category-editor").hidden = true;
     el("book-category-tools").hidden = false;
+    el("book-group-tools").hidden = false;
     el("book-options").hidden = false;
     el("book-form-error").textContent = "";
     renderCategories();
   }
-  function editCategory(id) {
+  function selectSymbol(symbol) {
+    draftSymbol = symbol;
+    const id = el("book-category-editor").dataset.id;
+    el("book-icon-current").innerHTML = artBadge(symbol,symbolTint(kind,id,symbol));
+    el("book-icon-list").querySelectorAll("button").forEach(btn =>
+      btn.setAttribute("aria-pressed",String(btn.dataset.symbol === symbol)));
+  }
+  function renderLibrary() {
+    const filter = el("book-icon-filter").value;
+    const term = normalizeName(el("book-icon-search").value);
+    const id = el("book-category-editor").dataset.id;
+    const folder = baseFolders[kind].get(el("book-parent").value);
+    const first = ["学习成长","医疗健康"].includes(folder) ? "教育医疗" : folder;
+    // Surface the matching group first without hiding other choices or changing
+    // the classification of an entry when its icon is changed.
+    const groups = [...bookArt.libraries[kind]].sort((a,b) => (b.group === first) - (a.group === first));
+    let html = "";
+    for (const {group,items} of groups) {
+      if (filter && group !== filter) continue;
+      const choices = items.filter(item => item.name.includes(term));
+      if (!choices.length) continue;
+      if (!filter) html += '<h3>' + group + '</h3>';
+      html += choices.map(item =>
+        '<button type="button" data-symbol="' + item.key + '" aria-pressed="' + (item.key === draftSymbol) + '">' +
+        artBadge(item.key,symbolTint(kind,id,item.key)) + escapeHtml(item.name) + '</button>').join("");
+    }
+    el("book-icon-list").innerHTML = html || '<p class="bk-no-match">没有匹配的图标，可自行上传</p>';
+  }
+  function editCategory(id,folder = false,parent = "custom") {
+    el("toast").hidden = true;
     const field = el("book-category-name");
-    el("book-category-tools").hidden = true;
-    el("book-options").hidden = true;
-    el("book-category-editor").hidden = false;
-    el("book-category-editor").dataset.id = id;
-    el("book-picker-title").textContent = (id ? "修改" : "新增") + kinds[kind] + "分类";
-    el("book-rename-hint").hidden = !id;
-    field.value = id ? categoryInfo(kind,id).name : "";
-    field.focus();
-    field.select();
+    const form = el("book-category-editor");
+    const folders = foldersFor(kind);
+    const item = id && !folder ? categoryInfo(kind,id) : null;
+    el("book-category-tools").hidden = el("book-group-tools").hidden = el("book-options").hidden = true;
+    form.hidden = false;
+    form.dataset.id = id;
+    form.dataset.type = folder ? "folder" : "item";
+    form.querySelector("[type=submit]").disabled = false;
+    el("book-picker-title").textContent = (id ? "修改" : "新增") + kinds[kind] + (folder ? "一级分类" : "分类");
+    el("book-name-label").textContent = folder ? "一级分类名称" : "分类名称";
+    el("book-item-fields").hidden = folder;
+    field.value = folder ? folders.get(id) || "" : item?.name || "";
+    if (!folder) {
+      el("book-parent").innerHTML = [...folders].map(([key,name]) =>
+        '<option value="' + key + '">' + escapeHtml(name) + '</option>').join("");
+      el("book-parent").value = item?.group || parent;
+      el("book-icon-filter").innerHTML = '<option value="">全部' + kinds[kind] + '图标</option>' +
+        bookArt.libraries[kind].map(({group}) => '<option>' + group + '</option>').join("");
+      el("book-icon-search").value = "";
+      selectSymbol(item?.symbol || (kind === "income" ? "收款" : "tag"));
+      renderLibrary();
+    }
+    form.querySelector(".bk-editor-body").scrollTop = 0;
+    if (!id) field.focus();
+    else el("book-picker-title").focus();
+  }
+  function saveLayout(patch,categories = record().cashbook.categories) {
+    const layout = record().cashbook.layout;
+    return saveBook({categories,layout:{...layout,[kind]:{...layout[kind],...patch}}});
   }
   function saveCategory(event) {
     event.preventDefault();
-    const id = event.currentTarget.dataset.id;
+    const {id,type} = event.currentTarget.dataset;
+    const folder = type === "folder";
     const name = normalizeName(el("book-category-name").value);
     const error = el("book-form-error");
     if (!name || name.length > 24) {
-      error.textContent = "请填写 1 至 24 个字符的分类名称。";
+      error.textContent = "请填写 1 至 24 个字符的名称。";
       return;
     }
-    if (catalog().some(item => item.id !== id && item.name.toLowerCase() === name.toLowerCase())) {
-      error.textContent = "已有同名" + kinds[kind] + "分类，请换个名称。";
+    const names = folder ? [...foldersFor(kind)] : catalog().map(item => [item.id,item.name]);
+    if (names.some(([key,other]) => key !== id && other.toLowerCase() === name.toLowerCase()) || folder && name === "最近使用") {
+      error.textContent = "名称已使用，请换个名称。";
       return;
     }
-    const key = id || "flow-" + Array.from(crypto.getRandomValues(new Uint8Array(8)),
+    const key = id || (folder ? "group-" : "flow-") + Array.from(crypto.getRandomValues(new Uint8Array(8)),
       value => value.toString(16).padStart(2,"0")).join("");
     const book = record().cashbook;
-    const categories = {...book.categories,[kind]:{...book.categories[kind],[key]:name}};
-    // Keep existing entry identities when changing names during a bill edit.
-    const next = {...state,[state.mode]:{...record(),cashbook:{...book,categories}}};
-    if (!save(next,true)) {
-      el("toast").hidden = true;
-      error.textContent = "分类保存失败，请重试。";
+    const {folders,parents,symbols} = book.layout[kind];
+    const saved = folder ? saveLayout({folders:{...folders,[key]:name}}) :
+      saveLayout({parents:{...parents,[key]:el("book-parent").value},symbols:{...symbols,[key]:draftSymbol}},
+        {...book.categories,[kind]:{...book.categories[kind],[key]:name}});
+    if (!saved) {
+      error.textContent = "保存失败，请检查剩余存储空间后重试。";
       return;
     }
-    if (!id) {
+    if (!id && !folder) {
       category = key;
       hideDialog("book-overlay");
     } else {
+      if (folder) editingCategories = true;
       el("book-search").value = "";
       categoryList();
-      const renamed = el("book-options").querySelector('[data-category-choice="' + id + '"]');
-      renamed.focus();
+      el("book-options").querySelector('[' + (folder ? 'data-edit-group' : 'data-category-choice') + '="' + key + '"]').focus();
     }
     renderForm();
   }
+
+  // Only the badge owns touch dragging. Captions and gaps retain native scrolling.
+  function bindCategoryDrag(options) {
+    let drag, frame, suppress = false;
+    function update() {
+      const {x,y,ghost} = drag;
+      ghost.style.left = x + "px";
+      ghost.style.top = y + "px";
+      const section = document.elementFromPoint(x,y)?.closest("[data-folder]");
+      const target = section && section.dataset.folder !== drag.source ? section : null;
+      if (drag.target !== target) {
+        drag.target?.classList.remove("bk-target");
+        target?.classList.add("bk-target");
+        drag.target = target;
+      }
+    }
+    function scroll() {
+      const {top,bottom} = options.getBoundingClientRect();
+      const edge = Math.min(56,(bottom-top)/4);
+      const dy = drag.y - Math.max(top+edge,Math.min(bottom-edge,drag.y));
+      if (dy) {
+        options.scrollTop += Math.sign(dy) * Math.min(15,Math.ceil(Math.abs(dy)/4));
+        update();
+      }
+      frame = requestAnimationFrame(scroll);
+    }
+    function finish(event) {
+      if (!drag || event.pointerId != null && drag.pointer !== event.pointerId) return;
+      const {button,ghost,target,id} = drag;
+      drag = null;
+      if (!ghost) return;
+      cancelAnimationFrame(frame);
+      button.classList.remove("bk-grabbed");
+      ghost.remove();
+      target?.classList.remove("bk-target");
+      suppress = true;
+      if (event.type !== "pointerup" || !target || !editingCategories || el("book-overlay").hidden) return;
+      const group = target.dataset.folder;
+      const parents = {...record().cashbook.layout[kind].parents,[id]:group};
+      if (!saveLayout({parents})) return notify("移动失败，请检查存储空间。");
+      el("book-search").value = "";
+      renderCategories();
+      options.querySelector('[data-category-choice="' + id + '"]').scrollIntoView({block:"nearest"});
+      notify("已移至「" + foldersFor(kind).get(group) + "」");
+    }
+    options.addEventListener("pointerdown",event => {
+      suppress = false;
+      if (!editingCategories || !event.isPrimary || event.button || drag) return;
+      const button = event.target.closest("[data-category-choice]");
+      if (!button || event.pointerType === "touch" && !event.target.closest(".bk-badge")) return;
+      drag = {button,id:button.dataset.categoryChoice,source:button.closest("[data-folder]").dataset.folder,
+        pointer:event.pointerId,x:event.clientX,y:event.clientY};
+      button.setPointerCapture(event.pointerId);
+    });
+    options.addEventListener("pointermove",event => {
+      if (!drag || drag.pointer !== event.pointerId) return;
+      if (!drag.ghost) {
+        if (Math.hypot(drag.x-event.clientX,drag.y-event.clientY) < 7) return;
+        drag.ghost = drag.button.querySelector(".bk-badge").cloneNode(true);
+        drag.ghost.classList.add("bk-floating");
+        document.body.append(drag.ghost);
+        drag.button.classList.add("bk-grabbed");
+        frame = requestAnimationFrame(scroll);
+      }
+      drag.x = event.clientX;
+      drag.y = event.clientY;
+      update();
+    });
+    for (const type of ["pointerup","pointercancel","lostpointercapture","blur"]) window.addEventListener(type,finish);
+    window.addEventListener("keydown",event => {
+      if (drag && event.key === "Escape") {
+        event.stopPropagation();
+        finish(event);
+      }
+    },true);
+    options.addEventListener("click",event => {
+      if (suppress && event.detail) event.stopImmediatePropagation();
+      suppress = false;
+    },true);
+    options.addEventListener("contextmenu",event => {
+      if (event.target.closest(".bk-badge")) event.preventDefault();
+    });
+  }
   function pick(button) {
     el("toast").hidden = true;
+    imageRequest++;
     picking = button.dataset.pick;
-    editingNames = false;
+    el("book-group-tools").hidden = true;
+    el("book-backdrop-editor").hidden = picking !== "cover";
+    editingCategories = false;
     el("book-category-tools").hidden = true;
     el("book-category-editor").hidden = true;
     el("book-options").hidden = false;
@@ -634,7 +908,11 @@ const bookkeeping = (() => {
     el("book-picker-title").textContent = account ? "选择" + (kind !== "transfer" ? "" : picking === "from" ? "转出" : "转入") +
       "账户" : picking === "delete" ? "删除这笔账？" : "选择" + kinds[kind] + "分类";
     el("book-hint").hidden = !account;
-    if (account) {
+    if (picking === "cover") {
+      options.hidden = true;
+      el("book-picker-title").textContent = "账单背景";
+      el("book-save-cover").disabled = false;
+    } else if (account) {
       const id = picking === "from" ? from : to;
       const node = accounts(record()).get(id)?.node || (picking === "from" && byId[focusGroup]);
       if (node) {
@@ -664,6 +942,7 @@ const bookkeeping = (() => {
       press = null;
     }
     const options = el("book-options");
+    bindCategoryDrag(options);
     options.addEventListener("contextmenu",event => {
       if (event.target.closest("[data-account]")) event.preventDefault();
     });
@@ -700,17 +979,22 @@ const bookkeeping = (() => {
       if (account && !accounts(record()).has(account)) return;
       if (account && picking === "from") from = account;
       if (account && picking === "to") to = account;
-      if (categoryChoice && editingNames) return editCategory(categoryChoice);
+      if (button.dataset.addHere) return editCategory("",false,button.dataset.addHere);
+      if (button.dataset.editGroup) return editCategory(button.dataset.editGroup,true);
+      if (categoryChoice && editingCategories) return editCategory(categoryChoice);
       if (categoryChoice) category = categoryChoice;
       hideDialog("book-overlay");
       renderForm();
     });
     el("book-overlay").addEventListener("click",event => {
-      if (event.target === el("book-overlay") || event.target.closest("#book-close")) hideDialog("book-overlay");
+      if (event.target === el("book-overlay") || event.target.closest("#book-close")) {
+        if (!el("book-crop").hidden) crop.cancel();
+        else hideDialog("book-overlay");
+      }
     });
     el("book-overlay").addEventListener("keydown",event => {
       if (event.key !== "Tab") return;
-      const buttons = [...el("book-overlay").querySelectorAll("button,input")].filter(item => item.getClientRects().length);
+      const buttons = [...el("book-overlay").querySelectorAll("button,input,select")].filter(item => item.getClientRects().length);
       const first = buttons[0], last = buttons[buttons.length-1];
       if (event.shiftKey ? [first,el("book-picker-title")].includes(event.target) : event.target === last) {
         event.preventDefault();
@@ -720,9 +1004,10 @@ const bookkeeping = (() => {
   }
   function back() {
     if (!el("book-overlay").hidden) {
-      if (!el("book-category-editor").hidden) categoryList();
-      else if (editingNames) {
-        editingNames = false;
+      if (!el("book-crop").hidden) crop.cancel();
+      else if (!el("book-category-editor").hidden) categoryList();
+      else if (editingCategories) {
+        editingCategories = false;
         renderCategories();
       } else hideDialog("book-overlay");
     }
@@ -733,15 +1018,30 @@ const bookkeeping = (() => {
   }
   function bind() {
     el("book-date").oninput = displayDate;
+    el("book-icon-filter").onchange = el("book-icon-search").oninput = renderLibrary;
+    el("book-parent").onchange = () => {
+      el("book-icon-filter").value = el("book-icon-search").value = "";
+      renderLibrary();
+    };
+    el("book-icon-list").onclick = event => {
+      const btn = event.target.closest("[data-symbol]");
+      if (!btn) return;
+      imageRequest++;
+      el("book-category-editor").querySelector("[type=submit]").disabled = false;
+      el("book-form-error").textContent = "";
+      selectSymbol(btn.dataset.symbol);
+    };
+    el("book-add-group").onclick = () => editCategory("",true);
     el("book-search").oninput = renderCategories;
     el("book-add-category").onclick = () => editCategory("");
     el("book-edit-categories").onclick = () => {
-      editingNames = !editingNames;
+      editingCategories = !editingCategories;
       renderCategories();
     };
     el("book-category-editor").onsubmit = saveCategory;
     el("book-category-cancel").onclick = categoryList;
     document.querySelectorAll("[data-bk-icon]").forEach(node => node.innerHTML = icon(node.dataset.bkIcon));
+    bindArt();
     document.querySelectorAll("[data-book-open]").forEach(button => button.onclick = () => openEntry());
     document.querySelectorAll("[data-book-back]").forEach(button => button.onclick = back);
     document.querySelectorAll("#book-page [data-pick]").forEach(button => button.onclick = () => pick(button));

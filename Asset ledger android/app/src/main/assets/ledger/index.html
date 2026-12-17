@@ -549,18 +549,18 @@ h2 { font-size:17px; letter-spacing:.025em }
   .legend-name,.legend-amount { font-size:14px }
   .legend-amount small { font-size:12px }
 }
-#book-banner { position:relative; isolation:isolate; overflow:hidden; padding:15px 19px 17px; background:linear-gradient(110deg,#e0efe6 35%,#eff3de); border-radius:20px; border:1px solid #d3e3d7; color:var(--forest); text-align:left }
+.bk-cover-wrap { position:relative }
+.bk-cover { width:100%; display:block; position:relative; isolation:isolate; overflow:hidden; padding:15px 19px 17px; background:linear-gradient(110deg,#e0efe6 35%,#eff3de); border-radius:20px; border:1px solid #d3e3d7; color:var(--forest); text-align:left }
 .bk-landscape { position:absolute; right:0; bottom:0; height:100%; max-width:56%; z-index:-1 }
-.bk-banner-head,.bk-banner-head>span,.bk-head,.bk-month,.bk-head button,.bk-month button,.bk-field,.bk-actions,.bk-account,.bk-line { display:flex; align-items:center }
+.bk-banner-head,.bk-head,.bk-month,.bk-head button,.bk-month button,.bk-field,.bk-actions,.bk-account,.bk-line { display:flex; align-items:center }
 .bk-banner-head { justify-content:space-between; font-weight:700; font-size:15px; margin-bottom:8px }
-.bk-banner-head>span { font-size:12px; font-weight:600; gap:3px }
-.bk-banner-head svg,.bk-field [data-bk-icon=arrow] svg { width:16px }
+.bk-field [data-bk-icon=arrow] svg { width:16px }
 .bk-stats { display:flex; gap:8px 24px; flex-wrap:wrap; font-variant-numeric:tabular-nums; font-size:12px; font-weight:500 }
 .bk-stats>span { min-width:0; overflow-wrap:anywhere }
 .bk-stats strong { display:block; font-size:16px; line-height:1.3; margin-top:2px }
 .bk-stats>span:first-child { width:100% }
 .bk-stats>span:first-child strong { font-size:27px; letter-spacing:-.6px }
-#book-summary strong { text-shadow:0 0 6px #e0efe6,0 0 3px #e0efe6 }
+.bk-cover strong { text-shadow:0 0 6px #e0efe6,0 0 3px #e0efe6 }
 .bk-page { max-width:610px; margin:auto; padding-top:12px }
 .bk-head { gap:10px; margin-bottom:17px; min-height:44px; color:var(--forest) }
 .bk-head h2 { flex:1; font-size:20px; outline:none }
@@ -597,8 +597,7 @@ h2 { font-size:17px; letter-spacing:.025em }
 .bk-calendar:focus-within { outline:2px solid var(--green); border-radius:6px }
 .bk-calendar:has(input:focus-visible) span { visibility:hidden }
 .bk-calendar input:focus-visible { opacity:1; outline:0; font-size:14px }
-#bill-summary { background:linear-gradient(120deg,#12372d,#1d5340); color:white; border-radius:20px; padding:18px 22px; justify-content:space-between }
-#bill-summary>span:not(:first-child) { flex:1 }
+#bill-cover { padding:19px 21px }
 .bk-day h3,#book-options h3 { font-size:13px; color:var(--muted); margin:19px 3px 9px }
 .bk-day .card { padding:0 15px }
 .bk-line { width:100%; gap:12px; padding:15px 0; text-align:left }
@@ -630,18 +629,75 @@ h2 { font-size:17px; letter-spacing:.025em }
 .bk-account [data-account][aria-pressed=true] { background:#e8f4ec }
 #book-category-tools { display:flex; gap:7px; margin:4px 0 0; padding-bottom:12px; border-bottom:1px solid var(--line) }
 #book-search,#book-category-name { min-width:0; width:100%; padding:10px 12px; border:1px solid var(--line); border-radius:12px; background:#f6f8f5; color:var(--ink); font-size:15px }
-#book-category-tools button { padding-inline:12px; display:flex; align-items:center; justify-content:center; gap:2px }
-#book-add-category svg { width:16px }
-#book-edit-categories[aria-pressed=true] { color:white; background:var(--green) }
+#book-category-tools button { flex:0 0 42px; min-height:44px; display:grid; place-items:center; padding:0; color:var(--forest); border:0; background:none; box-shadow:none }
+#book-category-tools .bk-icon { width:22px; height:22px }
+#book-add-category .bk-icon { width:26px; height:26px }
+#book-category-tools button:hover,#book-edit-categories[aria-pressed=true] { color:var(--green) }
 #book-category-name { display:block; height:48px; margin:8px 0 }
-#book-category-editor { padding:6px 4px; overflow:auto }
-#book-rename-hint,.bk-no-match { font-size:13px; color:var(--muted) }
+#book-category-editor { display:flex; flex-direction:column; min-height:0; font-size:14px; font-weight:600 }
+.bk-editor-body,#book-backdrop-editor { overflow:auto; overscroll-behavior:contain; padding:5px 4px }
+#book-category-editor .bk-actions { margin:12px 0 0 }
+#book-category-editor select,#book-icon-search { display:block; min-width:0; width:100%; padding:10px; border:1px solid var(--line); background:#f6f8f5; color:var(--ink); border-radius:12px; font-weight:500 }
+#book-parent { margin:6px 0 14px }
+.bk-art-head,#book-group-tools { display:flex; align-items:center; gap:8px }
+.bk-art-head strong { flex:1 }
+.bk-art-head button { font-size:14px }
+.bk-art-fields { display:grid; grid-template-columns:minmax(130px,1fr) 1.15fr; gap:8px; margin:12px 0 }
+#book-icon-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(50px,1fr)); gap:5px; font-size:12px; font-weight:500 }
+#book-icon-list button { background:none; border:1px solid transparent; border-radius:12px; min-width:0; padding:6px 0; display:grid; justify-items:center; gap:4px }
+#book-icon-list button[aria-pressed=true] { background:#e8f4ed; border-color:var(--green); color:var(--forest); font-weight:700 }
+#book-icon-list .bk-no-match { grid-column:1/-1 }
+#book-icon-list h3 { grid-column:1/-1; color:var(--muted); font-size:13px; font-weight:600; margin:8px 3px 0 }
+#book-icon-list h3:first-child { margin-top:0 }
+#book-crop { display:flex; flex-direction:column; min-height:0 }
+.bk-crop-body { overflow:auto; overscroll-behavior:contain; padding:5px 3px }
+.bk-crop-stage { position:relative; margin:auto; width:min(100%,max(165px,42vh)); width:min(100%,max(165px,42dvh)); overflow:hidden; border-radius:16px; background:repeating-conic-gradient(#e0e8e3 0 25%,#f8faf8 0 50%) 0 0/22px 22px }
+#book-crop-image { display:block; width:100%; height:auto; cursor:grab; touch-action:none; user-select:none; -webkit-touch-callout:none }
+#book-crop-image:active { cursor:grabbing }
+#book-crop-image:focus-visible { outline-offset:-4px }
+.bk-crop-frame { position:absolute; inset:10%; border:2px solid white; box-shadow:0 0 0 100vmax #0a201b88; pointer-events:none; background:linear-gradient(to right,#fff7 1px,transparent 1px),linear-gradient(to bottom,#fff7 1px,transparent 1px); background-size:33.333% 33.333% }
+.bk-crop-row { display:flex; align-items:center; gap:12px; margin-top:13px; color:var(--muted); font-size:13px }
+.bk-crop-row span,#book-zoom { flex:1; min-width:0 }
+#book-zoom { accent-color:var(--green); height:32px; padding:0; margin:0 }
+#book-crop-preview { width:44px; height:44px; border-radius:14px; background:#f0f4ef }
+#book-crop-reset { border:0; background:none; color:var(--green); padding:10px 2px; font-weight:650 }
+#book-scale { min-width:4em; text-align:right; font-variant-numeric:tabular-nums }
+#book-crop-error { color:var(--rust) }
+#book-crop .bk-actions { margin:10px 0 0 }
+.bk-picture { background:#f0f4ef; overflow:hidden }
+.bk-picture img { width:100%; height:100%; object-fit:contain; pointer-events:none }
+#book-backdrop-editor p { margin:14px 0 0; color:var(--muted); font-size:13px; font-weight:500 }
+#book-wallpaper { display:grid; place-items:center; position:absolute; top:6px; right:8px; height:40px; width:40px; padding:0; border:none; background:none; color:#529477; box-shadow:none }
+#book-wallpaper svg { width:23px; height:23px; stroke-width:2.1 }
+#book-wallpaper.on-dark { color:white }
+.bk-cover.bk-photo { background-size:cover; background-position:center; color:white; text-shadow:0 1px 4px #0b3026aa; border-color:transparent; background-origin:border-box }
+.bk-photo strong { text-shadow:inherit }
+#book-backdrop-editor .bk-actions button { font-size:14px; padding:8px 3px }
+#book-backdrop-editor #book-image-error { color:var(--rust) }
+#book-image-error:empty { display:none }
+#book-group-tools { justify-content:space-between; font-size:13px; color:var(--muted); margin-top:4px }
+#book-group-tools button,.bk-edit-group { color:var(--green); background:none; border:none; padding:8px 3px; font-weight:650 }
+#book-group-tools button { flex:none }
+.bk-edit-group { display:inline-flex; align-items:center; gap:5px; text-align:left; overflow-wrap:anywhere }
+.bk-edit-group svg { width:15px; height:15px }
+#book-options .bk-section h3 { margin:10px 3px 5px; overflow-wrap:anywhere }
+.bk-section { border-radius:13px; padding:1px 3px 6px }
+.bk-section+.bk-section { border-top:1px solid var(--line) }
+.bk-renaming .bk-section { background:#f7f9f6; margin:6px 0; padding:2px 6px 8px; border:1px solid var(--line) }
+#book-options.bk-renaming h3 { display:flex; align-items:center; justify-content:space-between; margin:1px 3px }
+.bk-add-here { padding:8px; border:0; background:none; color:var(--green); border-radius:10px }
+.bk-add-here svg { width:18px; height:18px }
+.bk-drop-empty { color:var(--muted); font-size:13px; padding:14px; border:1px dashed #b7cabb; border-radius:11px; text-align:center }
+.bk-renaming .bk-badge { touch-action:none; cursor:grab; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none }
+.bk-renaming .bk-section.bk-target { background:#e4f5e9; border:1px dashed var(--green) }
+.bk-floating { position:fixed; pointer-events:none; z-index:99; transform:translate(-50%,-110%) rotate(-5deg); box-shadow:0 5px 18px #143b3144; outline:3px solid white }
+.bk-grabbed { opacity:.38 }
+.bk-no-match { font-size:13px; color:var(--muted) }
 .bk-no-match { padding:35px 0; text-align:center }
 #book-form-error { color:var(--rust); margin-top:8px }
 .bk-categories { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:5px 4px }
 .bk-categories button { position:relative; display:grid; min-width:0; overflow-wrap:anywhere; align-content:start; justify-items:center; gap:6px; font-size:13px; padding:9px 2px; border-radius:14px }
-.bk-renaming button>.bk-icon { position:absolute; top:2px; right:3px; background:var(--forest); color:white; padding:4px; border-radius:50% }
-#book-options .bk-categories+h3 { margin-top:14px; padding-top:14px; border-top:1px solid var(--line) }
+.bk-renaming [data-category-choice]>.bk-icon { position:absolute; top:2px; right:3px; background:var(--forest); color:white; padding:4px; border-radius:50% }
 @media(max-width:374px) { .bk-categories { grid-template-columns:repeat(4,minmax(0,1fr)) } }
 .bk-categories button[aria-pressed=true] { background:#ecf5ef; box-shadow:inset 0 0 0 1px #6eaa8f }
 .bk-badge { width:39px; height:39px; border-radius:14px; display:grid; place-items:center; flex:none; color:#227554; background:#def1e5 }
@@ -687,7 +743,7 @@ h2 { font-size:17px; letter-spacing:.025em }
       <li><button type="button" class="settings-row" id="import-ledger">导入备份</button></li>
       <li><button type="button" class="settings-row" id="export-ledger">导出备份</button></li>
       <li><button type="button" class="settings-row" id="offline-api-settings" hidden>联网请求密钥</button></li>
-      <li><button type="button" class="settings-row" id="open-changelog">更新日志<span class="settings-version">3.0.0</span></button></li>
+      <li><button type="button" class="settings-row" id="open-changelog">更新日志<span class="settings-version">3.0.1</span></button></li>
     </ul>
     <input type="file" id="ledger-backup-file" accept="application/json,.json" hidden>
   </section>
@@ -697,6 +753,15 @@ h2 { font-size:17px; letter-spacing:.025em }
       <h2 id="changelog-heading" tabindex="-1">更新日志</h2>
     </div>
     <ol class="changelog" reversed>
+      <li class="card">
+        <div class="release-head"><h3>3.0.1</h3><time datetime="2026-12-18">2026-12-18</time></div>
+        <ul class="release-items">
+          <li>首页和月账单共用山景背景。点首页收支卡片右上角的图片图标，可预览、更换背景或恢复默认。图标会根据所在区域的明暗切换白色和浅绿色。</li>
+          <li>收支分类支持新增、重命名一级分类。进入编辑模式后，拖动小分类图标即可调整归属，也可在编辑页选择所属一级分类。</li>
+          <li>收入和支出使用独立的图标库，共有 112 个图标。支出新增「教育医疗」，收入按职业收入、投资收益和其他收入分组。支持按名称搜索，优先展示与当前一级分类相关的图标。</li>
+          <li>新增或编辑收支分类时，可上传自定义图标，拖动、缩放并预览裁剪效果。分类图标和账单背景保存在当前账本中，可随 JSON 备份迁移。</li>
+        </ul>
+      </li>
       <li class="card">
         <div class="release-head"><h3>3.0.0</h3><time datetime="2026-12-17">2026-12-17</time></div>
         <ul class="release-items">
@@ -978,7 +1043,7 @@ h2 { font-size:17px; letter-spacing:.025em }
       <label class="bk-calendar"><span id="bill-month-label"></span><input type="month" id="bill-month" min="1970-01" max="9999-12" aria-label="账单月份"></label>
       <button data-month-step="1" aria-label="下个月" data-bk-icon="arrow"></button>
     </div>
-    <div class="bk-stats" id="bill-summary"></div>
+    <div class="bk-cover" id="bill-cover"><div class="bk-stats" id="bill-summary"></div></div>
     <div class="bk-tabs" id="bill-filters" role="group" aria-label="筛选账单">
       <button data-filter-kind="">全部</button><button data-filter-kind="expense">支出</button>
       <button data-filter-kind="income">收入</button><button data-filter-kind="transfer">转账</button>
@@ -995,23 +1060,13 @@ h2 { font-size:17px; letter-spacing:.025em }
           <p class="hero-note" id="summary-note"></p>
           <button class="hero-action" type="button" id="edit-amounts"><i class="pencil" aria-hidden="true"></i>编辑金额</button>
         </section>
-        <button type="button" id="book-banner">
-          <svg class="bk-landscape" viewBox="0 0 228 162" aria-hidden="true" fill="none" preserveAspectRatio="xMaxYMax meet">
-            <defs><linearGradient id="bk-mist"><stop stop-color="white" stop-opacity="0"/><stop offset="1" stop-color="white"/></linearGradient>
-              <mask id="bk-fade"><rect width="228" height="162" fill="url(#bk-mist)"/></mask></defs>
-            <circle cx="159" cy="68" r="24" fill="#f5d6a5"/>
-            <g mask="url(#bk-fade)">
-              <path d="M0 111Q52 100 84 79T148 76T228 52V162H0" fill="#a3ccbc"/>
-              <path d="M0 126Q42 93 89 98T162 89T228 77V162H0" fill="#74ac98"/>
-              <path d="M0 133Q59 102 107 112T228 96V162H0" fill="#41836e"/>
-              <path d="M74 162Q89 141 151 132T160 118H126Q211 124 172 136T144 162" fill="#ddf0de"/>
-              <path d="M115 53q5-1 8 4 2-6 8-7m-28 13q4 0 6 3 2-4 6-5" stroke="#325c4c" stroke-width="2" stroke-linecap="round"/>
-              <path d="M190 162Q202 141 228 131V162M199 149l9-31 8 26M214 143l9-39 8 32" fill="#1b614f"/>
-            </g>
-          </svg>
-          <span class="bk-banner-head">本月收支统计<span><span id="bill-link"></span><span data-bk-icon="arrow"></span></span></span>
-          <span class="bk-stats" id="book-summary"></span>
-        </button>
+        <div class="bk-cover-wrap">
+          <button type="button" id="book-banner" class="bk-cover" title="查看月账单">
+            <span class="bk-banner-head">本月收支统计</span>
+            <span class="bk-stats" id="book-summary"></span>
+          </button>
+          <button type="button" id="book-wallpaper" data-pick="cover" data-bk-icon="图片" aria-label="更换账单背景" title="更换账单背景"></button>
+        </div>
       </div>
       <section class="card distribution" aria-labelledby="distribution-title">
         <div class="card-head">
@@ -1149,6 +1204,19 @@ h2 { font-size:17px; letter-spacing:.025em }
     <button type="button" data-page="assets"><span class="nav-icon ledger" aria-hidden="true"></span>资产明细</button>
   </div>
 </nav>
+<template id="bk-scene"><svg class="bk-landscape" viewBox="0 0 228 162" aria-hidden="true" fill="none" preserveAspectRatio="xMaxYMax meet">
+            <defs><linearGradient id="bk-mist"><stop stop-color="white" stop-opacity="0"/><stop offset="1" stop-color="white"/></linearGradient>
+              <mask id="bk-fade"><rect width="228" height="162" fill="url(#bk-mist)"/></mask></defs>
+            <circle cx="159" cy="68" r="24" fill="#f5d6a5"/>
+            <g mask="url(#bk-fade)">
+              <path d="M0 111Q52 100 84 79T148 76T228 52V162H0" fill="#a3ccbc"/>
+              <path d="M0 126Q42 93 89 98T162 89T228 77V162H0" fill="#74ac98"/>
+              <path d="M0 133Q59 102 107 112T228 96V162H0" fill="#41836e"/>
+              <path d="M74 162Q89 141 151 132T160 118H126Q211 124 172 136T144 162" fill="#ddf0de"/>
+              <path d="M115 53q5-1 8 4 2-6 8-7m-28 13q4 0 6 3 2-4 6-5" stroke="#325c4c" stroke-width="2" stroke-linecap="round"/>
+              <path d="M190 162Q202 141 228 131V162M199 149l9-31 8 26M214 143l9-39 8 32" fill="#1b614f"/>
+            </g>
+          </svg></template>
 <div class="overlay" id="book-overlay" hidden>
   <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="book-picker-title">
     <div class="bk-head"><h2 id="book-picker-title" tabindex="-1">选择账户</h2>
@@ -1157,16 +1225,62 @@ h2 { font-size:17px; letter-spacing:.025em }
     <p id="book-hint">点分类展开或收起，长按具体资产可置顶。</p>
     <div id="book-category-tools" hidden>
       <input type="search" id="book-search" placeholder="搜索分类" aria-label="搜索分类" autocomplete="off">
-      <button type="button" class="secondary" id="book-edit-categories">编辑</button>
-      <button type="button" class="primary" id="book-add-category"><span data-bk-icon="plus"></span>新增</button>
+      <button type="button" id="book-edit-categories" aria-label="编辑分类" data-bk-icon="edit"></button>
+      <button type="button" id="book-add-category" aria-label="新增分类" title="新增分类" data-bk-icon="plus"></button>
+    </div>
+    <div id="book-group-tools" hidden>
+      <span id="book-group-tip">按一级分类查找</span>
+      <button type="button" id="book-add-group">＋ 新增一级分类</button>
     </div>
     <form id="book-category-editor" hidden>
-      <label>分类名称<input id="book-category-name" placeholder="请输入分类名称" maxlength="24" autocomplete="off"></label>
-      <p id="book-rename-hint">改名后，已有账单会同步显示新名称。</p>
+      <div class="bk-editor-body">
+        <label><span id="book-name-label">分类名称</span><input id="book-category-name" placeholder="请输入名称" maxlength="24" autocomplete="off"></label>
+        <div id="book-item-fields">
+          <label>所属一级分类<select id="book-parent"></select></label>
+          <div class="bk-art-head"><span id="book-icon-current"></span><strong>分类图标</strong>
+            <button type="button" class="secondary" id="book-upload-icon">上传图标</button>
+          </div>
+          <div class="bk-art-fields">
+            <select id="book-icon-filter" aria-label="图标范围"></select>
+            <input type="search" id="book-icon-search" placeholder="搜索图标" aria-label="搜索图标">
+          </div>
+          <div id="book-icon-list"></div>
+        </div>
+      </div>
       <p id="book-form-error" role="alert"></p>
       <div class="bk-actions"><button type="button" class="secondary" id="book-category-cancel">取消</button>
         <button type="submit" class="primary">保存</button></div>
     </form>
+    <div id="book-crop" hidden>
+      <div class="bk-crop-body">
+        <div class="bk-crop-stage">
+          <canvas id="book-crop-image" width="600" height="600" tabindex="0" aria-label="裁剪区域，拖动图片或按方向键调整位置"></canvas>
+          <div class="bk-crop-frame" aria-hidden="true"></div>
+        </div>
+        <div class="bk-crop-row">
+          <canvas id="book-crop-preview" width="96" height="96" aria-label="图标预览"></canvas>
+          <span>拖动定位，双指或用滑块缩放</span>
+          <button type="button" id="book-crop-reset">重置</button>
+        </div>
+        <label class="bk-crop-row" for="book-zoom">缩放
+          <input type="range" min="1" max="8" step="0.01" value="1" id="book-zoom">
+          <output id="book-scale" for="book-zoom">100%</output>
+        </label>
+        <p id="book-crop-error" role="alert"></p>
+      </div>
+      <div class="bk-actions">
+        <button type="button" class="secondary" id="book-crop-cancel">取消</button>
+        <button type="button" class="primary" id="book-crop-accept">使用图标</button>
+      </div>
+    </div>
+    <div id="book-backdrop-editor" hidden>
+      <div class="bk-cover" id="book-sample"><span class="bk-banner-head">本月收支统计</span><div class="bk-stats" id="book-sample-stats"></div></div>
+      <p id="book-image-error" role="alert"></p>
+      <div class="bk-actions"><button class="secondary" id="book-reset-cover">恢复默认</button>
+        <button class="secondary" id="book-upload-cover">选择图片</button>
+        <button class="primary" id="book-save-cover">保存</button></div>
+    </div>
+    <input type="file" hidden accept="image/jpeg,image/png,image/webp,image/gif" id="book-file">
     <div id="book-options"></div>
   </section>
 </div>
@@ -1408,16 +1522,17 @@ h2 { font-size:17px; letter-spacing:.025em }
 </div>
 <div id="toast" class="toast" role="status" hidden></div>
 
-<script src="./asset-details.js?v=3.0.0"></script>
-<script src="./movement-history.js?v=3.0.0"></script>
-<script src="./amount-edits.js?v=3.0.0"></script>
-<script src="./position-transfer.js?v=3.0.0"></script>
-<script src="./detail-actions.js?v=3.0.0"></script>
-<script src="./import-category-picker.js?v=3.0.0"></script>
-<script src="./deck-canvas.js?v=3.0.0"></script>
-<script src="./import-deck.js?v=3.0.0"></script>
-<script src="./screenshot-import.js?v=3.0.0"></script>
-<script src="./bookkeeping.js?v=3.0.0"></script>
+<script src="./asset-details.js?v=3.0.1"></script>
+<script src="./movement-history.js?v=3.0.1"></script>
+<script src="./amount-edits.js?v=3.0.1"></script>
+<script src="./position-transfer.js?v=3.0.1"></script>
+<script src="./detail-actions.js?v=3.0.1"></script>
+<script src="./import-category-picker.js?v=3.0.1"></script>
+<script src="./deck-canvas.js?v=3.0.1"></script>
+<script src="./import-deck.js?v=3.0.1"></script>
+<script src="./screenshot-import.js?v=3.0.1"></script>
+<script src="./book-art.js?v=3.0.1"></script>
+<script src="./bookkeeping.js?v=3.0.1"></script>
 <script>
 "use strict";
 
