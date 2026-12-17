@@ -9,7 +9,7 @@ android {
         applicationId 'app.assetledger.wallet'
         minSdk 24
         targetSdk 35
-        versionCode 31
+        versionCode 32
         versionName '2.4.15'
     }
     compileOptions {

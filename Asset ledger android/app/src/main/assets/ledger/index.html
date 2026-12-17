@@ -440,16 +440,14 @@ h2 { font-size:17px; letter-spacing:.025em }
 #deck-host .import-row { height:100%; contain:layout paint; overflow:auto; overscroll-behavior:contain; background:white; padding:0 16px 16px; border:0; border-radius:inherit; touch-action:pan-y pinch-zoom; overflow-x:hidden; scrollbar-width:thin }
 #import-list .deck-layer { min-width:0 }
 #deck-host input,#deck-host select,#deck-host button { touch-action:pan-y pinch-zoom }
-#deck-host .import-row-fields .field { align-self:stretch }
+#deck-host .import-row-fields .field { align-self:stretch; grid-template-rows:auto 1fr }
 #deck-host .import-row-fields input { min-width:0; width:100% }
-#deck-host .import-row-fields { grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) }
+#deck-host .import-row-fields { grid-template-columns:minmax(0,1.15fr) minmax(min(50%,144px),1fr); gap:10px; align-items:start }
 #deck-host .import-row-heading { position:sticky; top:0; z-index:1; background:white; padding:13px 0 10px; margin-bottom:9px; border-bottom:1px solid var(--line) }
 #deck-host .import-row-title strong { min-width:0; overflow-wrap:anywhere }
 #deck-host .import-row-heading:has(strong[data-long]) { position:static }
-#deck-host .import-row-fields:has(input[data-wide]) { grid-template-columns:minmax(0,1fr) }
 #deck-host .import-row-title { font-size:17px; line-height:1.35 }
 #deck-host .import-row-title input { margin:0; width:20px; height:20px }
-#deck-host .import-row-fields { gap:10px; align-items:start }
 #deck-host .field { font-size:13px; margin-bottom:8px }
 #deck-host .field input,#deck-host .field select,#deck-host .import-category-trigger { min-height:44px; font-size:16px; user-select:auto }
 /* Keep the native picker as the hit target. Its visible face also supplies
@@ -514,6 +512,9 @@ h2 { font-size:17px; letter-spacing:.025em }
   #original-fit { flex:0 0 40px; font-size:12px }
   .original-heading { font-size:12px }
 }
+@media(max-width:380px) {
+  #deck-host .import-row-fields input { font-size:14px; padding-inline:4px }
+}
 @media(max-width:370px) {
   #deck-host { width:calc(100% - 48px) }
   #deck-host .import-row { padding-inline:12px }
@@ -563,6 +564,7 @@ h2 { font-size:17px; letter-spacing:.025em }
       <li class="card">
         <div class="release-head"><h3>2.4.15</h3><time datetime="2026-12-17">2026-12-17</time></div>
         <ul class="release-items">
+          <li>修复截图识别卡片在金额较长时换行的问题。分类和金额现在始终并排显示，编辑金额时布局保持稳定。</li>
           <li>截图识别结果堆叠显示时，点左侧「查看原图」可向右展开截图。卡片位置和大小保持不变，宽屏可并排核对，手机上原图可覆盖部分卡片。</li>
           <li>长截图按预览区宽度等比例显示，可上下滑动、点按放大或还原。翻卡时自动切换对应截图，同一张图的缩放和滚动位置会保留。</li>
           <li>示例账本新增 23 个虚构资产项目，总资产仍为 24 万元。短债、成长资产和黄金分别预留 420 元、680 元和 260 元，方便试用未分配金额的编辑和转移。</li>
@@ -1179,8 +1181,8 @@ h2 { font-size:17px; letter-spacing:.025em }
 <script src="./position-transfer.js?v=2.4.14"></script>
 <script src="./detail-actions.js?v=2.4.14"></script>
 <script src="./import-category-picker.js?v=2.4.6"></script>
-<script src="./deck-canvas.js?v=2.4.13"></script>
-<script src="./import-deck.js?v=2.4.15"></script>
+<script src="./deck-canvas.js?v=2.4.15.1"></script>
+<script src="./import-deck.js?v=2.4.15.1"></script>
 <script src="./screenshot-import.js?v=2.4.8"></script>
 <script>
 "use strict";

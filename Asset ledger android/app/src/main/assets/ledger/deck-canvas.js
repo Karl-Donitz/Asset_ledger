@@ -277,7 +277,7 @@ function createDeckCanvas(host,results) {
   }
   const observer=new MutationObserver(invalidate);
   observer.observe(results,{subtree:true,characterData:true,childList:true,attributes:true,
-    attributeFilter:["hidden","data-wide","data-long","data-pending","disabled","checked","value"]});
+    attributeFilter:["hidden","data-long","data-pending","disabled","checked","value"]});
   for(const type of ["focusin","focusout"]) results.addEventListener(type,e=>{
     if(e.target.matches("select[data-import-field=positionId]")) changed(e.target);
   });

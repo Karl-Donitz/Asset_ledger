@@ -274,8 +274,6 @@ const importDeck = (() => {
       const row = layer.firstElementChild;
       const title = row.querySelector(".import-row-title strong");
       title.toggleAttribute("data-long",title.textContent.length > 24);
-      const amount = row.querySelector('[data-import-field="amountText"]');
-      amount.toggleAttribute("data-wide",amount.value.length > 9);
       const button = row.querySelector(".deck-view");
       button.title = stacked ? "最小化为列表" : "堆叠为卡片";
       button.setAttribute("aria-label",button.title);
@@ -513,10 +511,6 @@ const importDeck = (() => {
       else raise(Number(event.target.closest("[data-import-row]").dataset.importRow));
     });
 
-    results.addEventListener("input",event => {
-      const input = event.target;
-      if (input.dataset.importField === "amountText") input.toggleAttribute("data-wide",input.value.length > 9);
-    });
     bindDrag(results,"x");
     bindDrag(panel,"y");
     panel.querySelector(".dialog-head").addEventListener("click",event => {

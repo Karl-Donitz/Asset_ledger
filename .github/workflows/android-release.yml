@@ -7,6 +7,10 @@ on:
         description: 已发布且属于 main 历史的版本标签，例如 v2.4.14
         required: true
         type: string
+      replace_asset_id:
+        description: 仅同版本修复时填写待替换的 APK 附件 ID。留空时只从标签补发，禁止覆盖。
+        required: false
+        type: string
 
 permissions: {}
 concurrency:
@@ -15,6 +19,7 @@ concurrency:
 
 env:
   TAG: ${{ inputs.tag }}
+  REPLACE_ID: ${{ inputs.replace_asset_id }}
   EXPECTED_CERT: 00ca6f7e1f081a855358c14145e6d1b540cbd7cebac89307892db0743dac8f8d
 
 jobs:
@@ -27,6 +32,8 @@ jobs:
     outputs:
       commit: ${{ steps.check.outputs.commit }}
       release: ${{ steps.check.outputs.release }}
+      tag_commit: ${{ steps.check.outputs.tag_commit }}
+      notes: ${{ steps.check.outputs.notes }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -42,11 +49,25 @@ jobs:
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           commit=$(git rev-parse --verify "refs/tags/$TAG^{commit}")
           git merge-base --is-ancestor "$commit" "$GITHUB_SHA"
+          echo "tag_commit=$commit" >> "$GITHUB_OUTPUT"
           release=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG")
-          jq -e '.draft == false and .prerelease == false and all(.assets[]; (.name | ascii_downcase | endswith(".apk") | not))' <<< "$release" >/dev/null || {
-            echo "::error::请选择尚未附带 APK 的正式 Release。"
-            exit 1
-          }
+          jq -e '.draft == false and .prerelease == false and .immutable != true' <<< "$release" >/dev/null
+          if [[ -n "$REPLACE_ID" ]]; then
+            [[ "$REPLACE_ID" =~ ^[0-9]+$ ]]
+            name="Asset-ledger-${TAG#v}.apk"
+            jq -e --arg id "$REPLACE_ID" --arg name "$name" 'any(.assets[]; (.id|tostring)==$id and .name==$name and .state=="uploaded")' <<< "$release" >/dev/null
+            # Build only the reviewed main commit; keep the published tag intact.
+            commit="$GITHUB_SHA"
+            # Publish the matching in-app notes only after verifying the new APK.
+            page="Asset ledger web/dist/client/index.html"
+            [[ "$(grep -m1 'class="release-head"' "$page")" == *"<h3>${TAG#v}</h3>"* ]]
+            notes=$(sed -n '/<ul class="release-items">/,/<\/ul>/{ /<\/ul>/q; s|^ *<li>\(.*\)</li>$|- \1|p; }' "$page" | base64 -w 0)
+            [[ -n "$notes" ]]
+            echo "notes=$notes" >> "$GITHUB_OUTPUT"
+            echo "同版本修复，待替换附件 $REPLACE_ID" >> "$GITHUB_STEP_SUMMARY"
+          else
+            jq -e 'all(.assets[]; (.name | ascii_downcase | endswith(".apk") | not))' <<< "$release" >/dev/null
+          fi
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
           echo "release=$(jq -r .id <<< "$release")" >> "$GITHUB_OUTPUT"
           echo "核对版本 $TAG · $commit" >> "$GITHUB_STEP_SUMMARY"
@@ -138,22 +159,50 @@ jobs:
         with:
           name: signed-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/release
-      - name: 确认版本未被替换并上传，不覆盖已有附件
+      - name: 核验发布目标，上传并校验签名安装包
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           COMMIT: ${{ needs.build.outputs.commit }}
           RELEASE_ID: ${{ needs.build.outputs.release }}
+          TAG_COMMIT: ${{ needs.build.outputs.tag_commit }}
+          NOTES: ${{ needs.build.outputs.notes }}
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/release"
-          [[ "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" == "$COMMIT" ]]
+          [[ "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" == "$TAG_COMMIT" ]]
           release=$(gh api "repos/$GH_REPO/releases/tags/$TAG")
-          jq -e --arg id "$RELEASE_ID" '(.id | tostring) == $id and .draft == false and .prerelease == false and all(.assets[]; (.name | ascii_downcase | endswith(".apk") | not))' <<< "$release" >/dev/null
+          jq -e --arg id "$RELEASE_ID" '(.id|tostring)==$id and .draft==false and .prerelease==false and .immutable!=true' <<< "$release" >/dev/null
           name="Asset-ledger-${TAG#v}.apk"
-          mv signed.apk "$name"
-          gh release upload "$TAG" "$name"
-          sha=$(sha256sum "$name" | cut -d' ' -f1)
+          sha=$(sha256sum signed.apk | cut -d' ' -f1)
+          api="repos/$GH_REPO/releases/assets"
+          if [[ -n "$REPLACE_ID" ]]; then
+            [[ "$REPLACE_ID" =~ ^[0-9]+$ && "$COMMIT" == "$GITHUB_SHA" ]]
+            [[ "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" == "$COMMIT" ]]
+            jq -e --arg id "$REPLACE_ID" --arg name "$name" 'any(.assets[]; (.id|tostring)==$id and .name==$name and .state=="uploaded")' <<< "$release" >/dev/null
+            printf %s "$NOTES" | base64 -d > notes.md
+            test -s notes.md
+            # Stage a verified copy before renaming either asset. Never clobber on upload.
+            staged="hotfix-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.apk"
+            mv signed.apk "$staged"
+            gh release upload "$TAG" "$staged"
+            new_id=$(gh api "repos/$GH_REPO/releases/$RELEASE_ID" | jq -er --arg n "$staged" --arg d "sha256:$sha" '.assets[] | select(.name==$n and .state=="uploaded" and .digest==$d) | .id')
+            [[ "$new_id" =~ ^[0-9]+$ ]]
+            gh api -X PATCH "$api/$REPLACE_ID" -f name="previous-$REPLACE_ID.apk" --silent
+            if ! gh api -X PATCH "$api/$new_id" -f name="$name" -f label="$name · ${COMMIT:0:12}" --silent; then
+              gh api -X PATCH "$api/$REPLACE_ID" -f name="$name" --silent
+              exit 1
+            fi
+          else
+            [[ "$COMMIT" == "$TAG_COMMIT" ]]
+            jq -e 'all(.assets[]; (.name | ascii_downcase | endswith(".apk") | not))' <<< "$release" >/dev/null
+            mv signed.apk "$name"
+            gh release upload "$TAG" "$name"
+          fi
           gh api "repos/$GH_REPO/releases/$RELEASE_ID" | jq -e --arg name "$name" --arg sha "sha256:$sha" 'any(.assets[]; .name == $name and .state == "uploaded" and .digest == $sha)' >/dev/null
+          if [[ -n "$REPLACE_ID" ]]; then
+            gh api -X DELETE "$api/$REPLACE_ID" --silent
+            gh api -X PATCH "repos/$GH_REPO/releases/$RELEASE_ID" -F body=@notes.md --silent
+          fi
           echo "已上传 $name · SHA-256 $sha" >> "$GITHUB_STEP_SUMMARY"

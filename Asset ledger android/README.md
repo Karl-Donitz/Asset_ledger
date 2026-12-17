@@ -1,6 +1,6 @@
 # 投资账本 2.4.15 · 安卓完整工程
 
-- 应用 ID 为 `app.assetledger.wallet`，版本号为 2.4.15，versionCode 为 31。
+- 应用 ID 为 `app.assetledger.wallet`，版本号为 2.4.15，versionCode 为 32。
 - 最低系统版本为 Android 7.0（API 24）。界面和本机 OCR 依赖较新的 Android System WebView。
 - 旧版 2.4.5 的应用 ID 为 `app.assetledger.mobile`。新安装包采用独立 ID 和新签名。Java 命名空间仍为 `app.assetledger.mobile`。
 - 旧原生 Java 工程未找回。本工程从原安装包的原生代码及 XML 恢复并整理 Java 源码，重建工程结构和构建配置，再将网页 2.4.13 与安卓离线接口整合。源文件中的注释及局部变量名不保证与最初版本相同。
