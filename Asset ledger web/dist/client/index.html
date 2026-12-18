@@ -822,6 +822,231 @@ h2 { font-size:17px; letter-spacing:.025em }
   #bills-page [data-book-open] { padding:0 7px }
   .bi-fields select { font-size:13px }
 }
+/* 首页自适应边框与单屏适配（仅作用于首页总览，不影响其他页面） */
+body[data-page="dashboard"] {
+  --dash-compact: 0;
+  --dash-fit: 1;
+  --dash-header-fit: 1;
+  --dash-nav-reserve: calc(74px + env(safe-area-inset-bottom, 0px));
+  --dash-nav-gap: calc(10px - var(--dash-compact) * 6px);
+  --dash-frame-px: calc(22px - var(--dash-compact) * 10px);
+  --dash-header-pt: calc(24px - var(--dash-compact) * 14px);
+  --dash-header-pb: calc(20px - var(--dash-compact) * 12px);
+  --dash-gap: calc(16px - var(--dash-compact) * 8px);
+  --dash-sub-gap: calc(12px - var(--dash-compact) * 6px);
+  --dash-radius: calc(23px - var(--dash-compact) * 8px);
+  --dash-hero-py: calc(24px - var(--dash-compact) * 12px);
+  --dash-hero-px: calc(24px - var(--dash-compact) * 8px);
+  --dash-hero-min: calc(231px * (1 - var(--dash-compact)));
+  --dash-hero-num-mt: calc(11px - var(--dash-compact) * 7px);
+  --dash-hero-num-mb: calc(12px - var(--dash-compact) * 8px);
+  --dash-hero-note-mb: calc(18px - var(--dash-compact) * 11px);
+  --dash-hero-btn-py: calc(9px - var(--dash-compact) * 4px);
+  --dash-hero-btn-min: calc(40px - var(--dash-compact) * 8px);
+  --dash-banner-pt: calc(15px - var(--dash-compact) * 7px);
+  --dash-banner-pb: calc(17px - var(--dash-compact) * 8px);
+  --dash-banner-px: calc(19px - var(--dash-compact) * 6px);
+  --dash-banner-head-mb: calc(8px - var(--dash-compact) * 5px);
+  --dash-dist-py: calc(17px - var(--dash-compact) * 9px);
+  --dash-dist-px: calc(19px - var(--dash-compact) * 7px);
+  --dash-chart-pt: calc(14px - var(--dash-compact) * 8px);
+  --dash-chart-gap: calc(16px - var(--dash-compact) * 8px);
+  --dash-donut-max: calc(154px - var(--dash-compact) * 44px);
+  --dash-legend-py: calc(5px - var(--dash-compact) * 3px);
+  --dash-legend-min: calc(38px - var(--dash-compact) * 12px);
+  --dash-nav-py: calc(5px - var(--dash-compact) * 3px);
+  --dash-nav-btn-min: calc(56px - var(--dash-compact) * 12px);
+  --dash-nav-btn-gap: calc(5px - var(--dash-compact) * 3px);
+}
+body[data-page="dashboard"] .wrap { padding-left:var(--dash-frame-px); padding-right:var(--dash-frame-px) }
+body[data-page="dashboard"] .header {
+  padding-top:var(--dash-header-pt);
+  padding-bottom:var(--dash-header-pb);
+  gap:calc(12px - var(--dash-compact) * 7px);
+}
+body[data-page="dashboard"] .brand { gap:calc(11px - var(--dash-compact) * 6px); flex:0 1 auto }
+body[data-page="dashboard"][data-dash-header-fit="true"] .header h1 { font-size:calc(18px * var(--dash-header-fit)) }
+body[data-page="dashboard"][data-dash-header-fit="true"] .mode { font-size:calc(11.5px * var(--dash-header-fit)) }
+body[data-page="dashboard"][data-dash-header-fit="true"] .brand .logo {
+  width:calc(32px * var(--dash-header-fit));
+  height:calc(32px * var(--dash-header-fit));
+}
+body[data-page="dashboard"] .logo {
+  width:calc(39px - var(--dash-compact) * 8px);
+  height:calc(39px - var(--dash-compact) * 8px);
+  border-radius:calc(13px - var(--dash-compact) * 3px);
+}
+body[data-page="dashboard"] #open-settings {
+  width:calc(44px - var(--dash-compact) * 8px);
+  height:calc(44px - var(--dash-compact) * 8px);
+  border-radius:calc(11px - var(--dash-compact) * 2px);
+}
+body[data-page="dashboard"] .mode { gap:calc(9px - var(--dash-compact) * 5px); min-width:0 }
+body[data-page="dashboard"] .mode-tag { padding:calc(4px - var(--dash-compact) * 2px) calc(8px - var(--dash-compact) * 3px) }
+body[data-page="dashboard"] .mode .text-button {
+  min-height:calc(40px - var(--dash-compact) * 8px);
+  padding:calc(6px - var(--dash-compact) * 4px) calc(4px - var(--dash-compact) * 2px);
+}
+body[data-page="dashboard"] .main { padding-bottom:var(--dash-nav-reserve) }
+body[data-page="dashboard"] .top-grid { gap:var(--dash-gap) }
+body[data-page="dashboard"] .bk-overview { gap:var(--dash-sub-gap) }
+body[data-page="dashboard"] .hero {
+  min-height:var(--dash-hero-min);
+  padding:var(--dash-hero-py) var(--dash-hero-px);
+  border-radius:var(--dash-radius);
+}
+body[data-page="dashboard"] .hero-number {
+  margin:var(--dash-hero-num-mt) 0 var(--dash-hero-num-mb);
+  line-height:calc(1.12 - (1 - var(--dash-fit)) * .2);
+}
+body[data-page="dashboard"] .hero-note { margin-bottom:var(--dash-hero-note-mb) }
+body[data-page="dashboard"] .hero-action {
+  min-height:var(--dash-hero-btn-min);
+  padding:var(--dash-hero-btn-py) calc(14px - var(--dash-compact) * 3px);
+  border-radius:calc(11px - var(--dash-compact) * 2px);
+}
+body[data-page="dashboard"] .card { border-radius:var(--dash-radius) }
+body[data-page="dashboard"] #book-banner {
+  padding:var(--dash-banner-pt) var(--dash-banner-px) var(--dash-banner-pb);
+  border-radius:calc(var(--dash-radius) - 1px);
+}
+body[data-page="dashboard"] #book-banner .bk-banner-head { margin-bottom:var(--dash-banner-head-mb) }
+body[data-page="dashboard"] #book-banner .bk-stats {
+  gap:calc(8px - var(--dash-compact) * 5px) calc(24px - var(--dash-compact) * 10px);
+}
+body[data-page="dashboard"] #book-banner .bk-stats strong {
+  margin-top:calc(2px - var(--dash-compact) * 1px);
+  line-height:calc(1.3 - (1 - var(--dash-fit)) * .3);
+}
+body[data-page="dashboard"] #book-wallpaper {
+  top:calc(6px - var(--dash-compact) * 4px);
+  right:calc(8px - var(--dash-compact) * 4px);
+  width:calc(40px - var(--dash-compact) * 6px);
+  height:calc(40px - var(--dash-compact) * 6px);
+}
+body[data-page="dashboard"] .distribution {
+  padding:var(--dash-dist-py) var(--dash-dist-px);
+  border-radius:var(--dash-radius);
+}
+body[data-page="dashboard"] .chart-layout {
+  padding-top:var(--dash-chart-pt);
+  gap:var(--dash-chart-gap);
+}
+body[data-page="dashboard"] .donut {
+  max-width:var(--dash-donut-max);
+  min-height:0;
+  container-type:inline-size;
+}
+body[data-page="dashboard"] .donut-inside {
+  inset:16%;
+  gap:1px;
+  line-height:1.12;
+}
+body[data-page="dashboard"] .donut-inside strong {
+  font-size:18px;
+  font-size:clamp(12px,18cqw,20px);
+}
+body[data-page="dashboard"] .donut-inside span {
+  max-width:100%;
+  font-size:11px;
+  font-size:clamp(9px,11cqw,12px);
+  overflow-wrap:anywhere;
+}
+@media (min-width:620px) {
+  body[data-page="dashboard"] .distribution:has([data-chart=groups][aria-pressed=true]) .donut {
+    max-width:calc(176px - var(--dash-compact) * 52px);
+  }
+  body[data-page="dashboard"] .distribution:has([data-chart=groups][aria-pressed=true]) .chart-layout {
+    gap:calc(12px - var(--dash-compact) * 6px);
+  }
+}
+body[data-page="dashboard"] .segment button {
+  padding:calc(6px - var(--dash-compact) * 3px) calc(9px - var(--dash-compact) * 2px);
+  min-height:calc(33px - var(--dash-compact) * 7px);
+}
+body[data-page="dashboard"] .legend { gap:calc(2px - var(--dash-compact) * 1px) }
+body[data-page="dashboard"] .legend-item {
+  padding:var(--dash-legend-py) calc(5px - var(--dash-compact) * 2px);
+  min-height:var(--dash-legend-min);
+  gap:calc(7px - var(--dash-compact) * 3px);
+}
+body[data-page="dashboard"] .legend-amount { white-space:nowrap }
+body[data-page="dashboard"] .fold-button {
+  width:calc(32px - var(--dash-compact) * 6px);
+  min-height:var(--dash-legend-min);
+}
+body[data-page="dashboard"] .navigation .nav-inner { padding-block:var(--dash-nav-py) }
+body[data-page="dashboard"] .navigation .nav-inner button {
+  min-height:var(--dash-nav-btn-min);
+  gap:var(--dash-nav-btn-gap);
+}
+body[data-page="dashboard"] .navigation #book-add span {
+  width:calc(32px - var(--dash-compact) * 6px);
+  height:calc(32px - var(--dash-compact) * 6px);
+}
+/* 第二阶段：仅当留白压缩至极限后仍超出视口时，按 --dash-fit 等比收紧首页视觉尺度 */
+body[data-page="dashboard"][data-dash-scaled="true"] .header h1 { font-size:calc(18px * var(--dash-fit) + 1px) }
+body[data-page="dashboard"][data-dash-scaled="true"] .mode { font-size:calc(11.5px * var(--dash-fit) + .5px) }
+body[data-page="dashboard"][data-dash-scaled="true"] .hero-label { font-size:calc(13.5px * var(--dash-fit) + .5px) }
+body[data-page="dashboard"][data-dash-scaled="true"] .hero-number { font-size:calc(32px * var(--dash-fit)) }
+body[data-page="dashboard"][data-dash-scaled="true"] .hero-number.long { font-size:calc(27px * var(--dash-fit)) }
+body[data-page="dashboard"][data-dash-scaled="true"] .hero-note { font-size:calc(12px * var(--dash-fit) + .5px) }
+body[data-page="dashboard"][data-dash-scaled="true"] .hero-action { font-size:calc(13px * var(--dash-fit) + 1px) }
+body[data-page="dashboard"][data-dash-scaled="true"] #book-banner .bk-banner-head { font-size:calc(14px * var(--dash-fit) + 1px) }
+body[data-page="dashboard"][data-dash-scaled="true"] #book-banner .bk-stats { font-size:calc(11.5px * var(--dash-fit) + .5px) }
+body[data-page="dashboard"][data-dash-scaled="true"] #book-banner .bk-stats>span:first-child strong { font-size:calc(24px * var(--dash-fit)) }
+body[data-page="dashboard"][data-dash-scaled="true"] #book-banner .bk-stats strong { font-size:calc(14.5px * var(--dash-fit) + .5px) }
+body[data-page="dashboard"][data-dash-scaled="true"] .distribution h2 { font-size:calc(16px * var(--dash-fit) + 1px) }
+body[data-page="dashboard"][data-dash-scaled="true"] .segment button { font-size:calc(12px * var(--dash-fit) + .5px) }
+body[data-page="dashboard"][data-dash-scaled="true"] .legend-name,
+body[data-page="dashboard"][data-dash-scaled="true"] .legend-amount { font-size:calc(12px * var(--dash-fit) + .5px); line-height:1.2 }
+body[data-page="dashboard"][data-dash-scaled="true"] .legend-amount small { font-size:calc(10.5px * var(--dash-fit)) }
+body[data-page="dashboard"][data-dash-scaled="true"] .donut-inside strong { font-size:calc(16px * var(--dash-fit) + 1px) }
+body[data-page="dashboard"][data-dash-scaled="true"] .donut-inside span { font-size:calc(10.5px * var(--dash-fit) + .5px) }
+body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner button { font-size:calc(11.5px * var(--dash-fit) + .5px) }
+@media (max-width:619px) {
+  body[data-page="dashboard"] {
+    --dash-frame-px: calc(14px - var(--dash-compact) * 6px);
+    --dash-header-pt: calc(14px - var(--dash-compact) * 8px);
+    --dash-header-pb: calc(13px - var(--dash-compact) * 8px);
+    --dash-gap: calc(11px - var(--dash-compact) * 5px);
+    --dash-sub-gap: calc(11px - var(--dash-compact) * 5px);
+    --dash-radius: calc(19px - var(--dash-compact) * 6px);
+    --dash-hero-py: calc(16px - var(--dash-compact) * 7px);
+    --dash-hero-px: calc(17px - var(--dash-compact) * 5px);
+    --dash-hero-min: calc(164px * (1 - var(--dash-compact)));
+    --dash-hero-num-mt: calc(8px - var(--dash-compact) * 5px);
+    --dash-hero-num-mb: calc(8px - var(--dash-compact) * 5px);
+    --dash-hero-note-mb: calc(12px - var(--dash-compact) * 7px);
+    --dash-hero-btn-py: calc(8px - var(--dash-compact) * 4px);
+    --dash-hero-btn-min: calc(40px - var(--dash-compact) * 9px);
+    --dash-banner-pt: calc(12px - var(--dash-compact) * 5px);
+    --dash-banner-pb: calc(14px - var(--dash-compact) * 6px);
+    --dash-banner-px: calc(16px - var(--dash-compact) * 5px);
+    --dash-dist-py: calc(12px - var(--dash-compact) * 6px);
+    --dash-dist-px: calc(13px - var(--dash-compact) * 4px);
+    --dash-chart-pt: calc(8px - var(--dash-compact) * 4px);
+    --dash-chart-gap: calc(8px - var(--dash-compact) * 3px);
+    --dash-donut-max: calc(122px - var(--dash-compact) * 26px);
+    --dash-legend-py: calc(4px - var(--dash-compact) * 2px);
+    --dash-legend-min: calc(34px - var(--dash-compact) * 9px);
+    --dash-nav-py: calc(5px - var(--dash-compact) * 3px);
+    --dash-nav-btn-min: calc(54px - var(--dash-compact) * 10px);
+    --dash-nav-btn-gap: calc(4px - var(--dash-compact) * 2px);
+  }
+  body[data-page="dashboard"] .header { gap:calc(8px - var(--dash-compact) * 4px) }
+  body[data-page="dashboard"] .brand { gap:calc(7px - var(--dash-compact) * 3px) }
+  body[data-page="dashboard"] .mode { gap:calc(5px - var(--dash-compact) * 3px) }
+  body[data-page="dashboard"] .chart-layout { grid-template-columns:minmax(90px, .6fr) minmax(0, 1.4fr) }
+  body[data-page="dashboard"] .legend-item { grid-template-columns:7px minmax(0,1fr) auto; gap:5px; padding-left:3px; padding-right:2px }
+  body[data-page="dashboard"] .dot { width:7px; height:7px }
+  body[data-page="dashboard"] .fold-button { width:calc(28px - var(--dash-compact) * 6px) }
+  body[data-page="dashboard"] .legend-name { word-break:keep-all; overflow-wrap:anywhere }
+}
+@media (max-width:400px) {
+  body[data-page="dashboard"] .header h1 { font-size:calc(18px * var(--dash-fit)) }
+  body[data-page="dashboard"] .mode { font-size:calc(11px * var(--dash-fit)) }
+}
 </style>
 </head>
 <body>
@@ -842,7 +1067,7 @@ h2 { font-size:17px; letter-spacing:.025em }
       <li><button type="button" class="settings-row" id="import-ledger">导入备份</button></li>
       <li><button type="button" class="settings-row" id="export-ledger">导出备份</button></li>
       <li><button type="button" class="settings-row" id="offline-api-settings" hidden>联网请求密钥</button></li>
-      <li><button type="button" class="settings-row" id="open-changelog">更新日志<span class="settings-version">3.1.2</span></button></li>
+      <li><button type="button" class="settings-row" id="open-changelog">更新日志<span class="settings-version">3.1.3</span></button></li>
     </ul>
     <input type="file" id="ledger-backup-file" accept="application/json,.json" hidden>
   </section>
@@ -852,6 +1077,13 @@ h2 { font-size:17px; letter-spacing:.025em }
       <h2 id="changelog-heading" tabindex="-1">更新日志</h2>
     </div>
     <ol class="changelog" reversed>
+      <li class="card">
+        <div class="release-head"><h3>3.1.3</h3><time datetime="2026-12-19">2026-12-19</time></div>
+        <ul class="release-items">
+          <li>首页新增自适应边框与单屏适配。使用大号字体或较矮屏幕时，优先收紧留白、间距、圆角和环形图尺寸以尽量保留大字可读性；极端情况下按可读性下限平滑微调首页字号，减少首页下滑。</li>
+          <li>优化大号字体和窄屏下的顶栏防重叠、底栏安全留白、环形图中心文字布局及图例金额排版。展开「按明细」且内容超出下限时仍保留自然下滑。</li>
+        </ul>
+      </li>
       <li class="card">
         <div class="release-head"><h3>3.1.2</h3><time datetime="2026-12-18">2026-12-18</time></div>
         <ul class="release-items">
@@ -1686,21 +1918,21 @@ h2 { font-size:17px; letter-spacing:.025em }
 </div>
 <div id="toast" class="toast" role="status" hidden></div>
 
-<script src="./asset-details.js?v=3.1.2"></script>
-<script src="./movement-history.js?v=3.1.2"></script>
-<script src="./category-motion.js?v=3.1.2"></script>
-<script src="./amount-edits.js?v=3.1.2"></script>
-<script src="./position-transfer.js?v=3.1.2"></script>
-<script src="./detail-actions.js?v=3.1.2"></script>
-<script src="./import-category-picker.js?v=3.1.2"></script>
-<script src="./deck-canvas.js?v=3.1.2"></script>
-<script src="./import-deck.js?v=3.1.2"></script>
-<script src="./screenshot-import.js?v=3.1.2"></script>
-<script src="./book-art.js?v=3.1.2"></script>
-<script src="./bill-file.js?v=3.1.2"></script>
-<script src="./bill-match.js?v=3.1.2"></script>
-<script src="./bill-import.js?v=3.1.2"></script>
-<script src="./bookkeeping.js?v=3.1.2"></script>
+<script src="./asset-details.js?v=3.1.3"></script>
+<script src="./movement-history.js?v=3.1.3"></script>
+<script src="./category-motion.js?v=3.1.3"></script>
+<script src="./amount-edits.js?v=3.1.3"></script>
+<script src="./position-transfer.js?v=3.1.3"></script>
+<script src="./detail-actions.js?v=3.1.3"></script>
+<script src="./import-category-picker.js?v=3.1.3"></script>
+<script src="./deck-canvas.js?v=3.1.3"></script>
+<script src="./import-deck.js?v=3.1.3"></script>
+<script src="./screenshot-import.js?v=3.1.3"></script>
+<script src="./book-art.js?v=3.1.3"></script>
+<script src="./bill-file.js?v=3.1.3"></script>
+<script src="./bill-match.js?v=3.1.3"></script>
+<script src="./bill-import.js?v=3.1.3"></script>
+<script src="./bookkeeping.js?v=3.1.3"></script>
 <script>
 "use strict";
 
@@ -2213,6 +2445,146 @@ function renderDashboard() {
   el("total-number").classList.toggle("long", formatted.length > 13);
   el("summary-note").textContent = nodes.some(node => record().amounts[node.id] < 0) ? "含负余额，分布图仅展示正金额" : sum.total > 0 ? "已录入 " + nodes.filter(node => record().amounts[node.id] > 0).length + " 项资产" : "尚未录入资产金额";
   renderChart(sum);
+  scheduleDashboardFit();
+}
+
+let dashboardFitFrame = 0;
+let dashboardFontProbe = null;
+
+function syncDashboardPageAttr() {
+  if (document.body.dataset.page !== page) document.body.dataset.page = page;
+}
+
+function measureDashboardOverflow() {
+  const headerH = el("header").getBoundingClientRect().height;
+  const dashH = el("dashboard").getBoundingClientRect().height;
+  const navH = el("navigation").getBoundingClientRect().height;
+  const reserve = Math.ceil(navH + 6);
+  const viewportH = Math.min(window.visualViewport?.height || Infinity, window.innerHeight || Infinity);
+  const needed = Math.ceil(headerH + dashH + reserve);
+  return {needed, viewportH, reserve};
+}
+
+function applyDashboardFitVars(compact, fit, headerFit = 1) {
+  const body = document.body;
+  body.style.setProperty("--dash-compact", compact.toFixed(3));
+  body.style.setProperty("--dash-fit", fit.toFixed(3));
+  body.style.setProperty("--dash-header-fit", headerFit.toFixed(3));
+  if (fit < 0.999) body.setAttribute("data-dash-scaled", "true");
+  else body.removeAttribute("data-dash-scaled");
+  if (headerFit < 0.999) body.setAttribute("data-dash-header-fit", "true");
+  else body.removeAttribute("data-dash-header-fit");
+}
+
+function isHeaderColliding() {
+  const header = el("header");
+  if (header.scrollWidth > header.clientWidth + 1) return true;
+  const brand = header.querySelector(".brand");
+  const mode = header.querySelector(".mode");
+  if (!brand || !mode) return false;
+  const mRect = mode.getBoundingClientRect();
+  const title = brand.querySelector("h1");
+  const brandRight = Math.max(brand.getBoundingClientRect().right, title ? title.getBoundingClientRect().right : 0);
+  if (brandRight > mRect.left - 3) return true;
+  return false;
+}
+
+function fitHeaderText(floor) {
+  const body = document.body;
+  let hFit = 1;
+  for (let i = 0; i < 6 && isHeaderColliding() && hFit > floor; i++) {
+    const header = el("header");
+    const title = header.querySelector("h1");
+    const mode = header.querySelector(".mode");
+    const brand = header.querySelector(".brand");
+    const overlap = Math.max(
+      header.scrollWidth - header.clientWidth,
+      title && mode ? Math.max(brand.getBoundingClientRect().right, title.getBoundingClientRect().right) - (mode.getBoundingClientRect().left - 4) : 0
+    );
+    const step = overlap > 24 ? 0.88 : 0.93;
+    hFit = Math.max(floor, hFit * step);
+    body.style.setProperty("--dash-header-fit", hFit.toFixed(3));
+    body.setAttribute("data-dash-header-fit", "true");
+  }
+  return hFit;
+}
+
+function detectDashboardFontScale() {
+  // Measure actual rendered size of a 14px reference element to detect Android WebView textZoom / browser font scale.
+  if (!dashboardFontProbe) {
+    dashboardFontProbe = document.createElement("span");
+    dashboardFontProbe.setAttribute("aria-hidden", "true");
+    dashboardFontProbe.style.cssText = "position:fixed;top:-999px;left:-999px;font-size:14px;line-height:1;pointer-events:none;visibility:hidden";
+    dashboardFontProbe.textContent = "M";
+    document.body.appendChild(dashboardFontProbe);
+  }
+  const computed = parseFloat(getComputedStyle(dashboardFontProbe).fontSize) || 14;
+  return computed / 14;
+}
+
+function fitDashboard() {
+  dashboardFitFrame = 0;
+  syncDashboardPageAttr();
+  if (page !== "dashboard" || el("dashboard").hidden) return;
+  const body = document.body;
+  const fontScale = detectDashboardFontScale();
+  const headerFloor = fontScale > 1.35 ? Math.max(0.58, 0.98 / fontScale) : 0.72;
+  // Stage 0: Measure natural layout with full generous borders and font sizes.
+  applyDashboardFitVars(0, 1, 1);
+  const base = measureDashboardOverflow();
+  body.style.setProperty("--dash-nav-reserve", "calc(" + base.reserve + "px + env(safe-area-inset-bottom, 0px))");
+  const isHorizontalTight = isHeaderColliding() ||
+    el("dashboard").scrollWidth > el("dashboard").clientWidth + 1;
+  // Normal comfortable fit: keep original borders unless overflowing vertically or horizontally.
+  if (base.needed <= base.viewportH && !isHorizontalTight) {
+    body.removeAttribute("data-dash-overflow");
+    return;
+  }
+  // Stage 1: Compress card borders, paddings, gaps, radius and donut size while preserving full font size.
+  applyDashboardFitVars(1, 1, 1);
+  const min = measureDashboardOverflow();
+  body.style.setProperty("--dash-nav-reserve", "calc(" + min.reserve + "px + env(safe-area-inset-bottom, 0px))");
+  const minHorizontalTight = isHeaderColliding() ||
+    el("dashboard").scrollWidth > el("dashboard").clientWidth + 1;
+  if (min.needed <= min.viewportH && !minHorizontalTight) {
+    // Interpolate smoothly to use only as much border compaction as needed.
+    const denom = base.needed - min.needed;
+    const neededCompact = denom > 0 ? Math.min(1, Math.max(0.08, (base.needed - base.viewportH) / denom)) : 1;
+    const compact = isHorizontalTight ? 1 : Math.min(1, neededCompact + 0.04);
+    applyDashboardFitVars(compact, 1, 1);
+    let check = measureDashboardOverflow();
+    if (check.needed > check.viewportH || isHeaderColliding()) {
+      applyDashboardFitVars(1, 1, 1);
+      check = measureDashboardOverflow();
+    }
+    body.style.setProperty("--dash-nav-reserve", "calc(" + check.reserve + "px + env(safe-area-inset-bottom, 0px))");
+    body.removeAttribute("data-dash-overflow");
+    return;
+  }
+  // Stage 2: Still taller/wider than one screen after max border compaction (e.g. very large system font).
+  // Gently cap oversized display text & rhythm while protecting readability floor.
+  const floor = fontScale > 1.35 ? Math.max(0.68, 1.05 / fontScale) : 0.78;
+  const ratio = min.viewportH / Math.max(1, min.needed);
+  let fit = min.needed > min.viewportH ? Math.max(floor, Math.min(0.96, ratio * 0.99)) : 1;
+  applyDashboardFitVars(1, fit, 1);
+  let after = measureDashboardOverflow();
+  // One refinement pass if still slightly overflowing and above readability floor.
+  if (after.needed > after.viewportH && fit > floor) {
+    fit = Math.max(floor, fit * (after.viewportH / Math.max(1, after.needed)));
+    applyDashboardFitVars(1, fit, 1);
+    after = measureDashboardOverflow();
+  }
+  // Independently prevent top header brand/mode text collision on narrow screens with huge text.
+  fitHeaderText(headerFloor);
+  after = measureDashboardOverflow();
+  body.style.setProperty("--dash-nav-reserve", "calc(" + after.reserve + "px + env(safe-area-inset-bottom, 0px))");
+  if (after.needed > after.viewportH + 1) body.setAttribute("data-dash-overflow", "true");
+  else body.removeAttribute("data-dash-overflow");
+}
+
+function scheduleDashboardFit() {
+  if (dashboardFitFrame) return;
+  dashboardFitFrame = requestAnimationFrame(fitDashboard);
 }
 
 function amountRow(node, sum, toggle) {
@@ -2284,12 +2656,20 @@ function syncAssetToolbar() {
   toolbar.classList.toggle("pinned",pinned);
 }
 window.addEventListener("scroll",() => { if (page==="assets") syncAssetToolbar(); },{passive:true});
-window.addEventListener("resize",() => { if (page==="assets") syncAssetToolbar(); });
+window.addEventListener("resize",() => {
+  if (page==="assets") syncAssetToolbar();
+  if (page==="dashboard") scheduleDashboardFit();
+});
+window.visualViewport?.addEventListener("resize",() => {
+  if (page==="dashboard") scheduleDashboardFit();
+});
+document.fonts?.ready.then(() => { if (page==="dashboard") scheduleDashboardFit(); });
 
 function showPage(nextPage) {
   if (nextPage === page) return;
   categoryMotion.finish();
   page = nextPage;
+  syncDashboardPageAttr();
   const singlePage = ["settings","changelog","details","history","book","bills","billImport"].includes(page);
   el("book-page").hidden = page !== "book";
   el("bills-page").hidden = page !== "bills";
@@ -2900,6 +3280,7 @@ document.querySelectorAll("[data-chart]").forEach(button => button.addEventListe
   folded.legend = new Set(button.dataset.chart === "groups" ? groupedCategoryIds() : []);
   selectedSlice = null;
   renderChart(totals(record().amounts));
+  scheduleDashboardFit();
 }));
 el("legend").addEventListener("click", event => {
   const toggle = event.target.closest("[data-fold]");
@@ -2907,6 +3288,7 @@ el("legend").addEventListener("click", event => {
     const id = toggle.dataset.fold;
     toggleCategory(toggle, "legend");
     renderChart(totals(record().amounts));
+    scheduleDashboardFit();
     el("legend").querySelector('[data-fold="' + id + '"]').focus({preventScroll:true});
     return;
   }
@@ -3249,6 +3631,7 @@ bindDetailActions();
 bindImportCategoryPicker();
 importDeck.bind();
 bookkeeping.bind();
+syncDashboardPageAttr();
 renderMode();
 renderDashboard();
 </script>
