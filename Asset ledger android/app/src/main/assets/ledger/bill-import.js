@@ -187,7 +187,7 @@ const billImport = (() => {
     el("bi-warning").textContent = [
       missing ? missing+" 笔流水缺少金额，可补填或仅保存纠正。" : "",
       invalid ? invalid+" 笔金额无效，请填写有效金额。" : "",
-      !accounts.size && rows.length ? "请先在资产明细新增具体资产。" : ""
+      !accounts.size && rows.length ? "请先在「资产管理」新增具体资产。" : ""
     ].join("");
     const yields = new Map();
     for (const r of rows) {

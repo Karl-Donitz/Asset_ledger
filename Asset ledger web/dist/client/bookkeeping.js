@@ -280,7 +280,7 @@ const bookkeeping = (() => {
       const balance = account ? account.balance : (active.amounts[id] || 0) - positionTotal(id,active.positions);
       if (categoryDraftAmount(category) !== (record().amounts[category] || 0) || pendingMovements.some(event => event.category === category) ||
           (positionsDraft && JSON.stringify(positionsDraft[category] || []) !== JSON.stringify(record().positions[category] || []))) {
-        throw Error("「" + node.name + "」有未保存的修改，请先到资产明细保存。");
+        throw Error("「" + node.name + "」有未保存的修改，请先到「资产管理」保存修改。");
       }
       if (!account && delta < 0 && balance + delta < 0) {
         throw Error("「" + node.name + "」的未分配金额不足以撤销旧账，请先核对分类余额。");
@@ -684,7 +684,7 @@ const bookkeeping = (() => {
     el("book-options").innerHTML = list.size ?
       (pins.length ? '<h3>常用账户</h3>' + pins.map(id => row(id,0,true)).join("") : "") +
         portfolio.map(tree).join("") :
-      '<div class="bk-empty">' + icon("wallet") + '<p>还没有可用的资产账户</p>请先在「资产明细」里新增具体资产。</div>';
+      '<div class="bk-empty">' + icon("wallet") + '<p>还没有可用的资产账户</p>请先在「资产管理」里新增具体资产。</div>';
   }
   function togglePin(id) {
     if (!accounts(record()).has(id)) return;

@@ -309,7 +309,7 @@ function applyPositionDialog() {
     Math.min(amount,Math.max(0,(current ?? 0) - positionTotal(category))) : 0;
   const nextTotal = (current ?? 0) + amount - oldAmount - allocation;
   let message = "";
-  if (current === null) message = "请先回到资产明细页，修正该分类的总金额。";
+  if (current === null) message = "请先回到「资产管理」撤销无效修改。";
   else if (!name || name.length > 64) message = "请输入 1 到 64 个字符的资产名称。";
   else if (activePositions(category).some(entry => entry.id !== item?.id && positionKey(entry.name) === positionKey(name))) {
     message = "这个分类下已有同名资产。";

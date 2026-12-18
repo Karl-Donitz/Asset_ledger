@@ -842,7 +842,7 @@ h2 { font-size:17px; letter-spacing:.025em }
       <li><button type="button" class="settings-row" id="import-ledger">导入备份</button></li>
       <li><button type="button" class="settings-row" id="export-ledger">导出备份</button></li>
       <li><button type="button" class="settings-row" id="offline-api-settings" hidden>联网请求密钥</button></li>
-      <li><button type="button" class="settings-row" id="open-changelog">更新日志<span class="settings-version">3.1.1</span></button></li>
+      <li><button type="button" class="settings-row" id="open-changelog">更新日志<span class="settings-version">3.1.2</span></button></li>
     </ul>
     <input type="file" id="ledger-backup-file" accept="application/json,.json" hidden>
   </section>
@@ -852,6 +852,13 @@ h2 { font-size:17px; letter-spacing:.025em }
       <h2 id="changelog-heading" tabindex="-1">更新日志</h2>
     </div>
     <ol class="changelog" reversed>
+      <li class="card">
+        <div class="release-head"><h3>3.1.2</h3><time datetime="2026-12-18">2026-12-18</time></div>
+        <ul class="release-items">
+          <li>「资产明细」更名为「资产管理」，同步更新底部导航、返回按钮和记账、导入时的提示。</li>
+          <li>修复安卓端悬浮工具栏与窗口上缘之间的多余留白。滚动时，工具栏紧贴状态栏下方。</li>
+        </ul>
+      </li>
       <li class="card">
         <div class="release-head"><h3>3.1.1</h3><time datetime="2026-12-18">2026-12-18</time></div>
         <ul class="release-items">
@@ -1255,7 +1262,7 @@ h2 { font-size:17px; letter-spacing:.025em }
   </div>
   <section id="asset-page" aria-labelledby="amount-heading" hidden>
     <div class="form-head">
-      <div><h2 id="amount-heading" tabindex="-1">资产明细</h2><p class="section-copy">点击分类查看资产，左滑可管理仓位或记账。</p></div>
+      <div><h2 id="amount-heading" tabindex="-1">资产管理</h2><p class="section-copy">点击分类查看资产，左滑可管理仓位或记账。</p></div>
     </div>
     <div class="import-entry" id="asset-import-entry">
       <button type="button" class="primary" id="open-import"><span class="scan-icon" aria-hidden="true"></span>截图导入</button>
@@ -1284,7 +1291,7 @@ h2 { font-size:17px; letter-spacing:.025em }
   </section>
   <section id="detail-page" aria-labelledby="detail-heading" hidden>
     <div class="settings-head">
-      <button type="button" class="secondary" id="detail-back">返回明细</button>
+      <button type="button" class="secondary" id="detail-back">返回管理</button>
       <h2 id="detail-heading" tabindex="-1"></h2>
       <div class="amount-edit-history" role="group" aria-label="金额编辑历史">
         <button type="button" class="icon-button" id="detail-undo" data-edit-undo aria-label="撤销" title="撤销" disabled>
@@ -1358,7 +1365,7 @@ h2 { font-size:17px; letter-spacing:.025em }
   <div class="nav-inner">
     <button type="button" data-page="dashboard" aria-current="page"><span class="nav-icon overview" aria-hidden="true"></span>总览</button>
     <button type="button" id="book-add" data-book-open><span data-bk-icon="plus"></span>记一笔</button>
-    <button type="button" data-page="assets"><span class="nav-icon ledger" aria-hidden="true"></span>资产明细</button>
+    <button type="button" data-page="assets"><span class="nav-icon ledger" aria-hidden="true"></span>资产管理</button>
   </div>
 </nav>
 <template id="bk-scene"><svg class="bk-landscape" viewBox="0 0 228 162" aria-hidden="true" fill="none" preserveAspectRatio="xMaxYMax meet">
@@ -1679,21 +1686,21 @@ h2 { font-size:17px; letter-spacing:.025em }
 </div>
 <div id="toast" class="toast" role="status" hidden></div>
 
-<script src="./asset-details.js?v=3.1.1"></script>
-<script src="./movement-history.js?v=3.1.1"></script>
-<script src="./category-motion.js?v=3.1.1"></script>
-<script src="./amount-edits.js?v=3.1.1"></script>
-<script src="./position-transfer.js?v=3.1.1"></script>
-<script src="./detail-actions.js?v=3.1.1"></script>
-<script src="./import-category-picker.js?v=3.1.1"></script>
-<script src="./deck-canvas.js?v=3.1.1"></script>
-<script src="./import-deck.js?v=3.1.1"></script>
-<script src="./screenshot-import.js?v=3.1.1"></script>
-<script src="./book-art.js?v=3.1.1"></script>
-<script src="./bill-file.js?v=3.1.1"></script>
-<script src="./bill-match.js?v=3.1.1"></script>
-<script src="./bill-import.js?v=3.1.1"></script>
-<script src="./bookkeeping.js?v=3.1.1"></script>
+<script src="./asset-details.js?v=3.1.2"></script>
+<script src="./movement-history.js?v=3.1.2"></script>
+<script src="./category-motion.js?v=3.1.2"></script>
+<script src="./amount-edits.js?v=3.1.2"></script>
+<script src="./position-transfer.js?v=3.1.2"></script>
+<script src="./detail-actions.js?v=3.1.2"></script>
+<script src="./import-category-picker.js?v=3.1.2"></script>
+<script src="./deck-canvas.js?v=3.1.2"></script>
+<script src="./import-deck.js?v=3.1.2"></script>
+<script src="./screenshot-import.js?v=3.1.2"></script>
+<script src="./book-art.js?v=3.1.2"></script>
+<script src="./bill-file.js?v=3.1.2"></script>
+<script src="./bill-match.js?v=3.1.2"></script>
+<script src="./bill-import.js?v=3.1.2"></script>
+<script src="./bookkeeping.js?v=3.1.2"></script>
 <script>
 "use strict";
 

@@ -2,7 +2,7 @@ let batching = false;
 
 function setBatchMode(enabled) {
   batching = enabled;
-  el("detail-back").textContent = enabled ? "取消选择" : "返回明细";
+  el("detail-back").textContent = enabled ? "取消选择" : "返回管理";
   el("detail-page").classList.toggle("batching",enabled);
   el("detail-batch").setAttribute("aria-pressed",String(enabled));
   el("batch-bar").inert = !enabled;
