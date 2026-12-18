@@ -1,6 +1,5 @@
 const undoAmountEdits = [];
 const redoAmountEdits = [];
-let typingAmountInput = null;
 let amountSaveGeneration = 0;
 const detailSaveGenerations = new Map();
 
@@ -24,23 +23,16 @@ function renderAmountEditButtons() {
   for (const id of ["redo-amount","detail-redo"]) el(id).disabled = !redoAmountEdits.length;
 }
 
-function recordAmountEdit(input = null, force = false) {
-  if (!force && input && typingAmountInput === input) return;
+function recordAmountEdit() {
   undoAmountEdits.push(captureAmountDraft());
   redoAmountEdits.length = 0;
-  typingAmountInput = input;
   renderAmountEditButtons();
-}
-
-function finishAmountTyping() {
-  typingAmountInput = null;
 }
 
 function resetAmountEdits() {
   undoAmountEdits.length = 0;
   redoAmountEdits.length = 0;
   detailSaveGenerations.clear();
-  finishAmountTyping();
   renderAmountEditButtons();
 }
 
@@ -70,12 +62,10 @@ function pruneAmountEdits(ids) {
 function markAmountSave() {
   amountSaveGeneration += 1;
   detailSaveGenerations.clear();
-  finishAmountTyping();
 }
 
 function markDetailSave(category) {
   detailSaveGenerations.set(category,(detailSaveGenerations.get(category) ?? 0) + 1);
-  finishAmountTyping();
 }
 
 function restoreAmountDraft(snapshot, direction, scope) {
@@ -149,7 +139,6 @@ function recordTransferEdit(transfer) {
 }
 
 function replayAmountEdit(undo) {
-  finishAmountTyping();
   const from = undo ? undoAmountEdits : redoAmountEdits;
   const to = undo ? redoAmountEdits : undoAmountEdits;
   const snapshot = from.at(-1);
@@ -192,8 +181,5 @@ function closeLedgerSettings() {
 function bindAmountEdits() {
   for (const id of ["undo-amount","detail-undo"]) el(id).addEventListener("click",() => replayAmountEdit(true));
   for (const id of ["redo-amount","detail-redo"]) el(id).addEventListener("click",() => replayAmountEdit(false));
-  el("amount-groups").addEventListener("focusout",event => {
-    if (event.target.matches("[data-amount]")) finishAmountTyping();
-  });
   renderAmountEditButtons();
 }

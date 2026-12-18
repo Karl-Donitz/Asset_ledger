@@ -1,0 +1,144 @@
+"use strict";
+
+// Keep the tree at its expanded size during motion. The clip edge and the
+// following rows move by the same distance, without resizing the grid per frame.
+const categoryMotion = (() => {
+  let active = null;
+
+  // Paint only the narrow connector strip. It stays anchored to the parent
+  // while the cards slide over it. Text, controls and meters stay native.
+  function drawLinks(list, rows, bounds, gap) {
+    const style = getComputedStyle(list);
+    const width = parseFloat(style.getPropertyValue("--step"));
+    const height = bounds.height + gap;
+    const scale = Math.min(devicePixelRatio || 1, 3);
+    if (!width || height * scale > 8192) return null;
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.ceil(width * scale);
+    canvas.height = Math.ceil(height * scale);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    canvas.setAttribute("aria-hidden","true");
+    canvas.style.width = width + "px";
+    canvas.style.height = height + "px";
+    ctx.scale(scale,scale);
+    const line = getComputedStyle(rows[0],"::before");
+    const x = parseFloat(line.left) + parseFloat(line.borderLeftWidth)/2;
+    const mid = parseFloat(style.getPropertyValue("--inset")) + parseFloat(style.getPropertyValue("--slot"))/2;
+    ctx.strokeStyle = line.borderLeftColor;
+    ctx.lineWidth = parseFloat(line.borderLeftWidth);
+    ctx.beginPath();
+    let start = 0;
+    for (const row of rows) {
+      const y = row.getBoundingClientRect().top - bounds.top + gap + mid - ctx.lineWidth/2;
+      ctx.moveTo(x,start);
+      ctx.arcTo(x,y,width,y,Math.min(7,width-x));
+      ctx.lineTo(width,y);
+      start = y - 7;
+    }
+    ctx.stroke();
+    return canvas;
+  }
+
+  function finish() {
+    if (!active) return;
+    const {list,expand,animations,canvas,frame} = active;
+    active = null;
+    cancelAnimationFrame(frame);
+    list.hidden = !expand;
+    list.inert = !expand;
+    canvas?.remove();
+    for (const animation of animations) animation.cancel();
+  }
+
+  function play(state,expand) {
+    state.expand = expand;
+    state.list.inert = !expand;
+    const clock = state.animations[0];
+    for (const animation of state.animations) {
+      animation.playbackRate = expand ? 1 : -1.4;
+      animation.play();
+    }
+    // Near the page bottom the browser would otherwise clamp scrollY in
+    // one jump on collapse. Follow the moving bottom until the user scrolls.
+    cancelAnimationFrame(state.frame);
+    let last = scrollY;
+    if (expand) return;
+    const max = document.documentElement.scrollHeight - innerHeight;
+    if (last > max - state.distance) {
+      function followBottom() {
+        if (active !== state || state.expand || Math.abs(scrollY-last)>1) return;
+        const progress = clock.effect.getComputedTiming().progress;
+        const bottom = max - state.distance*(1-progress);
+        if (last > bottom) {
+          window.scrollTo(0,Math.max(0,bottom));
+          last = scrollY;
+        }
+        state.frame = requestAnimationFrame(followBottom);
+      }
+      state.frame = requestAnimationFrame(followBottom);
+    }
+  }
+
+  function toggle(list,expand) {
+    const motion = list.animate && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (motion && active?.list === list) {
+      play(active,expand);
+      return;
+    }
+    finish();
+    list.hidden = !expand && !motion;
+    list.inert = !expand;
+    if (!motion) return;
+    const bounds = list.getBoundingClientRect();
+    if (!bounds.height) { list.hidden = !expand; return; }
+    const gap = parseFloat(getComputedStyle(list).rowGap);
+    const distance = bounds.height + gap;
+    const rows = Array.from(list.children);
+    const following = [];
+    // Include siblings of each ancestor, even for a third-level toggle.
+    for (let node=list; node && node.id!=="amount-form"; node=node.parentElement) {
+      for (let next=node.nextElementSibling; next; next=next.nextElementSibling) {
+        if (next.hidden) continue;
+        if (next.getBoundingClientRect().top-distance > innerHeight+120) break;
+        following.push(next);
+      }
+    }
+    const duration = 620;
+    const easing = "cubic-bezier(.27,.15,.43,.96)";
+    const state = active = {list,expand,distance,animations:[],canvas:null,frame:0};
+    function move(element,frames,curve=easing) {
+      const animation = element.animate(frames,{duration,easing:curve,fill:"both"});
+      animation.currentTime = expand ? 0 : duration;
+      state.animations.push(animation);
+      return animation;
+    }
+    try {
+      const canvas = state.canvas = drawLinks(list,rows,bounds,gap);
+      if (canvas) list.prepend(canvas);
+      const clock = move(list,[
+        {clipPath:"inset(-"+gap+"px 0 calc(100% + "+gap+"px) 0)"},
+        {clipPath:"inset(-"+gap+"px 0 0% 0)"}
+      ]);
+      for (const next of following) {
+        move(next,[{transform:"translateY(-"+distance+"px)"},{transform:"translateY(0)"}]);
+      }
+      rows.forEach((row,index) => {
+        const delay = Math.min(index,4)*.08;
+        const away = {opacity:0,transform:"translateX(-24px)"};
+        move(row,[away,{...away,offset:delay,easing:"cubic-bezier(.24,.18,.24,1)"},
+          {opacity:1,transform:"translateX(0)"}],"linear");
+      });
+      clock.onfinish = () => {
+        if (active === state && clock.playState === "finished") finish();
+      };
+      play(state,expand);
+    } catch {
+      // A failed canvas or animation must never leave hidden or inert controls.
+      finish();
+    }
+  }
+
+  window.addEventListener("resize",finish);
+  return {toggle,finish, get followingBottom() { return !!active?.frame && !active.expand; }};
+})();
