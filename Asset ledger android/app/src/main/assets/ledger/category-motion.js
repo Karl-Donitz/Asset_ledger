@@ -9,7 +9,8 @@ const categoryMotion = (() => {
   // while the cards slide over it. Text, controls and meters stay native.
   function drawLinks(list, rows, bounds, gap) {
     const style = getComputedStyle(list);
-    const width = parseFloat(style.getPropertyValue("--step"));
+    const rowStyle = getComputedStyle(rows[0]);
+    const width = parseFloat(rowStyle.paddingLeft) || parseFloat(style.getPropertyValue("--step"));
     const height = bounds.height + gap;
     const scale = Math.min(devicePixelRatio || 1, 3);
     if (!width || height * scale > 8192) return null;
@@ -24,7 +25,10 @@ const categoryMotion = (() => {
     ctx.scale(scale,scale);
     const line = getComputedStyle(rows[0],"::before");
     const x = parseFloat(line.left) + parseFloat(line.borderLeftWidth)/2;
-    const mid = parseFloat(style.getPropertyValue("--inset")) + parseFloat(style.getPropertyValue("--slot"))/2;
+    const face = rows[0].querySelector(".amount-face");
+    const inset = face ? parseFloat(getComputedStyle(face).paddingTop) : (parseFloat(style.getPropertyValue("--inset")) || 12);
+    const slot = parseFloat(style.getPropertyValue("--slot")) || 36;
+    const mid = inset + slot/2;
     ctx.strokeStyle = line.borderLeftColor;
     ctx.lineWidth = parseFloat(line.borderLeftWidth);
     ctx.beginPath();
@@ -42,18 +46,22 @@ const categoryMotion = (() => {
 
   function finish() {
     if (!active) return;
-    const {list,expand,animations,canvas,frame} = active;
+    const {list,expand,animations,canvas,frame,targetBottom} = active;
     active = null;
     cancelAnimationFrame(frame);
     list.hidden = !expand;
     list.inert = !expand;
     canvas?.remove();
     for (const animation of animations) animation.cancel();
+    if (!expand && targetBottom !== null && scrollY > targetBottom) {
+      window.scrollTo(0, Math.max(0, targetBottom));
+    }
   }
 
   function play(state,expand) {
     state.expand = expand;
     state.list.inert = !expand;
+    state.targetBottom = null;
     const clock = state.animations[0];
     for (const animation of state.animations) {
       animation.playbackRate = expand ? 1 : -1.4;
@@ -66,6 +74,7 @@ const categoryMotion = (() => {
     if (expand) return;
     const max = document.documentElement.scrollHeight - innerHeight;
     if (last > max - state.distance) {
+      state.targetBottom = Math.max(0, max - state.distance);
       function followBottom() {
         if (active !== state || state.expand || Math.abs(scrollY-last)>1) return;
         const progress = clock.effect.getComputedTiming().progress;
@@ -87,16 +96,18 @@ const categoryMotion = (() => {
       return;
     }
     finish();
+    const savedScrollY = scrollY;
     list.hidden = !expand && !motion;
     list.inert = !expand;
+    if (expand && scrollY !== savedScrollY) window.scrollTo(0, savedScrollY);
     if (!motion) return;
     const bounds = list.getBoundingClientRect();
     if (!bounds.height) { list.hidden = !expand; return; }
-    const gap = parseFloat(getComputedStyle(list).rowGap);
+    const gap = parseFloat(getComputedStyle(list).rowGap) || 0;
     const distance = bounds.height + gap;
     const rows = Array.from(list.children);
     const following = [];
-    // Include siblings of each ancestor, even for a third-level toggle.
+    // Include siblings of each ancestor, even for a third- or fourth-level toggle.
     for (let node=list; node && node.id!=="amount-form"; node=node.parentElement) {
       for (let next=node.nextElementSibling; next; next=next.nextElementSibling) {
         if (next.hidden) continue;
@@ -106,7 +117,7 @@ const categoryMotion = (() => {
     }
     const duration = 620;
     const easing = "cubic-bezier(.27,.15,.43,.96)";
-    const state = active = {list,expand,distance,animations:[],canvas:null,frame:0};
+    const state = active = {list,expand,distance,animations:[],canvas:null,frame:0,targetBottom:null};
     function move(element,frames,curve=easing) {
       const animation = element.animate(frames,{duration,easing:curve,fill:"both"});
       animation.currentTime = expand ? 0 : duration;
@@ -139,6 +150,12 @@ const categoryMotion = (() => {
     }
   }
 
-  window.addEventListener("resize",finish);
+  let lastWidth = innerWidth;
+  window.addEventListener("resize", () => {
+    if (innerWidth !== lastWidth) {
+      lastWidth = innerWidth;
+      finish();
+    }
+  });
   return {toggle,finish, get followingBottom() { return !!active?.frame && !active.expand; }};
 })();

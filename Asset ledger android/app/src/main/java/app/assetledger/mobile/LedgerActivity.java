@@ -400,8 +400,11 @@ public final class LedgerActivity extends Activity {
                 @Override
                 public WindowInsets onApplyWindowInsets(View view, WindowInsets windowInsets) {
                     Insets insets = windowInsets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-                    view.setPadding(insets.left, insets.top, insets.right, Math.max(insets.bottom, windowInsets.getInsets(WindowInsets.Type.ime()).bottom));
-                    return windowInsets;
+                    int imeBottom = windowInsets.getInsets(WindowInsets.Type.ime()).bottom;
+                    // Pad top/sides/IME on the container, but let the WebView extend behind the
+                    // bottom gesture bar so the white navigation bar fills cleanly to the bottom edge.
+                    view.setPadding(insets.left, insets.top, insets.right, imeBottom);
+                    return windowInsets.inset(insets.left, insets.top, insets.right, imeBottom);
                 }
             });
         }

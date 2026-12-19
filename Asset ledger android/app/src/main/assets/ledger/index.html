@@ -13,6 +13,7 @@
 }
 * { box-sizing:border-box }
 html, body { scrollbar-width:none; -ms-overflow-style:none }
+html:has(body[data-page="assets"]), body[data-page="assets"] { overflow-anchor:none }
 html::-webkit-scrollbar, body::-webkit-scrollbar { display:none; width:0; height:0 }
 [hidden] { display:none !important }
 body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.5 system-ui, "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif }
@@ -450,10 +451,38 @@ body[data-page="assets"] .main { padding-bottom:calc(var(--asset-nav-offset, 74p
   #asset-toolbar-end { height:64px }
 }
 .amount-form:not(.managing) .amount-face { grid-template-columns:minmax(0,1fr) auto }
+.amount-form.managing .amount-face {
+  grid-template-columns:minmax(0,1fr) auto auto;
+  gap:8px;
+  align-items:center;
+}
+.amount-form.managing .amount-row .label { min-width:0 }
+.amount-form.managing .amount-row .label-text { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.amount-form.managing .amount-row output { font-size:14px; font-weight:600; color:var(--muted); white-space:nowrap }
+.amount-form.managing .amount-row-tools { display:flex; align-items:center; justify-content:flex-end; gap:6px; flex:none }
+.amount-form.managing .amount-row-tools .detail-icon { width:34px; height:34px; min-height:34px; border-radius:10px }
+.amount-form.managing .amount-row-tools .tool-spacer { width:34px; height:34px; flex:none }
+@keyframes manage-tools-in {
+  from { opacity:0; transform:translateX(12px) scale(.9) }
+  to { opacity:1; transform:translateX(0) scale(1) }
+}
+@keyframes manage-meter-in {
+  from { opacity:0; transform:translateY(-4px) }
+  to { opacity:1; transform:translateY(0) }
+}
+@keyframes manage-row-settle {
+  from { opacity:.75; transform:scale(.992) }
+  to { opacity:1; transform:scale(1) }
+}
+.amount-form.mode-anim .amount-row { animation:manage-row-settle .24s cubic-bezier(.22,1.1,.36,1) both }
+.amount-form.managing.mode-anim .amount-row-tools { animation:manage-tools-in .26s cubic-bezier(.22,1.18,.36,1) both }
+.amount-form:not(.managing).mode-anim .position-meter { animation:manage-meter-in .24s ease both }
 .amount-row {
   position:relative; touch-action:pan-y pinch-zoom;
-  user-select:none; -webkit-user-select:none; -webkit-touch-callout:none;
   transition:transform .14s cubic-bezier(.2,.8,.2,1);
+}
+.amount-row, .amount-row *, .card-menu-stage, .card-menu-stage * {
+  user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; -webkit-tap-highlight-color:transparent;
 }
 .amount-row.pressing { transform:scale(.972) }
 .amount-row.menu-origin { visibility:hidden }
@@ -527,13 +556,13 @@ body[data-page="assets"] .main { padding-bottom:calc(var(--asset-nav-offset, 74p
   .amount-row .label { gap:5px }
 }
 @media(max-width:460px) {
-  .amount-form.managing .amount-row.long-value .amount-face { grid-template-columns:minmax(0,1fr) auto; row-gap:1px }
-  .amount-form.managing .amount-row.long-value output { grid-column:1; text-align:left; padding-left:12px }
-  .amount-form.managing .amount-row.long-value .amount-row-tools { grid-column:2; grid-row:1/3 }
-  .amount-form.managing .amount-row.long-value .position-meter { margin-top:5px }
   #amount-groups { --slot:34px }
   .amount-row .label { gap:4px }
   .amount-row output { font-size:14px }
+  .amount-form.managing .amount-row output { font-size:13px }
+  .amount-form.managing .amount-row-tools { gap:5px }
+  .amount-form.managing .amount-row-tools .detail-icon,
+  .amount-form.managing .amount-row-tools .tool-spacer { width:32px; height:32px; min-height:32px }
 }
 @media(max-width:359px) {
   #amount-groups { --inset:10px; --slot:32px; --more:23px; --step:8px; --stem:2px }
@@ -548,6 +577,7 @@ body[data-page="assets"] .main { padding-bottom:calc(var(--asset-nav-offset, 74p
 @media(prefers-reduced-motion:reduce) {
   #asset-toolbar,#asset-toolbar > button,.amount-row,.amount-row .fold-button::after,
   .card-menu-backdrop,.card-menu-clone,.card-menu-action,.card-menu-orb { transition:none }
+  .amount-form.mode-anim .amount-row,.amount-form.managing.mode-anim .amount-row-tools,.amount-form:not(.managing).mode-anim .position-meter { animation:none }
 }
 .form-head-actions .amount-edit-history button { padding:0 }
 [data-edit-undo] { background:#af302c; color:#fff }
@@ -947,11 +977,6 @@ body[data-dash-header-fit="true"] #open-settings {
 #asset-page .asset-filter-bar .filters button { padding:4px calc(12px - var(--ui-compact) * 3px) }
 #asset-page .asset-history-button { padding:4px calc(9px - var(--ui-compact) * 2px) }
 #asset-page .asset-history-slot::before { margin:0 calc(7px - var(--ui-compact) * 3px) 0 2px }
-#amount-groups {
-  --inset:calc(14px - var(--ui-compact) * 4px);
-  --step:calc(14px - var(--ui-compact) * 6px);
-  --row-gap:calc(10px - var(--ui-compact) * 3px);
-}
 .details-summary { padding:calc(14px - var(--ui-compact) * 4px) calc(17px - var(--ui-compact) * 5px) }
 .position-card { padding:calc(13px - var(--ui-compact) * 3px) calc(15px - var(--ui-compact) * 4px) }
 .history-card { padding:calc(12px - var(--ui-compact) * 3px) calc(14px - var(--ui-compact) * 4px) }
@@ -1207,7 +1232,7 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
       <li><button type="button" class="settings-row" id="import-ledger">导入备份</button></li>
       <li><button type="button" class="settings-row" id="export-ledger">导出备份</button></li>
       <li><button type="button" class="settings-row" id="offline-api-settings" hidden>联网请求密钥</button></li>
-      <li><button type="button" class="settings-row" id="open-changelog">更新日志<span class="settings-version">3.1.4</span></button></li>
+      <li><button type="button" class="settings-row" id="open-changelog">更新日志<span class="settings-version">3.1.5</span></button></li>
     </ul>
     <input type="file" id="ledger-backup-file" accept="application/json,.json" hidden>
   </section>
@@ -1217,6 +1242,15 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
       <h2 id="changelog-heading" tabindex="-1">更新日志</h2>
     </div>
     <ol class="changelog" reversed>
+      <li class="card">
+        <div class="release-head"><h3>3.1.5</h3><time datetime="2026-12-19">2026-12-19</time></div>
+        <ul class="release-items">
+          <li>修复安卓端长按资产卡片时触发蓝色选中高亮、中断动画与滚动拦截异常的问题。</li>
+          <li>修复「再平衡底仓」等各级分类展开、收起时的列表跳变与层级连线异常，展开时保持上方已显示内容位置稳定。</li>
+          <li>修复安卓 15 全面屏底部导航栏下方多出空白的问题，导航栏自然贴合屏幕底部。</li>
+          <li>优化「管理分类」卡片为单行等宽排布并垂直对齐增删按钮，新增模式切换过渡动画；资产管理页提示语精简为「点击卡片查看资产，长按管理仓位」。</li>
+        </ul>
+      </li>
       <li class="card">
         <div class="release-head"><h3>3.1.4</h3><time datetime="2026-12-19">2026-12-19</time></div>
         <ul class="release-items">
@@ -1643,7 +1677,7 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
   </div>
   <section id="asset-page" aria-labelledby="amount-heading" hidden>
     <div class="form-head">
-      <div><h2 id="amount-heading" tabindex="-1">资产管理</h2><p class="section-copy">点击分类查看资产，长按可动账、管理仓位或记账。</p></div>
+      <div><h2 id="amount-heading" tabindex="-1">资产管理</h2><p class="section-copy">点击卡片查看资产，长按管理仓位</p></div>
       <button type="button" class="icon-button" id="open-import" aria-label="截图导入" title="截图导入">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2v4"/><circle cx="8" cy="9" r="1.5"/><path d="m3 17 5-4 2 2 5-5 1 1M18 13v8m-3-3 3 3 3-3"/></svg>
       </button>
@@ -2072,21 +2106,21 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
 </div>
 <div id="toast" class="toast" role="status" hidden></div>
 
-<script src="./asset-details.js?v=3.1.4"></script>
-<script src="./movement-history.js?v=3.1.4"></script>
-<script src="./category-motion.js?v=3.1.4"></script>
-<script src="./amount-edits.js?v=3.1.4"></script>
-<script src="./position-transfer.js?v=3.1.4"></script>
-<script src="./detail-actions.js?v=3.1.4"></script>
-<script src="./import-category-picker.js?v=3.1.4"></script>
-<script src="./deck-canvas.js?v=3.1.4"></script>
-<script src="./import-deck.js?v=3.1.4"></script>
-<script src="./screenshot-import.js?v=3.1.4"></script>
-<script src="./book-art.js?v=3.1.4"></script>
-<script src="./bill-file.js?v=3.1.4"></script>
-<script src="./bill-match.js?v=3.1.4"></script>
-<script src="./bill-import.js?v=3.1.4"></script>
-<script src="./bookkeeping.js?v=3.1.4"></script>
+<script src="./asset-details.js?v=3.1.5"></script>
+<script src="./movement-history.js?v=3.1.5"></script>
+<script src="./category-motion.js?v=3.1.5"></script>
+<script src="./amount-edits.js?v=3.1.5"></script>
+<script src="./position-transfer.js?v=3.1.5"></script>
+<script src="./detail-actions.js?v=3.1.5"></script>
+<script src="./import-category-picker.js?v=3.1.5"></script>
+<script src="./deck-canvas.js?v=3.1.5"></script>
+<script src="./import-deck.js?v=3.1.5"></script>
+<script src="./screenshot-import.js?v=3.1.5"></script>
+<script src="./book-art.js?v=3.1.5"></script>
+<script src="./bill-file.js?v=3.1.5"></script>
+<script src="./bill-match.js?v=3.1.5"></script>
+<script src="./bill-import.js?v=3.1.5"></script>
+<script src="./bookkeeping.js?v=3.1.5"></script>
 <script>
 "use strict";
 
@@ -2749,6 +2783,16 @@ function syncAdaptiveFrame() {
   const fontFactor = fontScale > 1.08 ? Math.min(1, (fontScale - 1.08) / 0.45) : 0;
   const uiCompact = Math.max(widthFactor, fontFactor);
   body.style.setProperty("--ui-compact", uiCompact.toFixed(3));
+  // 为 #amount-groups 写入具体像素值（避免 calc() 影响 category-motion.js 读取）
+  const groups = el("amount-groups");
+  if (groups) {
+    const baseInset = vw <= 359 ? 10 : vw <= 600 ? 12 : 14;
+    const baseStep = vw <= 359 ? 8 : vw <= 600 ? 11 : 16;
+    const baseGap = 10;
+    groups.style.setProperty("--inset", Math.max(8, Math.round(baseInset - uiCompact * 2)) + "px");
+    groups.style.setProperty("--step", Math.max(8, Math.round(baseStep - uiCompact * 3)) + "px");
+    groups.style.setProperty("--row-gap", Math.max(7, Math.round(baseGap - uiCompact * 3)) + "px");
+  }
   if (page === "dashboard") {
     fitDashboard();
     return;
@@ -2774,7 +2818,7 @@ function amountRow(node, sum, toggle) {
   const name = '<span class="dot" style="background:' + node.color + '"></span><span class="label-text">' + safeName + '</span>';
   const rowTools = managingCategories ?
     '<div class="amount-row-tools">' +
-      (depth < maxCategoryDepth ? categoryButton("add",node.id,"在" + node.name + "下新增子类") : "") +
+      (depth < maxCategoryDepth ? categoryButton("add",node.id,"在" + node.name + "下新增子类") : '<span class="tool-spacer" aria-hidden="true"></span>') +
       categoryButton("delete",node.id,"删除" + node.name) +
     '</div>' : "";
   const rowName = '<button type="button" class="label amount-name-button" data-details="' + node.id + '" aria-label="打开' +
@@ -3489,8 +3533,15 @@ el("filters").addEventListener("click", event => {
   renderAmounts();
   el("filters").querySelector('[data-filter="' + assetFilter + '"]').focus({preventScroll:true});
 });
+let manageAnimTimer = 0;
 el("manage-categories").addEventListener("click", () => {
   managingCategories = !managingCategories;
+  const form = el("amount-form");
+  form.classList.remove("mode-anim");
+  void form.offsetWidth;
+  form.classList.add("mode-anim");
+  clearTimeout(manageAnimTimer);
+  manageAnimTimer = setTimeout(() => form.classList.remove("mode-anim"), 320);
   renderAmounts();
 });
 el("add-root-category").addEventListener("click",event => openCategory("add",null,event.currentTarget));
@@ -3515,18 +3566,19 @@ function ensureCardMenuDom() {
   if (cardMenuBackdrop) return;
   cardMenuBackdrop = document.createElement("div");
   cardMenuBackdrop.className = "card-menu-backdrop";
-  cardMenuBackdrop.addEventListener("click", () => closeCardMenu());
+  cardMenuBackdrop.addEventListener("click", () => {
+    if (cardMenuState && performance.now() - cardMenuState.openedAt < 260) return;
+    closeCardMenu();
+  });
   const blockScroll = event => { if (cardMenuState) event.preventDefault(); };
-  cardMenuBackdrop.addEventListener("wheel", blockScroll, { passive: false });
-  cardMenuBackdrop.addEventListener("touchmove", blockScroll, { passive: false });
+  window.addEventListener("wheel", blockScroll, { passive: false });
+  window.addEventListener("touchmove", blockScroll, { passive: false });
   cardMenuStage = document.createElement("div");
   cardMenuStage.className = "card-menu-stage";
   cardMenuStage.setAttribute("role", "dialog");
   cardMenuStage.setAttribute("aria-modal", "true");
   cardMenuStage.setAttribute("aria-label", "分类快捷操作");
   cardMenuStage.hidden = true;
-  cardMenuStage.addEventListener("wheel", blockScroll, { passive: false });
-  cardMenuStage.addEventListener("touchmove", blockScroll, { passive: false });
   window.addEventListener("scroll", () => { if (cardMenuClosing) finishCardMenuClose(); }, { passive: true });
   window.addEventListener("wheel", () => { if (cardMenuClosing) finishCardMenuClose(); }, { passive: true });
   window.addEventListener("touchstart", () => { if (cardMenuClosing) finishCardMenuClose(); }, { passive: true });
@@ -3629,10 +3681,11 @@ function openCardMenu(row) {
     cardMenuStage.append(btn);
   }
 
+  window.getSelection?.()?.removeAllRanges();
   row.classList.add("menu-origin");
   cardMenuStage.hidden = false;
   cardMenuStage.classList.remove("closing", "open");
-  cardMenuState = {row, id, closeTimer: 0};
+  cardMenuState = {row, id, openedAt: performance.now()};
   navigator.vibrate?.(12);
   requestAnimationFrame(() => {
     if (!cardMenuState) return;
@@ -3641,10 +3694,16 @@ function openCardMenu(row) {
   });
 }
 
-el("amount-groups").addEventListener("contextmenu", event => {
-  if (page === "assets" && !managingCategories && event.target.closest("[data-open-details]")) {
+document.addEventListener("contextmenu", event => {
+  if (cardMenuState || (page === "assets" && !managingCategories && event.target.closest("#amount-groups .amount-row[data-open-details]"))) {
     event.preventDefault();
   }
+});
+el("amount-groups").addEventListener("selectstart", event => {
+  if (page === "assets" && !managingCategories) event.preventDefault();
+});
+el("amount-groups").addEventListener("dragstart", event => {
+  if (page === "assets" && !managingCategories) event.preventDefault();
 });
 document.addEventListener("pointerdown", event => {
   if (page !== "assets" || managingCategories || cardMenuState) return;
