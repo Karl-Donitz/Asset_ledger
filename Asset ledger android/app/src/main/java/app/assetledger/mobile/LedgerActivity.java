@@ -47,6 +47,7 @@ public final class LedgerActivity extends Activity {
     private boolean chooseMultipleFiles;
     private ValueCallback<Uri[]> chosenFile;
     private WebMessagePort nativePort;
+    private int navBottomCssPx;
     private ReviewTransport transport;
     private KeyVault vault;
     private WebView web;
@@ -95,6 +96,7 @@ public final class LedgerActivity extends Activity {
                 if (LedgerActivity.HOME.equals(str) && LedgerActivity.this.nativePort == null) {
                     LedgerActivity.this.connectToPage(webView);
                 }
+                LedgerActivity.this.syncSafeBottom(webView);
             }
 
             @Override
@@ -342,6 +344,11 @@ public final class LedgerActivity extends Activity {
         }).setNegativeButton("关闭", (DialogInterface.OnClickListener) null).show();
     }
 
+    private void syncSafeBottom(WebView webView) {
+        if (webView == null) return;
+        webView.evaluateJavascript("if(document.documentElement){document.documentElement.style.setProperty('--safe-bottom','" + this.navBottomCssPx + "px');if(typeof scheduleDashboardFit==='function')scheduleDashboardFit();}", null);
+    }
+
     private void toast(String str) {
         Toast.makeText(this, str, Toast.LENGTH_SHORT).show();
     }
@@ -404,6 +411,9 @@ public final class LedgerActivity extends Activity {
                     // Pad top/sides/IME on the container, but let the WebView extend behind the
                     // bottom gesture bar so the white navigation bar fills cleanly to the bottom edge.
                     view.setPadding(insets.left, insets.top, insets.right, imeBottom);
+                    float density = getResources().getDisplayMetrics().density;
+                    LedgerActivity.this.navBottomCssPx = imeBottom > 0 ? 0 : Math.round(insets.bottom / Math.max(1f, density));
+                    LedgerActivity.this.syncSafeBottom(LedgerActivity.this.web);
                     return windowInsets.inset(insets.left, insets.top, insets.right, imeBottom);
                 }
             });
