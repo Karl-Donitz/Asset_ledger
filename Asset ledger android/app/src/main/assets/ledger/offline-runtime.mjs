@@ -1,8 +1,5 @@
 import review from "./review-worker.mjs";
 
-// LedgerActivity already places the WebView below the status bar and cutout.
-document.getElementById("asset-toolbar").style.top = "0px";
-
 const localFetch = window.fetch.bind(window);
 const providers = new Map([
   ["https://generativelanguage.googleapis.com/v1beta/interactions", "gemini"],

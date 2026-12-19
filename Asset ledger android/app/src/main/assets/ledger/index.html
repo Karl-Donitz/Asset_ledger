@@ -12,6 +12,8 @@
   --forest:#113c30; --green:#267352; --mint:#d9ebdf; --rust:#a9422f; --amber:#f2dfb9;
 }
 * { box-sizing:border-box }
+html, body { scrollbar-width:none; -ms-overflow-style:none }
+html::-webkit-scrollbar, body::-webkit-scrollbar { display:none; width:0; height:0 }
 [hidden] { display:none !important }
 body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.5 system-ui, "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif }
 button,input,select { font:inherit }
@@ -115,8 +117,16 @@ h2 { font-size:17px; letter-spacing:.025em }
 .import-entry .primary { display:flex; align-items:center; gap:9px; }
 .scan-icon { display:inline-block; width:16px; height:14px; border:1.5px solid currentColor; border-radius:4px; position:relative }
 .scan-icon::after { content:""; position:absolute; left:3px; right:3px; top:5px; border-top:1.5px solid currentColor }
-.import-entry #open-all-history { margin-left:auto; display:inline-flex; align-items:center; gap:7px; background:var(--paper); color:var(--forest) }
-#open-all-history svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round }
+#asset-page .form-head { align-items:center }
+.asset-filter-bar { display:flex; align-items:center; gap:0; margin:0 0 10px; min-width:0 }
+.asset-filter-bar .filters { flex:1 1 auto; min-width:0; gap:5px; margin:0; padding:2px 4px 2px 1px }
+.asset-filter-bar .filters button { padding:4px 12px }
+.asset-history-slot { flex:none; margin-left:auto; display:flex; align-items:center }
+.asset-history-slot::before { content:""; width:1px; height:22px; background:#cfd9d1; margin:0 7px 0 2px; flex:none }
+.asset-filter-bar.no-filters .asset-history-slot::before { display:none }
+.asset-history-button { display:inline-flex; align-items:center; justify-content:center; gap:4px; min-height:34px; padding:4px 9px; border-radius:18px; border:1px solid var(--line); background:var(--paper); color:var(--forest); font-size:13px; font-weight:600; white-space:nowrap }
+.asset-history-button:hover,.asset-history-button:active { background:#edf5ee }
+.asset-history-button svg { width:16px; height:16px; flex:none; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round }
 .primary,.secondary,.danger { border:0; border-radius:11px; font-weight:690; min-height:42px; padding:8px 14px; white-space:nowrap }
 .primary { background:var(--forest); color:#fff }
 .secondary { background:#eaf1ea; color:var(--forest) }
@@ -255,7 +265,7 @@ h2 { font-size:17px; letter-spacing:.025em }
 .nav-icon.overview { border-radius:50%; background:conic-gradient(currentColor 0deg 92deg,transparent 92deg) }
 .nav-icon.ledger { border-radius:3px }
 .nav-icon.ledger:after { content:""; position:absolute; width:7px; height:3px; left:2.5px; top:3px; border-top:1px solid currentColor; border-bottom:1px solid currentColor }
-.overlay { position:fixed; z-index:4; inset:0; background:#1128206e; display:grid; align-items:end; justify-items:center }
+.overlay { position:fixed; z-index:8; inset:0; background:#1128206e; display:grid; align-items:end; justify-items:center }
 .dialog { background:white; width:100%; max-width:470px; border-radius:23px 23px 0 0; padding:17px 19px calc(19px + env(safe-area-inset-bottom, 0px)); max-height:92vh; overflow:auto; box-shadow:0 12px 45px #11282040 }
 .dialog-head { display:flex; justify-content:space-between; gap:12px; align-items:center; margin-bottom:10px }
 .dialog h2 { font-size:19px }
@@ -346,7 +356,7 @@ h2 { font-size:17px; letter-spacing:.025em }
 .import-options button { min-height:44px }
 .primary:disabled { opacity:.5; cursor:default }
 .dialog-actions { margin-top:13px; display:flex; justify-content:flex-end; gap:7px; flex-wrap:wrap }
-.toast { position:fixed; z-index:6; bottom:calc(69px + env(safe-area-inset-bottom, 0px)); left:50%; transform:translateX(-50%); max-width:calc(100% - 24px); width:max-content; color:#fff; background:#194436; box-shadow:0 4px 14px #1c4b3a30; border-radius:10px; padding:9px 13px; font-size:13px }
+.toast { position:fixed; z-index:9; bottom:calc(69px + env(safe-area-inset-bottom, 0px)); left:50%; transform:translateX(-50%); max-width:calc(100% - 24px); width:max-content; color:#fff; background:#194436; box-shadow:0 4px 14px #1c4b3a30; border-radius:10px; padding:9px 13px; font-size:13px }
 @media (min-width:620px) {
   .overlay { align-items:center }
   .dialog { border-radius:23px }
@@ -388,42 +398,127 @@ h2 { font-size:17px; letter-spacing:.025em }
 }
 .amount-edit-history { display:flex; justify-content:flex-end; gap:6px }
 .form-head-actions .amount-edit-history { margin-right:auto }
-#asset-page .import-entry { margin-bottom:0 }
+body[data-page="assets"] .main { padding-bottom:calc(var(--asset-nav-offset, 74px) + env(safe-area-inset-bottom, 0px)) }
 #asset-toolbar {
-  position:sticky; top:env(safe-area-inset-top,0px); z-index:1;
-  align-items:center; max-width:none; margin:0 0 4px; padding:9px 0;
-  background:var(--bg); transition:padding .22s,box-shadow .22s,background .22s,border-radius .22s;
+  position:fixed;
+  left:50%;
+  transform:translateX(-50%);
+  bottom:calc(var(--asset-nav-offset, 74px) + env(safe-area-inset-bottom, 0px));
+  width:min(calc(100% - var(--ui-wrap-px, 22px) * 2), 972px);
+  z-index:5;
+  align-items:center;
+  flex-wrap:nowrap;
+  max-width:none;
+  margin:0;
+  padding:8px 0;
+  border-radius:24px;
+  border:1px solid transparent;
+  background:transparent;
+  box-shadow:none;
+  -webkit-backdrop-filter:none;
+  backdrop-filter:none;
+  transition:width .24s ease,padding .24s ease,background .24s ease,border-color .24s ease,box-shadow .24s ease,backdrop-filter .24s ease,-webkit-backdrop-filter .24s ease;
 }
-#asset-toolbar.pinned { background:var(--paper); padding-inline:10px; border-radius:0 0 16px 16px; box-shadow:0 5px 14px #12372d18 }
-#asset-toolbar > button { flex:0 1 auto; transition:flex-grow .24s ease }
-#asset-toolbar.pinned > button { flex-grow:1; max-width:168px }
-/* When folding scrolls the page back up, keep the surface fade but avoid
-   running a second layout animation as the toolbar leaves its sticky state. */
-#asset-toolbar.fold-scroll { transition-property:box-shadow,background,border-radius }
-#asset-toolbar.fold-scroll > button { transition:none }
-.amount-row[data-more] {
-  --travel:142px; position:relative; overflow:hidden; touch-action:pan-y pinch-zoom;
-  user-select:none; -webkit-user-select:none; background:#f8faf8;
+#asset-toolbar.floating {
+  width:min(calc(100% - var(--ui-wrap-px, 22px) * 2 + 6px), 978px);
+  padding:8px 10px;
+  background:rgba(255,255,255,.54);
+  border-color:rgba(212,224,216,.78);
+  box-shadow:0 8px 24px rgba(17,55,45,.11),0 1px 3px rgba(17,55,45,.05),inset 0 1px 0 rgba(255,255,255,.85);
+  -webkit-backdrop-filter:blur(12px) saturate(145%);
+  backdrop-filter:blur(12px) saturate(145%);
 }
+#asset-toolbar .amount-edit-history { gap:calc(8px - var(--ui-compact, 0) * 3px) }
+#asset-toolbar .amount-edit-history button {
+  width:calc(42px - var(--ui-compact, 0) * 5px);
+  height:calc(42px - var(--ui-compact, 0) * 5px);
+  border-radius:calc(13px - var(--ui-compact, 0) * 2px);
+}
+#asset-toolbar > button {
+  flex:0 1 auto;
+  min-height:calc(42px - var(--ui-compact, 0) * 5px);
+  padding-inline:calc(14px - var(--ui-compact, 0) * 5px);
+  border-radius:calc(14px - var(--ui-compact, 0) * 2px);
+}
+#asset-toolbar-end { height:72px; pointer-events:none }
+@media (max-width:350px) {
+  #asset-toolbar { gap:4px }
+  #asset-toolbar.floating { padding:7px 8px }
+  #asset-toolbar .amount-edit-history { gap:5px }
+  #asset-toolbar .amount-edit-history button { width:37px; height:37px; border-radius:11px }
+  #asset-toolbar > button { min-height:37px; padding-inline:8px; font-size:12px }
+  #asset-toolbar-end { height:64px }
+}
+.amount-form:not(.managing) .amount-face { grid-template-columns:minmax(0,1fr) auto }
+.amount-row {
+  position:relative; touch-action:pan-y pinch-zoom;
+  user-select:none; -webkit-user-select:none; -webkit-touch-callout:none;
+  transition:transform .14s cubic-bezier(.2,.8,.2,1);
+}
+.amount-row.pressing { transform:scale(.972) }
+.amount-row.menu-origin { visibility:hidden }
 .amount-row output { overflow-wrap:anywhere; font-weight:640; color:var(--forest); font-size:16px }
 .amount-row-tools { gap:4px }
-.amount-row[data-more] .amount-face {
-  position:relative; background:var(--paper); transform:translateX(var(--offset,0px)); transition:transform .2s ease-out;
-}
-.amount-row.revealed { --offset:calc(-1 * var(--travel)) }
-.amount-row.swiping .amount-face { transition:none }
 .amount-row-tools .detail-icon { width:var(--slot); min-height:var(--slot) }
-.amount-more { min-height:var(--slot); width:var(--more); margin-right:calc(2px - var(--more) / 2); display:grid; place-items:center; color:#83b59c; background:none; border:0; padding:0 }
-.amount-more svg { width:22px; fill:currentColor }
 .amount-face button:focus-visible { outline-offset:-2px }
-.amount-actions { position:absolute; inset:0 0 0 auto; width:var(--travel); display:flex; align-items:center; justify-content:center; gap:6px }
-.amount-actions button {
-  width:58px; height:62px; display:grid; align-content:center; justify-items:center; gap:5px;
-  padding:0; font-size:12px; font-weight:650; border-radius:13px; border:0; background:var(--mint); color:var(--forest);
+/* 长按分类卡片弹出层（澎湃OS风格弹性缩放 + 适度高斯模糊，仅动画 transform/opacity 保证流畅） */
+.card-menu-backdrop {
+  position:fixed; inset:0; z-index:4;
+  background:rgba(14,24,20,.34);
+  -webkit-backdrop-filter:blur(11px) brightness(.72) saturate(1.05);
+  backdrop-filter:blur(11px) brightness(.72) saturate(1.05);
+  opacity:0; pointer-events:none; touch-action:none; will-change:opacity;
+  transition:opacity .17s cubic-bezier(.2,.8,.2,1);
 }
-.amount-actions [data-limit] { color:#275c59; background:#e2efee }
-.amount-actions svg { width:21px; height:21px; fill:none; stroke:currentColor; stroke-width:1.75; stroke-linejoin:round; stroke-linecap:round }
-.amount-actions button:focus-visible { outline-offset:-3px }
+.card-menu-backdrop.open { opacity:1; pointer-events:auto }
+.card-menu-stage {
+  position:fixed; inset:0; z-index:6; pointer-events:none; touch-action:none;
+}
+.card-menu-clone {
+  position:fixed; margin:0; pointer-events:auto; background:var(--paper);
+  border:1px solid var(--line); border-radius:18px;
+  box-shadow:0 16px 38px rgba(10,26,21,.28);
+  transform-origin:center center; will-change:transform,box-shadow;
+  transform:scale(.97); opacity:1;
+  transition:transform .28s cubic-bezier(.22,1.32,.36,1),box-shadow .18s ease;
+}
+.card-menu-clone .amount-face { grid-template-columns:minmax(0,1fr) auto; padding:var(--inset, 14px) }
+@media(max-width:600px) { .card-menu-clone .amount-face { padding:var(--inset, 12px) } }
+@media(max-width:359px) { .card-menu-clone .amount-face { padding:var(--inset, 10px) } }
+.card-menu-stage.open .card-menu-clone { transform:scale(1.018) }
+.card-menu-stage.closing .card-menu-clone {
+  transform:scale(1); box-shadow:0 0 0 rgba(10,26,21,0); opacity:1;
+  transition:transform .18s cubic-bezier(.25,.8,.25,1),box-shadow .18s ease;
+}
+.card-menu-action {
+  position:fixed; display:flex; flex-direction:column; align-items:center; gap:6px;
+  padding:0; border:0; background:none; color:#fff; pointer-events:auto;
+  transform-origin:center center; will-change:transform,opacity;
+  transform:translate3d(var(--from-x,0px), var(--from-y,64px), 0) scale(.34);
+  opacity:0;
+  transition:transform .29s cubic-bezier(.22,1.38,.36,1) var(--delay,0ms),opacity .17s ease var(--delay,0ms);
+}
+.card-menu-stage.open .card-menu-action {
+  transform:translate3d(0,0,0) scale(1); opacity:1;
+}
+.card-menu-stage.closing .card-menu-action {
+  transform:translate3d(var(--from-x,0px), var(--from-y,64px), 0) scale(.42);
+  opacity:0;
+  transition:transform .16s cubic-bezier(.4,0,.2,1),opacity .14s ease;
+}
+.card-menu-orb {
+  width:56px; height:56px; border-radius:50%;
+  display:grid; place-items:center;
+  background:linear-gradient(135deg, rgba(255,255,255,.52) 0%, rgba(246,250,247,.30) 42%, rgba(235,244,239,.24) 100%);
+  border:0.75px solid rgba(255,255,255,.42);
+  -webkit-backdrop-filter:blur(14px) saturate(160%);
+  backdrop-filter:blur(14px) saturate(160%);
+  box-shadow:0 5px 16px rgba(10,26,21,.22), inset 1.5px 1.5px 2px rgba(255,255,255,.52), inset -0.5px -0.5px 1.5px rgba(255,255,255,.12);
+  transition:transform .14s ease,background .14s ease;
+}
+.card-menu-action:active .card-menu-orb { transform:scale(.92); background:rgba(246,250,247,.46) }
+.card-menu-orb svg { width:24px; height:24px; fill:none; stroke:#fff; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; filter:drop-shadow(0 1px 2px rgba(10,26,21,.25)) }
+.card-menu-label { font-size:12px; font-weight:620; color:#fff; white-space:nowrap; text-shadow:0 1px 3px rgba(0,0,0,.35) }
 @media(max-width:600px) {
   #amount-groups { --inset:12px; --slot:36px; --more:26px; --step:11px; --stem:3px }
   .amount-face { column-gap:6px }
@@ -432,10 +527,10 @@ h2 { font-size:17px; letter-spacing:.025em }
   .amount-row .label { gap:5px }
 }
 @media(max-width:460px) {
-  .amount-row.long-value .amount-face { grid-template-columns:minmax(0,1fr) auto; row-gap:1px }
-  .amount-row.long-value output { grid-column:1; text-align:left; padding-left:12px }
-  .amount-row.long-value .amount-row-tools { grid-column:2; grid-row:1/3 }
-  .amount-row.long-value .position-meter { margin-top:5px }
+  .amount-form.managing .amount-row.long-value .amount-face { grid-template-columns:minmax(0,1fr) auto; row-gap:1px }
+  .amount-form.managing .amount-row.long-value output { grid-column:1; text-align:left; padding-left:12px }
+  .amount-form.managing .amount-row.long-value .amount-row-tools { grid-column:2; grid-row:1/3 }
+  .amount-form.managing .amount-row.long-value .position-meter { margin-top:5px }
   #amount-groups { --slot:34px }
   .amount-row .label { gap:4px }
   .amount-row output { font-size:14px }
@@ -451,7 +546,8 @@ h2 { font-size:17px; letter-spacing:.025em }
   .filters button { padding-inline:12px }
 }
 @media(prefers-reduced-motion:reduce) {
-  #asset-toolbar,#asset-toolbar > button,.amount-row[data-more] .amount-face,.amount-row .fold-button::after { transition:none }
+  #asset-toolbar,#asset-toolbar > button,.amount-row,.amount-row .fold-button::after,
+  .card-menu-backdrop,.card-menu-clone,.card-menu-action,.card-menu-orb { transition:none }
 }
 .form-head-actions .amount-edit-history button { padding:0 }
 [data-edit-undo] { background:#af302c; color:#fff }
@@ -822,6 +918,50 @@ h2 { font-size:17px; letter-spacing:.025em }
   #bills-page [data-book-open] { padding:0 7px }
   .bi-fields select { font-size:13px }
 }
+/* 全页面自适应边框与大号字体/窄屏防遮挡（覆盖首页、资产管理、项目详情、动账、记账、月账单、设置与弹窗） */
+body {
+  --ui-compact: 0;
+  --ui-wrap-px: calc(22px - var(--ui-compact) * 10px);
+  --dash-header-fit: 1;
+}
+@media (max-width:619px) {
+  body { --ui-wrap-px: calc(14px - var(--ui-compact) * 6px) }
+}
+.wrap { padding-left:var(--ui-wrap-px); padding-right:var(--ui-wrap-px) }
+body[data-dash-header-fit="true"] .header { gap:calc(8px - var(--ui-compact) * 4px) }
+body[data-dash-header-fit="true"] .brand { gap:calc(7px - var(--ui-compact) * 3px); flex:0 1 auto }
+body[data-dash-header-fit="true"] .header h1 { font-size:calc(18px * var(--dash-header-fit)) }
+body[data-dash-header-fit="true"] .mode { font-size:calc(11.5px * var(--dash-header-fit)); gap:calc(5px - var(--ui-compact) * 2px) }
+body[data-dash-header-fit="true"] .mode-tag { padding:calc(4px - var(--ui-compact) * 2px) calc(6px - var(--ui-compact) * 2px) }
+body[data-dash-header-fit="true"] .brand .logo {
+  width:calc(32px * var(--dash-header-fit));
+  height:calc(32px * var(--dash-header-fit));
+}
+body[data-dash-header-fit="true"] #open-settings {
+  width:calc(40px - var(--ui-compact) * 4px);
+  height:calc(40px - var(--ui-compact) * 4px);
+}
+/* 资产管理、项目详情、动账、设置、记账、月账单与弹窗的自适应边框留白 */
+#asset-page .form-head { margin-bottom:calc(12px - var(--ui-compact) * 4px); gap:calc(10px - var(--ui-compact) * 4px) }
+#asset-page .asset-filter-bar { margin-bottom:calc(10px - var(--ui-compact) * 3px) }
+#asset-page .asset-filter-bar .filters button { padding:4px calc(12px - var(--ui-compact) * 3px) }
+#asset-page .asset-history-button { padding:4px calc(9px - var(--ui-compact) * 2px) }
+#asset-page .asset-history-slot::before { margin:0 calc(7px - var(--ui-compact) * 3px) 0 2px }
+#amount-groups {
+  --inset:calc(14px - var(--ui-compact) * 4px);
+  --step:calc(14px - var(--ui-compact) * 6px);
+  --row-gap:calc(10px - var(--ui-compact) * 3px);
+}
+.details-summary { padding:calc(14px - var(--ui-compact) * 4px) calc(17px - var(--ui-compact) * 5px) }
+.position-card { padding:calc(13px - var(--ui-compact) * 3px) calc(15px - var(--ui-compact) * 4px) }
+.history-card { padding:calc(12px - var(--ui-compact) * 3px) calc(14px - var(--ui-compact) * 4px) }
+.settings-head { padding:calc(20px - var(--ui-compact) * 8px) 0 calc(16px - var(--ui-compact) * 6px); gap:calc(12px - var(--ui-compact) * 4px) }
+.settings-row { padding:calc(12px - var(--ui-compact) * 3px) calc(17px - var(--ui-compact) * 5px); min-height:calc(56px - var(--ui-compact) * 8px) }
+.changelog > li { padding:calc(14px - var(--ui-compact) * 4px) calc(17px - var(--ui-compact) * 5px) }
+.bk-form-card { padding:0 calc(20px - var(--ui-compact) * 8px) }
+#bill-cover { padding:calc(19px - var(--ui-compact) * 6px) calc(21px - var(--ui-compact) * 7px) }
+#bill-import-page .card { padding:calc(16px - var(--ui-compact) * 4px) }
+.dialog { padding:calc(17px - var(--ui-compact) * 4px) calc(19px - var(--ui-compact) * 6px) calc(19px - var(--ui-compact) * 4px + env(safe-area-inset-bottom, 0px)) }
 /* 首页自适应边框与单屏适配（仅作用于首页总览，不影响其他页面） */
 body[data-page="dashboard"] {
   --dash-compact: 0;
@@ -1067,7 +1207,7 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
       <li><button type="button" class="settings-row" id="import-ledger">导入备份</button></li>
       <li><button type="button" class="settings-row" id="export-ledger">导出备份</button></li>
       <li><button type="button" class="settings-row" id="offline-api-settings" hidden>联网请求密钥</button></li>
-      <li><button type="button" class="settings-row" id="open-changelog">更新日志<span class="settings-version">3.1.3</span></button></li>
+      <li><button type="button" class="settings-row" id="open-changelog">更新日志<span class="settings-version">3.1.4</span></button></li>
     </ul>
     <input type="file" id="ledger-backup-file" accept="application/json,.json" hidden>
   </section>
@@ -1077,6 +1217,15 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
       <h2 id="changelog-heading" tabindex="-1">更新日志</h2>
     </div>
     <ol class="changelog" reversed>
+      <li class="card">
+        <div class="release-head"><h3>3.1.4</h3><time datetime="2026-12-19">2026-12-19</time></div>
+        <ul class="release-items">
+          <li>资产管理页的撤销、重做、管理分类和保存修改移至底部导航栏上方，以磨砂玻璃横幅悬浮显示；滑至页面最底部时与背景融为一体，距底高度保持稳定并保留左右轻微放缩反馈。</li>
+          <li>资产管理页「截图导入」移至设置按钮正下方并统一配色与图标；「动账记录」并入分类快捷筛选栏最右侧并以竖线分隔，分类过多横向滑动时不遮挡动账记录，进入管理分类时自动隐藏。</li>
+          <li>简化资产分类卡片，移除右上角图标与左滑操作，改为长按弹性缩放卡片并模糊暗化背景，在卡片上方依次弹出「动账记录」「仓位管理」「记账」三枚圆形毛玻璃按钮，取消后立即滚动可无缝回位。</li>
+          <li>全页面扩展自适应边框并隐藏页面滚动条，优化窄屏、大号字体及分类展开收起时的排版稳定度。</li>
+        </ul>
+      </li>
       <li class="card">
         <div class="release-head"><h3>3.1.3</h3><time datetime="2026-12-19">2026-12-19</time></div>
         <ul class="release-items">
@@ -1494,14 +1643,24 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
   </div>
   <section id="asset-page" aria-labelledby="amount-heading" hidden>
     <div class="form-head">
-      <div><h2 id="amount-heading" tabindex="-1">资产管理</h2><p class="section-copy">点击分类查看资产，左滑可管理仓位或记账。</p></div>
-    </div>
-    <div class="import-entry" id="asset-import-entry">
-      <button type="button" class="primary" id="open-import"><span class="scan-icon" aria-hidden="true"></span>截图导入</button>
-      <button type="button" class="secondary" id="open-all-history">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5l3 1.6"/></svg>动账记录
+      <div><h2 id="amount-heading" tabindex="-1">资产管理</h2><p class="section-copy">点击分类查看资产，长按可动账、管理仓位或记账。</p></div>
+      <button type="button" class="icon-button" id="open-import" aria-label="截图导入" title="截图导入">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2v4"/><circle cx="8" cy="9" r="1.5"/><path d="m3 17 5-4 2 2 5-5 1 1M18 13v8m-3-3 3 3 3-3"/></svg>
       </button>
     </div>
+    <div class="asset-filter-bar" id="asset-filter-bar">
+      <div class="filters" id="filters" role="group" aria-label="筛选资产"></div>
+      <div class="asset-history-slot">
+        <button type="button" class="asset-history-button" id="open-all-history">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5l3 1.6"/></svg>动账记录
+        </button>
+      </div>
+    </div>
+    <form id="amount-form" class="amount-form" novalidate>
+      <div class="form-error" id="amount-error" role="alert" tabindex="-1" hidden></div>
+      <div id="amount-groups" class="amount-form"></div>
+      <button type="button" class="secondary add-root-category" id="add-root-category" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 12h8m-4-4v8"/></svg>新增分类</button>
+    </form>
     <div class="form-head-actions" id="asset-toolbar">
       <div class="amount-edit-history" role="group" aria-label="金额编辑历史">
         <button type="button" class="icon-button" id="undo-amount" data-edit-undo aria-label="撤销" title="撤销" disabled>
@@ -1514,12 +1673,7 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
       <button type="button" class="secondary" id="manage-categories" aria-pressed="false">管理分类</button>
       <button type="submit" form="amount-form" class="primary" id="save-top">保存修改</button>
     </div>
-    <div class="filters" id="filters" role="group" aria-label="筛选资产"></div>
-    <form id="amount-form" class="amount-form" novalidate>
-      <div class="form-error" id="amount-error" role="alert" tabindex="-1" hidden></div>
-      <div id="amount-groups" class="amount-form"></div>
-      <button type="button" class="secondary add-root-category" id="add-root-category" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 12h8m-4-4v8"/></svg>新增分类</button>
-    </form>
+    <div id="asset-toolbar-end" aria-hidden="true"></div>
   </section>
   <section id="detail-page" aria-labelledby="detail-heading" hidden>
     <div class="settings-head">
@@ -1918,21 +2072,21 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
 </div>
 <div id="toast" class="toast" role="status" hidden></div>
 
-<script src="./asset-details.js?v=3.1.3"></script>
-<script src="./movement-history.js?v=3.1.3"></script>
-<script src="./category-motion.js?v=3.1.3"></script>
-<script src="./amount-edits.js?v=3.1.3"></script>
-<script src="./position-transfer.js?v=3.1.3"></script>
-<script src="./detail-actions.js?v=3.1.3"></script>
-<script src="./import-category-picker.js?v=3.1.3"></script>
-<script src="./deck-canvas.js?v=3.1.3"></script>
-<script src="./import-deck.js?v=3.1.3"></script>
-<script src="./screenshot-import.js?v=3.1.3"></script>
-<script src="./book-art.js?v=3.1.3"></script>
-<script src="./bill-file.js?v=3.1.3"></script>
-<script src="./bill-match.js?v=3.1.3"></script>
-<script src="./bill-import.js?v=3.1.3"></script>
-<script src="./bookkeeping.js?v=3.1.3"></script>
+<script src="./asset-details.js?v=3.1.4"></script>
+<script src="./movement-history.js?v=3.1.4"></script>
+<script src="./category-motion.js?v=3.1.4"></script>
+<script src="./amount-edits.js?v=3.1.4"></script>
+<script src="./position-transfer.js?v=3.1.4"></script>
+<script src="./detail-actions.js?v=3.1.4"></script>
+<script src="./import-category-picker.js?v=3.1.4"></script>
+<script src="./deck-canvas.js?v=3.1.4"></script>
+<script src="./import-deck.js?v=3.1.4"></script>
+<script src="./screenshot-import.js?v=3.1.4"></script>
+<script src="./book-art.js?v=3.1.4"></script>
+<script src="./bill-file.js?v=3.1.4"></script>
+<script src="./bill-match.js?v=3.1.4"></script>
+<script src="./bill-import.js?v=3.1.4"></script>
+<script src="./bookkeeping.js?v=3.1.4"></script>
 <script>
 "use strict";
 
@@ -2365,7 +2519,11 @@ function toggleCategory(button, view) {
   else folded[view].add(id);
   button.setAttribute("aria-expanded", String(expanded));
   const children = el(button.getAttribute("aria-controls"));
-  if (view === "amounts") categoryMotion.toggle(children,expanded);
+  if (view === "amounts") {
+    categoryMotion.toggle(children,expanded);
+    requestAnimationFrame(syncAssetToolbar);
+    setTimeout(syncAssetToolbar, 650);
+  }
   else children.hidden = !expanded;
 }
 
@@ -2582,39 +2740,56 @@ function fitDashboard() {
   else body.removeAttribute("data-dash-overflow");
 }
 
+function syncAdaptiveFrame() {
+  syncDashboardPageAttr();
+  const body = document.body;
+  const vw = window.innerWidth || 390;
+  const fontScale = detectDashboardFontScale();
+  const widthFactor = vw < 390 ? Math.min(1, (390 - vw) / 70) : 0;
+  const fontFactor = fontScale > 1.08 ? Math.min(1, (fontScale - 1.08) / 0.45) : 0;
+  const uiCompact = Math.max(widthFactor, fontFactor);
+  body.style.setProperty("--ui-compact", uiCompact.toFixed(3));
+  if (page === "dashboard") {
+    fitDashboard();
+    return;
+  }
+  // 非首页也执行顶栏防碰撞自适应（例如资产管理页大字号/窄屏下防止「资产账本」与「示例数据」重叠）
+  body.style.setProperty("--dash-header-fit", "1");
+  body.removeAttribute("data-dash-header-fit");
+  if (!el("header").hidden) {
+    const headerFloor = fontScale > 1.35 ? Math.max(0.58, 0.98 / fontScale) : 0.72;
+    fitHeaderText(headerFloor);
+  }
+  if (page === "assets") syncAssetToolbar();
+}
+
 function scheduleDashboardFit() {
   if (dashboardFitFrame) return;
-  dashboardFitFrame = requestAnimationFrame(fitDashboard);
+  dashboardFitFrame = requestAnimationFrame(syncAdaptiveFrame);
 }
 
 function amountRow(node, sum, toggle) {
   const depth = node.parents.length;
   const safeName = escapeHtml(node.name);
   const name = '<span class="dot" style="background:' + node.color + '"></span><span class="label-text">' + safeName + '</span>';
-  const tools = managingCategories ?
-    (depth < maxCategoryDepth ? categoryButton("add",node.id,"在" + node.name + "下新增子类") : "") +
-      categoryButton("delete",node.id,"删除" + node.name) :
-    detailRowButton("details",node.id,node.name) + detailRowButton("history",node.id,node.name) +
-    '<button type="button" class="amount-more" aria-expanded="false" aria-label="' + safeName + '更多操作">' +
-      '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg></button>';
-  const actions = managingCategories ? "" : '<div class="amount-actions" inert>' +
-    '<button type="button" data-limit="' + node.id + '" aria-label="管理' + safeName + '仓位">' +
-    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18a10 10 0 1 1 18 0H3Z M12 14l4-5 M6 12h1m5-6v1m5 5h1"/><circle cx="12" cy="14" r="1"/></svg>仓位管理</button>' +
-    '<button type="button" data-row-book aria-label="为' + safeName + '记账">' +
-    '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M7 12h10m-5-5v10"/></svg>记账</button></div>';
-  const rowTools = '<div class="amount-row-tools">' + tools + '</div>';
+  const rowTools = managingCategories ?
+    '<div class="amount-row-tools">' +
+      (depth < maxCategoryDepth ? categoryButton("add",node.id,"在" + node.name + "下新增子类") : "") +
+      categoryButton("delete",node.id,"删除" + node.name) +
+    '</div>' : "";
   const rowName = '<button type="button" class="label amount-name-button" data-details="' + node.id + '" aria-label="打开' +
     safeName + '资产明细">' + name + '</button>';
   const value = money(sum[node.id]);
   const rowClass = 'card amount-row depth-' + depth + (node.children ? ' group' : '') +
     (value.length > 11 ? ' long-value' : '');
   const label = toggle ? '<div class="amount-group-label">' + rowName + toggle + '</div>' : rowName;
-  return '<div class="' + rowClass + '" data-open-details="' + node.id + '"' + (managingCategories ? '' : ' data-more') + '>' +
-    actions + '<div class="amount-face">' + label + '<output data-subtotal="' + node.id + '">' + value + '</output>' +
+  return '<div class="' + rowClass + '" data-open-details="' + node.id + '">' +
+    '<div class="amount-face">' + label + '<output data-subtotal="' + node.id + '">' + value + '</output>' +
     rowTools + (managingCategories ? "" : positionMeter(node.id,sum)) + '</div></div>';
 }
 
 function renderAmounts() {
+  if (typeof closeCardMenu === "function" && (cardMenuState || cardMenuClosing)) { closeCardMenu(); finishCardMenuClose(); }
   categoryMotion.finish();
   const entry = readAmounts();
   const sum = totals(entry.amounts);
@@ -2624,7 +2799,9 @@ function renderAmounts() {
   el("add-root-category").hidden = !managingCategories;
   el("save-top").hidden = managingCategories;
   if (managingCategories || !portfolio.some(node=>node.id===assetFilter)) assetFilter = "all";
+  el("asset-filter-bar").hidden = managingCategories;
   el("filters").hidden = managingCategories || portfolio.length < 2;
+  el("asset-filter-bar").classList.toggle("no-filters", el("filters").hidden);
   el("filters").innerHTML = [{id:"all",name:"全部"},...portfolio].map(node =>
     '<button type="button" data-filter="' + node.id + '" aria-pressed="' + (node.id === assetFilter) + '">' +
     escapeHtml(node.id === "cash" ? "现金" : node.name) + '</button>').join("");
@@ -2649,24 +2826,29 @@ function readAmounts() {
 
 function syncAssetToolbar() {
   const toolbar = el("asset-toolbar");
-  const top = parseFloat(getComputedStyle(toolbar).top) || 0;
-  const pinned = page==="assets" && el("asset-import-entry").getBoundingClientRect().bottom <= top;
-  if (toolbar.classList.contains("pinned") === pinned) return;
-  toolbar.classList.toggle("fold-scroll",categoryMotion.followingBottom);
-  toolbar.classList.toggle("pinned",pinned);
+  const sentinel = el("asset-toolbar-end");
+  if (page !== "assets") {
+    toolbar.classList.remove("floating");
+    return;
+  }
+  const navH = el("navigation").getBoundingClientRect().height || 66;
+  document.body.style.setProperty("--asset-nav-offset", Math.ceil(navH + 10) + "px");
+  const floating = sentinel.getBoundingClientRect().bottom > toolbar.getBoundingClientRect().bottom + 2;
+  if (toolbar.classList.contains("floating") === floating) return;
+  toolbar.classList.toggle("floating", floating);
 }
 window.addEventListener("scroll",() => { if (page==="assets") syncAssetToolbar(); },{passive:true});
 window.addEventListener("resize",() => {
-  if (page==="assets") syncAssetToolbar();
-  if (page==="dashboard") scheduleDashboardFit();
+  scheduleDashboardFit();
 });
 window.visualViewport?.addEventListener("resize",() => {
-  if (page==="dashboard") scheduleDashboardFit();
+  scheduleDashboardFit();
 });
-document.fonts?.ready.then(() => { if (page==="dashboard") scheduleDashboardFit(); });
+document.fonts?.ready.then(() => { scheduleDashboardFit(); });
 
 function showPage(nextPage) {
   if (nextPage === page) return;
+  if (typeof closeCardMenu === "function" && (cardMenuState || cardMenuClosing)) { closeCardMenu(); finishCardMenuClose(); }
   categoryMotion.finish();
   page = nextPage;
   syncDashboardPageAttr();
@@ -2689,6 +2871,7 @@ function showPage(nextPage) {
   if (page === "dashboard") renderDashboard();
   if (page === "assets") renderAmounts();
   if (page === "details") renderAssetDetails();
+  scheduleDashboardFit();
   window.scrollTo(0, 0);
 }
 
@@ -2822,7 +3005,7 @@ function commitLimit(limit) {
   const saved = save(next);
   dismissLimit();
   renderAmounts();
-  el("amount-groups").querySelector('[data-open-details="' + id + '"] .amount-more')?.focus({preventScroll:true});
+  el("amount-groups").querySelector('[data-open-details="' + id + '"] .amount-name-button')?.focus({preventScroll:true});
   if (saved) notify(limit ? "上限已保存" : "上限已移除");
 }
 
@@ -3311,95 +3494,192 @@ el("manage-categories").addEventListener("click", () => {
   renderAmounts();
 });
 el("add-root-category").addEventListener("click",event => openCategory("add",null,event.currentTarget));
-function revealCategory(row) {
-  const open = el("amount-groups").querySelector(".revealed");
-  for (const item of new Set([open,row])) {
-    if (!item) continue;
-    const expanded = item === row;
-    item.classList.toggle("revealed",expanded);
-    item.querySelector(".amount-more").setAttribute("aria-expanded",String(expanded));
-    item.querySelector(".amount-name-button").inert = expanded;
-    const fold = item.querySelector("[data-fold]");
-    if (fold) fold.inert = expanded;
-    item.querySelector(".amount-actions").inert = !expanded;
+let cardMenuState = null, cardMenuClosing = null, cardPress = null, suppressRowClick = false;
+let cardMenuBackdrop = null, cardMenuStage = null;
+
+function finishCardMenuClose() {
+  if (!cardMenuClosing) return;
+  const closing = cardMenuClosing;
+  cardMenuClosing = null;
+  clearTimeout(closing.timer);
+  closing.row.classList.remove("menu-origin");
+  if (cardMenuStage) {
+    cardMenuStage.hidden = true;
+    cardMenuStage.classList.remove("closing", "open");
+    cardMenuStage.replaceChildren();
   }
+  if (closing.afterClose) closing.afterClose();
 }
-let categorySwipe = null, suppressRowClick = false;
-document.addEventListener("pointerdown",event => {
-  if (page !== "assets") return;
+
+function ensureCardMenuDom() {
+  if (cardMenuBackdrop) return;
+  cardMenuBackdrop = document.createElement("div");
+  cardMenuBackdrop.className = "card-menu-backdrop";
+  cardMenuBackdrop.addEventListener("click", () => closeCardMenu());
+  const blockScroll = event => { if (cardMenuState) event.preventDefault(); };
+  cardMenuBackdrop.addEventListener("wheel", blockScroll, { passive: false });
+  cardMenuBackdrop.addEventListener("touchmove", blockScroll, { passive: false });
+  cardMenuStage = document.createElement("div");
+  cardMenuStage.className = "card-menu-stage";
+  cardMenuStage.setAttribute("role", "dialog");
+  cardMenuStage.setAttribute("aria-modal", "true");
+  cardMenuStage.setAttribute("aria-label", "分类快捷操作");
+  cardMenuStage.hidden = true;
+  cardMenuStage.addEventListener("wheel", blockScroll, { passive: false });
+  cardMenuStage.addEventListener("touchmove", blockScroll, { passive: false });
+  window.addEventListener("scroll", () => { if (cardMenuClosing) finishCardMenuClose(); }, { passive: true });
+  window.addEventListener("wheel", () => { if (cardMenuClosing) finishCardMenuClose(); }, { passive: true });
+  window.addEventListener("touchstart", () => { if (cardMenuClosing) finishCardMenuClose(); }, { passive: true });
+  document.body.append(cardMenuBackdrop, cardMenuStage);
+}
+
+function clearCardPress() {
+  if (!cardPress) return;
+  clearTimeout(cardPress.pressTimer);
+  clearTimeout(cardPress.timer);
+  cardPress.row.classList.remove("pressing");
+  cardPress = null;
+}
+
+function closeCardMenu(afterClose) {
+  if (cardMenuClosing) finishCardMenuClose();
+  if (!cardMenuState) { if (afterClose) afterClose(); return; }
+  const current = cardMenuState;
+  cardMenuState = null;
+  cardMenuBackdrop.classList.remove("open");
+  cardMenuStage.classList.remove("open");
+  cardMenuStage.classList.add("closing");
+  cardMenuClosing = {row: current.row, afterClose, timer: 0};
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) finishCardMenuClose();
+  else cardMenuClosing.timer = setTimeout(finishCardMenuClose, 185);
+}
+
+function openCardMenu(row) {
+  const id = row?.dataset.openDetails;
+  if (!id || managingCategories || page !== "assets") return;
+  ensureCardMenuDom();
+  if (cardMenuClosing) finishCardMenuClose();
+  if (cardMenuState) {
+    closeCardMenu();
+    finishCardMenuClose();
+  }
+  const rect = row.getBoundingClientRect();
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const cx = Math.min(vw - 118, Math.max(118, rect.left + rect.width / 2));
+  const cy = rect.top + rect.height / 2;
+  const openBelow = rect.top < 142 && (vh - rect.bottom) > 142;
+  const spread = Math.min(88, Math.max(70, (vw - 96) / 3));
+
+  const clone = row.cloneNode(true);
+  clone.classList.remove("pressing", "menu-origin");
+  clone.classList.add("card-menu-clone");
+  const groupsStyle = getComputedStyle(el("amount-groups"));
+  const rowStyle = getComputedStyle(row);
+  clone.style.setProperty("--inset", groupsStyle.getPropertyValue("--inset"));
+  clone.style.setProperty("--slot", groupsStyle.getPropertyValue("--slot"));
+  clone.style.borderRadius = rowStyle.borderRadius;
+  clone.style.left = rect.left + "px";
+  clone.style.top = rect.top + "px";
+  clone.style.width = rect.width + "px";
+  clone.style.height = rect.height + "px";
+  clone.addEventListener("click", () => closeCardMenu());
+
+  const specs = [
+    {
+      action: "history", label: "动账记录", dx: -spread, dy: openBelow ? 24 : -94, delay: 0,
+      svg: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5l3 1.6"/>'
+    },
+    {
+      action: "limit", label: "仓位管理", dx: 0, dy: openBelow ? 44 : -116, delay: 30,
+      svg: '<path d="M3 18a10 10 0 1 1 18 0H3Z M12 14l4-5 M6 12h1m5-6v1m5 5h1"/><circle cx="12" cy="14" r="1"/>'
+    },
+    {
+      action: "book", label: "记账", dx: spread, dy: openBelow ? 24 : -94, delay: 60,
+      svg: '<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M7 12h10m-5-5v10"/>'
+    }
+  ];
+
+  cardMenuStage.replaceChildren(clone);
+  const orbW = 64;
+  for (const item of specs) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "card-menu-action";
+    btn.dataset.cardAction = item.action;
+    btn.style.width = orbW + "px";
+    const targetLeft = cx + item.dx - orbW / 2;
+    const targetTop = (openBelow ? rect.bottom : rect.top) + item.dy;
+    btn.style.left = targetLeft + "px";
+    btn.style.top = targetTop + "px";
+    btn.style.setProperty("--from-x", Math.round(cx - (targetLeft + orbW / 2)) + "px");
+    btn.style.setProperty("--from-y", Math.round(cy - (targetTop + 28)) + "px");
+    btn.style.setProperty("--delay", item.delay + "ms");
+    btn.innerHTML = '<span class="card-menu-orb"><svg viewBox="0 0 24 24" aria-hidden="true">' +
+      item.svg + '</svg></span><span class="card-menu-label">' + item.label + '</span>';
+    btn.addEventListener("click", event => {
+      event.stopPropagation();
+      const trigger = row.querySelector(".amount-name-button") || row;
+      closeCardMenu(() => {
+        if (item.action === "history") openMovementHistory(id, null, trigger);
+        else if (item.action === "limit") openLimit(id, trigger);
+        else if (item.action === "book") bookkeeping.openFor(id);
+      });
+    });
+    cardMenuStage.append(btn);
+  }
+
+  row.classList.add("menu-origin");
+  cardMenuStage.hidden = false;
+  cardMenuStage.classList.remove("closing", "open");
+  cardMenuState = {row, id, closeTimer: 0};
+  navigator.vibrate?.(12);
+  requestAnimationFrame(() => {
+    if (!cardMenuState) return;
+    cardMenuBackdrop.classList.add("open");
+    cardMenuStage.classList.add("open");
+  });
+}
+
+el("amount-groups").addEventListener("contextmenu", event => {
+  if (page === "assets" && !managingCategories && event.target.closest("[data-open-details]")) {
+    event.preventDefault();
+  }
+});
+document.addEventListener("pointerdown", event => {
+  if (page !== "assets" || managingCategories || cardMenuState) return;
+  if (!event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return;
+  if (event.target.closest("[data-fold],[data-add-category],[data-delete-category]")) return;
+  const row = event.target.closest("#amount-groups .amount-row[data-open-details]");
+  if (!row) return;
   suppressRowClick = false;
-  const row = event.target.closest("[data-more]");
-  if (!row?.classList.contains("revealed")) revealCategory(null);
-  if (!row || !event.isPrimary || event.button!==0) return;
-  const travel = parseFloat(getComputedStyle(row).getPropertyValue("--travel"));
-  categorySwipe = {row,travel,id:event.pointerId,x:event.clientX,y:event.clientY,
-    dragging:false};
+  clearCardPress();
+  const press = cardPress = {
+    row, id: event.pointerId, x: event.clientX, y: event.clientY,
+    pressTimer: setTimeout(() => {
+      if (cardPress === press) row.classList.add("pressing");
+    }, 20),
+    timer: setTimeout(() => {
+      if (cardPress !== press) return;
+      cardPress = null;
+      row.classList.remove("pressing");
+      suppressRowClick = true;
+      openCardMenu(row);
+    }, 150)
+  };
 });
-window.addEventListener("pointermove",event => {
-  const swipe = categorySwipe;
-  if (!swipe || event.pointerId!==swipe.id) return;
-  const {row,x,y,travel} = swipe;
-  const dx = event.clientX-x, dy = event.clientY-y;
-  if (!swipe.dragging) {
-    if (Math.max(Math.abs(dx),Math.abs(dy))<8) return;
-    if (Math.abs(dx)<=Math.abs(dy)) { categorySwipe = null; return; }
-    // A second drag can interrupt the opening or closing transition.
-    const face = row.querySelector(".amount-face");
-    swipe.start = face.getBoundingClientRect().left - row.getBoundingClientRect().left - row.clientLeft;
-    swipe.dragging = suppressRowClick = true;
-    row.setPointerCapture(event.pointerId);
-    row.classList.add("swiping");
-  }
-  row.style.setProperty("--offset",Math.max(-travel,Math.min(0,swipe.start+dx))+"px");
+window.addEventListener("pointermove", event => {
+  if (!cardPress || event.pointerId !== cardPress.id) return;
+  if (Math.hypot(event.clientX - cardPress.x, event.clientY - cardPress.y) > 10) clearCardPress();
 });
-function finishCategorySwipe(event) {
-  const swipe = categorySwipe;
-  if (!swipe || swipe.id!==event.pointerId) return;
-  categorySwipe = null;
-  if (!swipe.dragging) return;
-  const {row,start,travel,x} = swipe;
-  if (event.type==="pointerup") {
-    const dx = event.clientX-x;
-    const expand = Math.abs(dx)>36 ? dx<0 : start+dx < -travel/2;
-    revealCategory(expand ? row : null);
-  }
-  row.classList.remove("swiping");
-  row.style.removeProperty("--offset");
-}
-window.addEventListener("pointerup",finishCategorySwipe);
-window.addEventListener("pointercancel",finishCategorySwipe);
-el("amount-groups").addEventListener("keydown",event=>{
-  if (event.key==="Escape" && event.target.closest(".revealed")) {
-    event.target.closest(".revealed").querySelector(".amount-more").focus();
-    revealCategory(null);
-    event.stopPropagation();
-  }
+window.addEventListener("pointerup", event => {
+  if (cardPress && event.pointerId === cardPress.id) clearCardPress();
+});
+window.addEventListener("pointercancel", event => {
+  if (cardPress && event.pointerId === cardPress.id) clearCardPress();
 });
 el("amount-groups").addEventListener("click", event => {
-  if (suppressRowClick && event.detail) { suppressRowClick = false; return; }
-  const current = event.target.closest("[data-more]");
-  if (event.target.closest(".amount-more")) {
-    const expand = !current.classList.contains("revealed");
-    revealCategory(expand ? current : null);
-    if (expand && !event.detail) current.querySelector("[data-limit]").focus({preventScroll:true});
-    return;
-  }
-  const limit = event.target.closest("[data-limit]");
-  if (limit) {
-    revealCategory(null);
-    return openLimit(limit.dataset.limit,current.querySelector(".amount-more"));
-  }
-  if (event.target.closest("[data-row-book]")) {
-    revealCategory(null);
-    return bookkeeping.openFor(current.dataset.openDetails);
-  }
-  revealCategory(null);
-  const tools = event.target.closest("[data-details],[data-history]");
-  if (tools) {
-    if (tools.dataset.details) openAssetDetails(tools.dataset.details);
-    else openMovementHistory(tools.dataset.history,null,tools);
-    return;
-  }
+  if (suppressRowClick) { suppressRowClick = false; return; }
   const toggle = event.target.closest("[data-fold]");
   if (toggle) {
     toggleCategory(toggle, "amounts");
@@ -3595,6 +3875,7 @@ el("import-overlay").addEventListener("click", event => {
   if (event.target === el("import-overlay") && !importDeck.collapsePanel()) dismissImport();
 });
 document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && cardMenuState) { closeCardMenu(); return; }
   if (event.key === "Escape" && bookkeeping.back()) return;
   if (handleImportCategoryKeys(event)) return;
   if (importing && importDeck.handleKey(event)) return;

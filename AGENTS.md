@@ -93,7 +93,8 @@ cmp web/dist/server/stock-style.mjs "$a/stock-style.mjs"
 
 ### Android 与发布
 
-- 每次发布前，先交付变更和验证结果供用户审核。用户明确同意后，更新版本和应用内更新日志，推送对应版本到 GitHub，同步可访问的本地检出（优先 `git pull --ff-only`，保留本地修改），并自动创建对应版本的 GitHub Release。同步更新 GPT 中已有的「资产账本 · 手机预览」个人站点，保留原网址、访问权限和站点配置，确认部署成功。Release 正文使用该版本最新一条更新日志的原文。核对远端提交、标签、Release 和本地同步结果。无法访问的设备或仓库需明确说明。
+- 每次发布前，先交付变更和验证结果供用户审核。每次完成新功能或界面调整后，须先生成交互式审阅网页（若仅为简单按钮或局部微调，可改为生成预览图）供用户审批；用户明确同意后，再更新版本和应用内更新日志，推送对应版本到 GitHub，同步可访问的本地检出（优先 `git pull --ff-only`，保留本地修改），并自动创建对应版本的 GitHub Release。同步更新 GPT 中已有的「资产账本 · 手机预览」个人站点，保留原网址、访问权限和站点配置，确认部署成功。Release 正文使用该版本最新一条更新日志的原文。核对远端提交、标签、Release 和本地同步结果。无法访问的设备或仓库需明确说明。
+- 触发 GitHub Actions 的 `android-release.yml` 签发 APK 时，一旦 `build` 完成并进入 `sign`（`Android Releases` 环境审批签名）环节，须立即在对话窗口提醒用户前往 GitHub 批准签名，并附上当次 Actions 运行链接。
 
 - 参考 `android/README.md`。使用 JDK 17 或 21、SDK Platform 35、Build Tools 35.0.0。调试构建用 `(cd android && ./gradlew :app:assembleDebug)`。Windows 在安卓目录用 `gradlew.bat :app:assembleDebug`。首次构建可能需要下载 Gradle 依赖。
 - 保留应用 ID `app.assetledger.wallet` 和 Java 命名空间 `app.assetledger.mobile` 的差异。发布时沿用 2.4.6 起的原签名。2.4.5 使用旧应用 ID，需要导出再导入。缺少原签名时明确说明，禁止自行换签或建议卸载旧版。
