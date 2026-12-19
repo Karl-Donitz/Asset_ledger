@@ -46,6 +46,9 @@ const bookkeeping = (() => {
     }
     return edits;
   }
+  function validCategoryId(type,id,edits) {
+    return typeof id === "string" && (defaults[type].has(id) || Object.hasOwn(edits[type],id));
+  }
   function readCategory(row,edits) {
     const type = row.kind;
     const id = row.categoryId;
@@ -183,7 +186,143 @@ const bookkeeping = (() => {
     linkHistory(movements,entries,legacyIds);
     const layout = cleanLayout(source?.layout,categories);
     const cover = bookArt.validImage(source?.cover,true) ? source.cover : "";
-    return {pins,entries,categories,layout,cover,rules:billMatch.cleanRules(source?.rules)};
+    const plans = cleanPlans(source?.plans);
+    const rawLast = source?.last && typeof source.last === "object" ? source.last : null;
+    const last = rawLast ? {
+      from:validPositionId(rawLast.from) ? rawLast.from : null,
+      to:validPositionId(rawLast.to) ? rawLast.to : null,
+      categories:{
+        expense:validCategoryId("expense",rawLast.categories?.expense,categories) ? rawLast.categories.expense : null,
+        income:validCategoryId("income",rawLast.categories?.income,categories) ? rawLast.categories.income : null
+      }
+    } : null;
+    return {pins,entries,categories,layout,cover,plans,last,rules:billMatch.cleanRules(source?.rules)};
+  }
+  const dcaFreqs = [
+    {id:"weekly",label:"每周"},
+    {id:"biweekly",label:"每两周"},
+    {id:"monthly",label:"每月"},
+    {id:"daily",label:"每天"}
+  ];
+  const dcaWeekdays = [
+    {value:1,label:"周一"},
+    {value:2,label:"周二"},
+    {value:3,label:"周三"},
+    {value:4,label:"周四"},
+    {value:5,label:"周五"}
+  ];
+  const dcaMonthDays = Array.from({length:31},(_,i) => ({value:i+1,label:(i+1)+"日"}));
+  const validPlanId = id => typeof id === "string" && /^plan-[a-f0-9]{32}$/.test(id);
+  function newPlanId() {
+    return "plan-" + Array.from(crypto.getRandomValues(new Uint8Array(16)),
+      byte => byte.toString(16).padStart(2,"0")).join("");
+  }
+  function dcaDayOptions(freq) {
+    if (freq === "weekly" || freq === "biweekly") return dcaWeekdays;
+    if (freq === "monthly") return dcaMonthDays;
+    return [{value:1,label:"每天"}];
+  }
+  function clampDcaDay(freq,day) {
+    const n = Number(day);
+    if (freq === "weekly" || freq === "biweekly") return Number.isInteger(n) && n >= 1 && n <= 5 ? n : 1;
+    if (freq === "monthly") return Number.isInteger(n) && n >= 1 && n <= 31 ? n : 1;
+    return 1;
+  }
+  function dcaCycleLabel(freq,day) {
+    const f = dcaFreqs.find(x => x.id === freq)?.label || "每周";
+    if (freq === "daily") return "每天";
+    const opts = dcaDayOptions(freq);
+    const d = opts.find(x => x.value === clampDcaDay(freq,day))?.label || opts[0].label;
+    return f + " " + d;
+  }
+  const cnHolidays = new Set([
+    // 2025 中国法定节假日
+    "2025-01-01",
+    "2025-01-28","2025-01-29","2025-01-30","2025-01-31","2025-02-01","2025-02-02","2025-02-03","2025-02-04",
+    "2025-04-04","2025-04-05","2025-04-06",
+    "2025-05-01","2025-05-02","2025-05-03","2025-05-04","2025-05-05",
+    "2025-05-31","2025-06-01","2025-06-02",
+    "2025-10-01","2025-10-02","2025-10-03","2025-10-04","2025-10-05","2025-10-06","2025-10-07","2025-10-08",
+    // 2026 中国法定节假日
+    "2026-01-01","2026-01-02","2026-01-03",
+    "2026-02-15","2026-02-16","2026-02-17","2026-02-18","2026-02-19","2026-02-20","2026-02-21","2026-02-22","2026-02-23",
+    "2026-04-04","2026-04-05","2026-04-06",
+    "2026-05-01","2026-05-02","2026-05-03","2026-05-04","2026-05-05",
+    "2026-06-19","2026-06-20","2026-06-21",
+    "2026-09-25","2026-09-26","2026-09-27",
+    "2026-10-01","2026-10-02","2026-10-03","2026-10-04","2026-10-05","2026-10-06","2026-10-07",
+    // 2027 中国法定节假日（参考排期）
+    "2027-01-01","2027-01-02","2027-01-03",
+    "2027-02-05","2027-02-06","2027-02-07","2027-02-08","2027-02-09","2027-02-10","2027-02-11",
+    "2027-04-03","2027-04-04","2027-04-05",
+    "2027-05-01","2027-05-02","2027-05-03","2027-05-04","2027-05-05",
+    "2027-06-09","2027-06-10","2027-06-11",
+    "2027-09-15","2027-09-16","2027-09-17",
+    "2027-10-01","2027-10-02","2027-10-03","2027-10-04","2027-10-05","2027-10-06","2027-10-07"
+  ]);
+  const pad2 = n => String(n).padStart(2,"0");
+  function isCnWorkday(date) {
+    const dow = date.getDay();
+    if (dow === 0 || dow === 6) return false;
+    const key = date.getFullYear() + "-" + pad2(date.getMonth() + 1) + "-" + pad2(date.getDate());
+    return !cnHolidays.has(key);
+  }
+  function nextDcaTime(fromMs,freq,day) {
+    const base = new Date(fromMs);
+    const h = base.getHours(), m = base.getMinutes();
+    if (freq === "daily") {
+      const next = new Date(base.getFullYear(),base.getMonth(),base.getDate() + 1,h,m,0,0);
+      for (let guard = 0; guard < 30 && !isCnWorkday(next); guard++) {
+        next.setDate(next.getDate() + 1);
+      }
+      return next.getTime();
+    }
+    if (freq === "weekly" || freq === "biweekly") {
+      const target = clampDcaDay(freq,day);
+      const cur = base.getDay(); // 0=Sun..6=Sat
+      let diff = (target - cur + 7) % 7;
+      if (diff === 0) diff = freq === "biweekly" ? 14 : 7;
+      else if (freq === "biweekly") diff += 7;
+      return new Date(base.getFullYear(),base.getMonth(),base.getDate() + diff,h,m,0,0).getTime();
+    }
+    // monthly: clamp day to month end (e.g. 31 -> 28/29 in Feb)
+    const targetDay = clampDcaDay("monthly",day);
+    let y = base.getFullYear(), mo = base.getMonth();
+    const makeMonthDate = (yy,mm) => {
+      const last = new Date(yy,mm + 1,0).getDate();
+      return new Date(yy,mm,Math.min(targetDay,last),h,m,0,0);
+    };
+    let candidate = makeMonthDate(y,mo);
+    if (candidate.getTime() <= fromMs) candidate = makeMonthDate(y,mo + 1);
+    return candidate.getTime();
+  }
+  function cleanPlans(raw) {
+    const out = [];
+    const seen = new Set();
+    const validFreq = f => f === "weekly" || f === "biweekly" || f === "monthly" || f === "daily";
+    for (const item of Array.isArray(raw) ? raw : []) {
+      if (!item || typeof item !== "object" || !validFreq(item.freq)) continue;
+      if (!Number.isSafeInteger(item.amount) || item.amount <= 0 || item.amount > maxAmount) continue;
+      const fromSnap = item.account && validHistoricalAccount(item.account.id) && text(item.account.name,180) ?
+        {id:item.account.id,name:text(item.account.name,180)} : null;
+      const toSnap = item.to && validHistoricalAccount(item.to.id) && text(item.to.name,180) ?
+        {id:item.to.id,name:text(item.to.name,180)} : null;
+      if (!fromSnap || !toSnap || fromSnap.id === toSnap.id) continue;
+      const repeatMode = item.repeatMode === "custom" ? "custom" : "forever";
+      const totalCount = repeatMode === "custom" ?
+        (Number.isSafeInteger(item.totalCount) && item.totalCount >= 1 && item.totalCount <= 9999 ? item.totalCount : 1) : null;
+      const doneCount = Number.isSafeInteger(item.doneCount) && item.doneCount >= 0 ? item.doneCount : 0;
+      const startAt = Number.isSafeInteger(item.startAt) && item.startAt >= 0 ? item.startAt : Date.now();
+      const nextAt = Number.isSafeInteger(item.nextAt) && item.nextAt >= 0 ? item.nextAt : nextDcaTime(startAt,item.freq,item.day);
+      const id = validPlanId(item.id) && !seen.has(item.id) ? item.id : newPlanId();
+      seen.add(id);
+      out.push({
+        id,amount:item.amount,account:fromSnap,to:toSnap,note:text(item.note,200),
+        freq:item.freq,day:clampDcaDay(item.freq,item.day),repeatMode,totalCount,doneCount,
+        startAt,nextAt,active:item.active !== false
+      });
+    }
+    return out;
   }
 
   function accounts(active) {
@@ -370,6 +509,7 @@ const bookkeeping = (() => {
     category:"M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
     wallet:"M3 7h16q2 0 2 2v10H5q-2 0-2-2V7q0-2 2-2l11-2v4M21 11h-6v4h6",
     time:"M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2",
+    repeat:"M17 2l4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3",
     note:"M4 4h16v12l-5 5H4zM14 21v-6h6M8 9h8M8 13h3",
     餐饮:"M3 3v6q3 4 6 0V3M6 3v18M19 21V3q-5 2-5 10h5",
     交通:"M4 10l2-6h12l2 6M3 10h18v8H3zM6 14h1m10 0h1M5 18v2m14-2v2",
@@ -480,6 +620,8 @@ const bookkeeping = (() => {
   const local = date => new Date(+date - date.getTimezoneOffset()*60000).toISOString().slice(0,16);
   const thisMonth = () => local(new Date()).slice(0,7);
   let month, filterKind, origin, previous, kind, category, from, to, picking;
+  let dcaEnabled = false, dcaFreq = "weekly", dcaDay = 1, dcaRepeatMode = "forever", dcaRepeatCount = 12;
+  let wheelFreq = "weekly", wheelDay = 1;
   let selectedCategories;
   const collapsed = new Set();
   let focusGroup = null;
@@ -543,6 +685,7 @@ const bookkeeping = (() => {
     el("book-from-label").textContent = transfer ? "转出账户" : "账户";
     el("book-to-row").hidden = !transfer;
     el("book-swap").hidden = !transfer;
+    renderDcaControls();
     const list = accounts(record());
     for (const [id,key] of [[from,"from"],[to,"to"]]) {
       const account = list.get(id);
@@ -558,8 +701,20 @@ const bookkeeping = (() => {
     el("book-error").textContent = "";
   }
   function displayDate() {
-    const [date,time] = el("book-date").value.split("T");
-    el("book-date-label").textContent = time ? date.replace(/-/g," / ") + "　" + time : "请选择时间";
+    const raw = el("book-date").value;
+    const [date,time] = raw.split("T");
+    const datePill = el("book-date-pill");
+    const timePill = el("book-time-pill");
+    if (datePill && timePill) {
+      if (date && time) {
+        const [y,m,d] = date.split("-").map(Number);
+        datePill.textContent = y + "年" + m + "月" + d + "日";
+        timePill.textContent = time;
+      } else {
+        datePill.textContent = "选择日期";
+        timePill.textContent = "00:00";
+      }
+    }
   }
   let originScroll = 0;
   function openFor(id) {
@@ -571,18 +726,45 @@ const bookkeeping = (() => {
     if (!accounts(record()).has(id)) return notify("请先保存新增的资产项目");
     openEntry(null,false,id);
   }
+  function lastUsedDefaults(rec) {
+    const list = accounts(rec);
+    const saved = rec.cashbook.last || {};
+    let lastFrom = saved.from && list.has(saved.from) ? saved.from : null;
+    let lastTo = saved.to && list.has(saved.to) ? saved.to : null;
+    const cats = {
+      expense:saved.categories?.expense && validCategoryId("expense",saved.categories.expense,rec.cashbook.categories) ? saved.categories.expense : null,
+      income:saved.categories?.income && validCategoryId("income",saved.categories.income,rec.cashbook.categories) ? saved.categories.income : null
+    };
+    const rows = rec.cashbook.entries || [];
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const row = rows[i];
+      if (!lastFrom && row.account?.id && list.has(row.account.id)) lastFrom = row.account.id;
+      if (!lastTo && row.to?.id && list.has(row.to.id)) lastTo = row.to.id;
+      if (row.kind === "expense" && !cats.expense && validCategoryId("expense",row.categoryId,rec.cashbook.categories)) cats.expense = row.categoryId;
+      if (row.kind === "income" && !cats.income && validCategoryId("income",row.categoryId,rec.cashbook.categories)) cats.income = row.categoryId;
+      if (lastFrom && lastTo && cats.expense && cats.income) break;
+    }
+    return {from:lastFrom,to:lastTo,categories:cats};
+  }
   function openEntry(row = null,again = false,preset = null,group = null) {
     el("toast").hidden = true;
     if (page !== "book") { origin = page; originScroll = window.scrollY; }
     previous = row;
     if (!again) {
       kind = row?.kind || "expense";
-      from = validPositionId(row?.account.id) ? row.account.id : preset;
-      selectedCategories = {};
-      category = row?.categoryId || null;
-      to = validPositionId(row?.to?.id) ? row.to.id : null;
+      const defaults = row ? null : lastUsedDefaults(record());
+      from = validPositionId(row?.account.id) ? row.account.id : (preset || defaults?.from || null);
+      selectedCategories = row ? {} : {...(defaults?.categories || {})};
+      category = row?.categoryId || (kind === "transfer" ? null : (selectedCategories[kind] || null));
+      const defaultTo = defaults?.to && defaults.to !== from ? defaults.to : null;
+      to = validPositionId(row?.to?.id) ? row.to.id : defaultTo;
       focusGroup = group;
       collapsed.clear();
+      dcaEnabled = false;
+      dcaFreq = "weekly";
+      dcaDay = 1;
+      dcaRepeatMode = "forever";
+      dcaRepeatCount = 12;
     }
     el("book-title").textContent = row ? "修改账单" : "记一笔";
     el("book-delete").hidden = !row;
@@ -592,6 +774,7 @@ const bookkeeping = (() => {
     el("book-date").value = row ? local(new Date(row.at)) :
       origin === "bills" && month !== thisMonth() ? month + "-01T" + now.slice(11) : now;
     displayDate();
+    if (typeof setInlinePicker === "function") setInlinePicker("");
     el("book-note").value = row?.note || "";
     renderForm();
     showPage("book");
@@ -629,15 +812,55 @@ const bookkeeping = (() => {
       const account = snapshot(from,previous?.account);
       const target = kind === "transfer" ? snapshot(to,previous?.to) : null;
       if (target?.id === account.id) throw Error("转入和转出账户不能相同。");
-      const row = {kind,amount,at,...(target ? {} : {categoryId:category}),account,to:target,note:el("book-note").value.trim()};
+      const useDca = kind === "transfer" && !previous && dcaEnabled;
+      let totalCount = null;
+      if (useDca && dcaRepeatMode === "custom") {
+        const rawCount = Number(el("book-repeat-count").value.trim());
+        if (!Number.isInteger(rawCount) || rawCount < 1 || rawCount > 9999) {
+          throw Error("请输入 1～9999 之间的整数作为重复次数。");
+        }
+        dcaRepeatCount = rawCount;
+        totalCount = rawCount;
+      }
+      const userNote = el("book-note").value.trim();
+      const row = {kind,amount,at,...(target ? {} : {categoryId:category}),account,to:target,note:userNote};
       post(previous,row);
+      const bookPatch = {};
+      if (!previous) {
+        const prevLast = record().cashbook.last || {};
+        const prevCats = prevLast.categories || {};
+        bookPatch.last = {
+          from:account.id,
+          to:target ? target.id : (prevLast.to || null),
+          categories:{
+            expense:kind === "expense" ? category : (prevCats.expense || null),
+            income:kind === "income" ? category : (prevCats.income || null)
+          }
+        };
+      }
+      if (useDca) {
+        const plan = {
+          id:newPlanId(),amount,account,to:target,note:userNote,
+          freq:dcaFreq,day:clampDcaDay(dcaFreq,dcaDay),
+          repeatMode:dcaRepeatMode,totalCount,doneCount:1,
+          startAt:at,nextAt:nextDcaTime(at,dcaFreq,dcaDay),
+          active:totalCount === null || totalCount > 1
+        };
+        bookPatch.plans = [...(record().cashbook.plans || []),plan];
+      }
+      if (Object.keys(bookPatch).length) saveBook(bookPatch);
       if (origin === "bills") {
         month = input.slice(0,7);
         filterKind = "";
       }
       if (action === "again") openEntry(null,true);
       else leaveEntry();
-      notify("已记录" + kinds[kind] + " " + money(amount));
+      if (useDca) {
+        const repeatText = dcaRepeatMode === "forever" ? "永久" : "共 " + totalCount + " 次";
+        notify("已开启定投（" + dcaCycleLabel(dcaFreq,dcaDay) + " · " + repeatText + "），首笔 " + money(amount) + " 已记账");
+      } else {
+        notify("已记录" + kinds[kind] + " " + money(amount));
+      }
     } catch (error) {
       el(action === "delete" ? "book-delete-error" : "book-error").textContent = error.message;
     }
@@ -680,11 +903,14 @@ const bookkeeping = (() => {
       return html;
     }
 
+    const scopedNode = picking === "from" && focusGroup && byId[focusGroup] ? byId[focusGroup] : null;
     el("book-hint").hidden = !list.size;
-    el("book-options").innerHTML = list.size ?
-      (pins.length ? '<h3>常用账户</h3>' + pins.map(id => row(id,0,true)).join("") : "") +
-        portfolio.map(tree).join("") :
-      '<div class="bk-empty">' + icon("wallet") + '<p>还没有可用的资产账户</p>请先在「资产管理」里新增具体资产。</div>';
+    el("book-options").innerHTML = scopedNode ?
+      tree(scopedNode) :
+      list.size ?
+        (pins.length ? '<h3>常用账户</h3>' + pins.map(id => row(id,0,true)).join("") : "") +
+          portfolio.map(tree).join("") :
+        '<div class="bk-empty">' + icon("wallet") + '<p>还没有可用的资产账户</p>请先在「资产管理」里新增具体资产。</div>';
   }
   function togglePin(id) {
     if (!accounts(record()).has(id)) return;
@@ -944,7 +1170,9 @@ const bookkeeping = (() => {
     const options = el("book-options");
     const account = picking === "from" || picking === "to";
     let scrollTarget;
-    el("book-picker-title").textContent = account ? "选择" + (kind !== "transfer" ? "" : picking === "from" ? "转出" : "转入") +
+    const scopedNode = picking === "from" && focusGroup && byId[focusGroup] ? byId[focusGroup] : null;
+    el("book-picker-title").textContent = scopedNode ? "选择「" + scopedNode.name + "」下的资产" :
+      account ? "选择" + (kind !== "transfer" ? "" : picking === "from" ? "转出" : "转入") +
       "账户" : picking === "delete" ? "删除这笔账？" : "选择" + kinds[kind] + "分类";
     el("book-hint").hidden = !account;
     if (picking === "cover") {
@@ -953,12 +1181,15 @@ const bookkeeping = (() => {
       el("book-save-cover").disabled = false;
     } else if (account) {
       const id = picking === "from" ? from : to;
-      const node = accounts(record()).get(id)?.node || (picking === "from" && byId[focusGroup]);
+      const node = scopedNode || accounts(record()).get(id)?.node;
       if (node) {
         for (const group of [node.id,...node.parents]) collapsed.delete(group);
+        if (scopedNode) {
+          for (const child of flatten([scopedNode])) collapsed.delete(child.id);
+        }
       }
       renderAccounts();
-      if (node) scrollTarget = options.querySelector(id ? '[data-account="' + id + '"]' : '[data-expand="' + node.id + '"]');
+      if (node) scrollTarget = options.querySelector(scopedNode ? '[data-expand="' + scopedNode.id + '"]' : (id ? '[data-account="' + id + '"]' : '[data-expand="' + node.id + '"]'));
     } else if (picking === "category") {
       el("book-search").value = "";
       categoryList();
@@ -1016,7 +1247,7 @@ const bookkeeping = (() => {
       if (confirm !== undefined) return submit("delete");
       if (cancel !== undefined) return back();
       if (account && !accounts(record()).has(account)) return;
-      if (account && picking === "from") from = account;
+      if (account && picking === "from") { from = account; focusGroup = null; }
       if (account && picking === "to") to = account;
       if (button.dataset.addHere) return editCategory("",false,button.dataset.addHere);
       if (button.dataset.editGroup) return editCategory(button.dataset.editGroup,true);
@@ -1028,7 +1259,7 @@ const bookkeeping = (() => {
     el("book-overlay").addEventListener("click",event => {
       if (event.target === el("book-overlay") || event.target.closest("#book-close")) {
         if (!el("book-crop").hidden) crop.cancel();
-        else hideDialog("book-overlay");
+        else { focusGroup = null; hideDialog("book-overlay"); }
       }
     });
     el("book-overlay").addEventListener("keydown",event => {
@@ -1043,13 +1274,15 @@ const bookkeeping = (() => {
   }
   function back() {
     if (page === "billImport") return billImport.back();
+    if (inlinePickerMode) { setInlinePicker(""); return; }
+    if (!el("dca-cycle-overlay").hidden) return closeCyclePicker();
     if (!el("book-overlay").hidden) {
       if (!el("book-crop").hidden) crop.cancel();
       else if (!el("book-category-editor").hidden) categoryList();
       else if (editingCategories) {
         editingCategories = false;
         renderCategories();
-      } else hideDialog("book-overlay");
+      } else { focusGroup = null; hideDialog("book-overlay"); }
     }
     else if (page === "book") leaveEntry();
     else if (page === "bills") showPage("dashboard");
@@ -1130,8 +1363,551 @@ const bookkeeping = (() => {
       if (button) openEntry(entries()[button.dataset.bill]);
     };
     bindOptions();
+    bindDcaControls();
+    bindDateTimePicker();
+    runDuePlans();
     document.addEventListener("visibilitychange",() => {
-      if (!document.hidden && page === "dashboard") renderSummary();
+      if (!document.hidden) {
+        runDuePlans();
+        if (page === "dashboard") renderSummary();
+      }
+    });
+  }
+  function renderDcaControls() {
+    const showSwitch = kind === "transfer" && !previous;
+    const bar = el("book-dca-bar");
+    const toggle = el("book-dca-toggle");
+    const cycleRow = el("book-cycle-row");
+    if (!bar || !toggle || !cycleRow) return;
+    bar.hidden = !showSwitch;
+    toggle.setAttribute("aria-checked",String(Boolean(showSwitch && dcaEnabled)));
+    cycleRow.hidden = !(showSwitch && dcaEnabled);
+    el("book-cycle-label").textContent = dcaCycleLabel(dcaFreq,dcaDay);
+    el("book-repeat-mode").value = dcaRepeatMode;
+    const selectWrap = el("book-repeat-select-wrap");
+    if (selectWrap) selectWrap.hidden = dcaRepeatMode === "custom";
+    el("book-repeat-custom-wrap").hidden = dcaRepeatMode !== "custom";
+    el("book-repeat-count").value = String(dcaRepeatCount);
+  }
+  const WHEEL_ITEM_H = 36;
+  function createIosWheel(container,onIndexChange,opts = {}) {
+    const loop = Boolean(opts.loop);
+    let items = [];
+    let pos = 0;
+    let velocity = 0;
+    let rafId = 0;
+    let lastTime = 0;
+    let snapping = false;
+    let targetPos = 0;
+    let currentIdx = 0;
+    let outerSlots = [];
+    let lensSlots = [];
+
+    const wrapIdx = slot => {
+      const n = items.length;
+      return n ? ((slot % n) + n) % n : 0;
+    };
+    const clampIdx = idx => Math.max(0,Math.min(Math.max(0,items.length - 1),idx));
+    const maxPos = () => Math.max(0,(items.length - 1) * WHEEL_ITEM_H);
+
+    function emitIndex(slot) {
+      const idx = loop ? wrapIdx(slot) : clampIdx(slot);
+      if (idx !== currentIdx) {
+        currentIdx = idx;
+        if (onIndexChange) onIndexChange(idx);
+      }
+    }
+
+    function renderFrame() {
+      const count = items.length;
+      if (!count || !outerSlots.length) return;
+      const H = container.clientHeight || 180;
+      const mid = (H - WHEEL_ITEM_H) / 2;
+      const centerFloat = pos / WHEEL_ITEM_H;
+      const centerSlot = Math.round(centerFloat);
+      // 9-slot outer 3D barrel pool (-4..+4)
+      for (let k = 0; k < 9; k++) {
+        const node = outerSlots[k];
+        const s = centerSlot + (k - 4);
+        if (!loop && (s < 0 || s >= count)) {
+          if (node.style.opacity !== "0") node.style.opacity = "0";
+          continue;
+        }
+        const label = String(items[loop ? wrapIdx(s) : s].label);
+        if (node.textContent !== label) node.textContent = label;
+        const delta = s - centerFloat;
+        const abs = Math.abs(delta);
+        const y = mid + delta * WHEEL_ITEM_H * 0.92;
+        const angle = -delta * 20;
+        const scale = Math.max(0.76,1 - abs * 0.08);
+        const opacity = Math.max(0,1 - abs * 0.25);
+        node.style.opacity = opacity.toFixed(3);
+        node.style.transform = "translate3d(0," + y.toFixed(2) + "px,0) rotateX(" + angle.toFixed(1) + "deg) scale(" + scale.toFixed(3) + ")";
+      }
+      // 3-slot inner magnified lens pool (-1, 0, +1)
+      for (let k = 0; k < 3; k++) {
+        const node = lensSlots[k];
+        const s = centerSlot + (k - 1);
+        if (!loop && (s < 0 || s >= count)) {
+          if (node.style.opacity !== "0") node.style.opacity = "0";
+          continue;
+        }
+        const label = String(items[loop ? wrapIdx(s) : s].label);
+        if (node.textContent !== label) node.textContent = label;
+        const y = (s - centerFloat) * WHEEL_ITEM_H;
+        if (node.style.opacity !== "1") node.style.opacity = "1";
+        node.style.transform = "translate3d(0," + y.toFixed(2) + "px,0)";
+      }
+      emitIndex(centerSlot);
+    }
+
+    function stopAnim() {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      snapping = false;
+      velocity = 0;
+    }
+
+    function animateToSlot(slot) {
+      if (!items.length) return;
+      const targetSlot = loop ? slot : clampIdx(slot);
+      stopAnim();
+      snapping = true;
+      targetPos = targetSlot * WHEEL_ITEM_H;
+      lastTime = performance.now();
+      rafId = requestAnimationFrame(step);
+    }
+
+    function step(now) {
+      const dt = Math.min(34,Math.max(4,now - lastTime));
+      lastTime = now;
+      const max = maxPos();
+      if (snapping) {
+        const diff = targetPos - pos;
+        if (Math.abs(diff) < 0.2) {
+          pos = targetPos;
+          if (loop && items.length) {
+            const period = items.length * WHEEL_ITEM_H;
+            pos = ((pos % period) + period) % period;
+          }
+          renderFrame();
+          rafId = 0;
+          snapping = false;
+          return;
+        }
+        pos += diff * (1 - Math.exp(-dt * 0.018));
+        renderFrame();
+        rafId = requestAnimationFrame(step);
+        return;
+      }
+      // Inertia + friction phase
+      pos += velocity * dt;
+      if (!loop && (pos < 0 || pos > max)) {
+        targetPos = pos < 0 ? 0 : max;
+        snapping = true;
+        velocity = 0;
+        renderFrame();
+        rafId = requestAnimationFrame(step);
+        return;
+      }
+      velocity *= Math.pow(0.935,dt / 16.67);
+      renderFrame();
+      if (Math.abs(velocity) < 0.075) {
+        snapping = true;
+        const nearestSlot = Math.round(pos / WHEEL_ITEM_H);
+        targetPos = (loop ? nearestSlot : clampIdx(nearestSlot)) * WHEEL_ITEM_H;
+        velocity = 0;
+      }
+      rafId = requestAnimationFrame(step);
+    }
+
+    let dragging = false, startY = 0, startPos = 0, moved = false, samples = [];
+    container.addEventListener("pointerdown",event => {
+      if (event.pointerType === "mouse" && event.button !== 0) return;
+      if (!items.length) return;
+      stopAnim();
+      dragging = true;
+      moved = false;
+      startY = event.clientY;
+      startPos = pos;
+      samples = [{y:event.clientY,t:performance.now()}];
+      try { container.setPointerCapture(event.pointerId); } catch {}
+    });
+    container.addEventListener("pointermove",event => {
+      if (!dragging) return;
+      const dy = event.clientY - startY;
+      if (Math.abs(dy) > 3) moved = true;
+      let raw = startPos - dy;
+      if (!loop) {
+        const max = maxPos();
+        if (raw < 0) raw = raw * 0.32;
+        else if (raw > max) raw = max + (raw - max) * 0.32;
+      }
+      pos = raw;
+      const now = performance.now();
+      samples.push({y:event.clientY,t:now});
+      while (samples.length > 6 || (samples.length > 2 && now - samples[0].t > 95)) samples.shift();
+      renderFrame();
+    });
+    const finishDrag = event => {
+      if (!dragging) return;
+      dragging = false;
+      try { container.releasePointerCapture(event.pointerId); } catch {}
+      if (!moved) {
+        const rect = container.getBoundingClientRect();
+        const relY = event.clientY - rect.top - rect.height / 2;
+        const deltaIdx = Math.round(relY / WHEEL_ITEM_H);
+        animateToSlot(Math.round(pos / WHEEL_ITEM_H) + deltaIdx);
+        return;
+      }
+      if (!loop) {
+        const max = maxPos();
+        if (pos < 0 || pos > max) {
+          animateToSlot(pos < 0 ? 0 : items.length - 1);
+          return;
+        }
+      }
+      let v = 0;
+      if (samples.length >= 2) {
+        const first = samples[0];
+        const last = samples[samples.length - 1];
+        const dt = last.t - first.t;
+        if (dt > 4 && dt < 160) v = (first.y - last.y) / dt;
+      }
+      velocity = Math.max(-2.6,Math.min(2.6,v));
+      if (Math.abs(velocity) < 0.09) {
+        animateToSlot(Math.round(pos / WHEEL_ITEM_H));
+      } else {
+        snapping = false;
+        lastTime = performance.now();
+        rafId = requestAnimationFrame(step);
+      }
+    };
+    container.addEventListener("pointerup",finishDrag);
+    container.addEventListener("pointercancel",finishDrag);
+    container.addEventListener("wheel",event => {
+      if (!items.length) return;
+      event.preventDefault();
+      const dir = event.deltaY > 0 ? 1 : -1;
+      animateToSlot(Math.round(pos / WHEEL_ITEM_H) + dir);
+    },{passive:false});
+
+    return {
+      setItems(nextItems,selectedValue) {
+        stopAnim();
+        items = nextItems || [];
+        const idx = Math.max(0,items.findIndex(item => (item.value ?? item.id) === selectedValue));
+        currentIdx = idx;
+        pos = idx * WHEEL_ITEM_H;
+        const outerHtml = Array.from({length:9},() => '<div class="ios-wheel-outer-item" role="option"></div>').join("");
+        const lensHtml = Array.from({length:3},() => '<div class="ios-wheel-lens-item"></div>').join("");
+        container.innerHTML =
+          '<div class="ios-wheel-outer">' + outerHtml + '</div>' +
+          '<div class="ios-wheel-lens">' + lensHtml + '</div>';
+        outerSlots = Array.from(container.querySelectorAll(".ios-wheel-outer-item"));
+        lensSlots = Array.from(container.querySelectorAll(".ios-wheel-lens-item"));
+        renderFrame();
+      },
+      setValue(selectedValue,animate = false) {
+        const idx = Math.max(0,items.findIndex(item => (item.value ?? item.id) === selectedValue));
+        if (animate) animateToSlot(idx);
+        else {
+          stopAnim();
+          currentIdx = idx;
+          pos = idx * WHEEL_ITEM_H;
+          renderFrame();
+        }
+      },
+      refresh() {
+        renderFrame();
+      }
+    };
+  }
+
+  let freqWheelCtrl = null, dayWheelCtrl = null;
+  function openCyclePicker() {
+    wheelFreq = dcaFreq;
+    wheelDay = clampDcaDay(wheelFreq,dcaDay);
+    const overlay = el("dca-cycle-overlay");
+    overlay.hidden = false;
+    const dayOpts = dcaDayOptions(wheelFreq);
+    el("dca-wheel-day").classList.toggle("disabled",wheelFreq === "daily");
+    if (freqWheelCtrl) freqWheelCtrl.setItems(dcaFreqs,wheelFreq);
+    if (dayWheelCtrl) dayWheelCtrl.setItems(dayOpts,wheelDay);
+    requestAnimationFrame(() => {
+      freqWheelCtrl?.refresh();
+      dayWheelCtrl?.refresh();
+    });
+  }
+  function closeCyclePicker() {
+    el("dca-cycle-overlay").hidden = true;
+  }
+  function bindDcaControls() {
+    const toggle = el("book-dca-toggle");
+    const cycleBtn = el("book-cycle-btn");
+    const repeatSelect = el("book-repeat-mode");
+    const repeatCount = el("book-repeat-count");
+    const overlay = el("dca-cycle-overlay");
+    if (!toggle || !cycleBtn || !repeatSelect || !overlay) return;
+    toggle.onclick = () => {
+      dcaEnabled = !dcaEnabled;
+      renderDcaControls();
+    };
+    cycleBtn.onclick = openCyclePicker;
+    repeatSelect.onchange = () => {
+      dcaRepeatMode = repeatSelect.value === "custom" ? "custom" : "forever";
+      renderDcaControls();
+      if (dcaRepeatMode === "custom") {
+        repeatCount.focus({preventScroll:true});
+        repeatCount.select();
+      }
+    };
+    repeatCount.oninput = () => {
+      const cleaned = repeatCount.value.replace(/\D+/g,"").slice(0,4);
+      if (repeatCount.value !== cleaned) repeatCount.value = cleaned;
+      const n = parseInt(cleaned,10);
+      if (Number.isInteger(n) && n >= 1 && n <= 9999) dcaRepeatCount = n;
+    };
+    repeatCount.onblur = () => {
+      if (!repeatCount.value.trim()) {
+        dcaRepeatMode = "forever";
+        renderDcaControls();
+      }
+    };
+    const repeatReset = el("book-repeat-reset");
+    if (repeatReset) {
+      repeatReset.onclick = () => {
+        dcaRepeatMode = "forever";
+        renderDcaControls();
+      };
+    }
+    el("dca-cycle-cancel").onclick = closeCyclePicker;
+    overlay.addEventListener("click",event => {
+      if (event.target === overlay) closeCyclePicker();
+    });
+    el("dca-cycle-confirm").onclick = () => {
+      dcaFreq = wheelFreq;
+      dcaDay = clampDcaDay(dcaFreq,wheelDay);
+      renderDcaControls();
+      closeCyclePicker();
+    };
+    freqWheelCtrl = createIosWheel(el("dca-wheel-freq"),idx => {
+      const nextFreq = dcaFreqs[idx]?.id || "weekly";
+      if (nextFreq === wheelFreq) return;
+      wheelFreq = nextFreq;
+      wheelDay = clampDcaDay(wheelFreq,wheelDay);
+      const dayOpts = dcaDayOptions(wheelFreq);
+      el("dca-wheel-day").classList.toggle("disabled",wheelFreq === "daily");
+      dayWheelCtrl?.setItems(dayOpts,wheelDay);
+    });
+    dayWheelCtrl = createIosWheel(el("dca-wheel-day"),idx => {
+      const opts = dcaDayOptions(wheelFreq);
+      if (opts[idx]) wheelDay = opts[idx].value;
+    });
+  }
+  function runDuePlans() {
+    const plans = record().cashbook.plans;
+    if (!Array.isArray(plans) || !plans.length) return;
+    const now = Date.now();
+    let changed = false;
+    const updated = plans.map(plan => ({...plan}));
+    for (const plan of updated) {
+      let guard = 0;
+      while (plan.active && plan.nextAt <= now && guard < 24) {
+        guard++;
+        if (plan.freq === "daily" && !isCnWorkday(new Date(plan.nextAt))) {
+          plan.nextAt = nextDcaTime(plan.nextAt,plan.freq,plan.day);
+          changed = true;
+          continue;
+        }
+        const list = accounts(record());
+        const src = list.get(plan.account.id);
+        const dst = list.get(plan.to.id);
+        if (!src || !dst || src.balance < plan.amount) break;
+        try {
+          post(null,{
+            kind:"transfer",amount:plan.amount,at:plan.nextAt,
+            account:{id:src.item.id,name:src.path},
+            to:{id:dst.item.id,name:dst.path},
+            note:plan.note ? plan.note + "（定投）" : "定投"
+          });
+          plan.doneCount += 1;
+          if (plan.repeatMode === "custom" && plan.totalCount !== null && plan.doneCount >= plan.totalCount) {
+            plan.active = false;
+          } else {
+            plan.nextAt = nextDcaTime(plan.nextAt,plan.freq,plan.day);
+          }
+          changed = true;
+        } catch {
+          break;
+        }
+      }
+    }
+    if (changed) saveBook({plans:updated});
+  }
+
+  let inlinePickerMode = "";
+  let dtYear = 2026, dtMonth = 0, dtDay = 1, dtHour = 0, dtMinute = 0;
+  let dtViewYear = 2026, dtViewMonth = 0, dtMonthPickMode = false;
+  const dtYears = Array.from({length:130},(_,i) => ({value:1970 + i,label:(1970 + i) + "年"}));
+  const dtMonths = Array.from({length:12},(_,i) => ({value:i,label:(i + 1) + "月"}));
+  const dtHours = Array.from({length:24},(_,i) => ({value:i,label:pad2(i)}));
+  const dtMinutes = Array.from({length:60},(_,i) => ({value:i,label:pad2(i)}));
+  let hourWheelCtrl = null, minWheelCtrl = null, yearWheelCtrl = null, monthWheelCtrl = null;
+
+  function syncDtFromInput() {
+    const raw = el("book-date").value;
+    const parsed = raw ? new Date(raw) : new Date();
+    const d = Number.isFinite(parsed.getTime()) ? parsed : new Date();
+    dtYear = d.getFullYear();
+    dtMonth = d.getMonth();
+    dtDay = d.getDate();
+    dtHour = d.getHours();
+    dtMinute = d.getMinutes();
+  }
+  function commitDtToInput() {
+    const last = new Date(dtYear,dtMonth + 1,0).getDate();
+    dtDay = Math.min(dtDay,last);
+    el("book-date").value = dtYear + "-" + pad2(dtMonth + 1) + "-" + pad2(dtDay) + "T" + pad2(dtHour) + ":" + pad2(dtMinute);
+    displayDate();
+  }
+  function renderDtCalendar() {
+    const titleEl = el("dt-cal-month-label");
+    const grid = el("dt-cal-grid");
+    const weekdays = el("dt-cal-weekdays");
+    const ymWheels = el("dt-ym-wheels");
+    const nav = el("dt-cal-nav");
+    if (!titleEl || !grid || !weekdays || !ymWheels) return;
+    titleEl.textContent = dtViewYear + "年" + (dtViewMonth + 1) + "月";
+    el("dt-cal-month-btn")?.classList.toggle("open",dtMonthPickMode);
+    if (nav) nav.hidden = dtMonthPickMode;
+    weekdays.hidden = dtMonthPickMode;
+    grid.hidden = dtMonthPickMode;
+    ymWheels.hidden = !dtMonthPickMode;
+    if (dtMonthPickMode) {
+      yearWheelCtrl?.setValue(dtViewYear,false);
+      monthWheelCtrl?.setValue(dtViewMonth,false);
+      requestAnimationFrame(() => {
+        yearWheelCtrl?.refresh();
+        monthWheelCtrl?.refresh();
+      });
+      return;
+    }
+    const today = new Date();
+    const tY = today.getFullYear(), tM = today.getMonth(), tD = today.getDate();
+    const firstDow = new Date(dtViewYear,dtViewMonth,1).getDay();
+    const daysInMonth = new Date(dtViewYear,dtViewMonth + 1,0).getDate();
+    let html = "";
+    for (let i = 0; i < firstDow; i++) html += '<span class="dt-cal-blank" aria-hidden="true"></span>';
+    for (let d = 1; d <= daysInMonth; d++) {
+      const isSelected = dtViewYear === dtYear && dtViewMonth === dtMonth && d === dtDay;
+      const isToday = dtViewYear === tY && dtViewMonth === tM && d === tD;
+      html += '<button type="button" class="dt-cal-day' + (isSelected ? " selected" : "") +
+        (isToday ? " today" : "") + '" data-cal-day="' + d + '" aria-pressed="' + isSelected + '">' + d + '</button>';
+    }
+    grid.innerHTML = html;
+  }
+  function setInlinePicker(mode) {
+    const next = mode === inlinePickerMode ? "" : mode;
+    inlinePickerMode = next;
+    const wrap = el("book-inline-picker");
+    const calPanel = el("book-cal-panel");
+    const timePanel = el("book-time-panel");
+    const datePill = el("book-date-pill");
+    const timePill = el("book-time-pill");
+    if (!wrap || !calPanel || !timePanel || !datePill || !timePill) return;
+    datePill.classList.toggle("active",next === "date");
+    timePill.classList.toggle("active",next === "time");
+    datePill.setAttribute("aria-expanded",String(next === "date"));
+    timePill.setAttribute("aria-expanded",String(next === "time"));
+    if (next === "date") {
+      syncDtFromInput();
+      dtViewYear = dtYear;
+      dtViewMonth = dtMonth;
+      dtMonthPickMode = false;
+      calPanel.hidden = false;
+      timePanel.hidden = true;
+      renderDtCalendar();
+    } else if (next === "time") {
+      syncDtFromInput();
+      calPanel.hidden = true;
+      timePanel.hidden = false;
+      hourWheelCtrl?.setValue(dtHour,false);
+      minWheelCtrl?.setValue(dtMinute,false);
+      requestAnimationFrame(() => {
+        hourWheelCtrl?.refresh();
+        minWheelCtrl?.refresh();
+      });
+    }
+    wrap.dataset.open = next;
+    if (!next) {
+      setTimeout(() => {
+        if (!inlinePickerMode) {
+          calPanel.hidden = true;
+          timePanel.hidden = true;
+        }
+      },240);
+    }
+  }
+  function bindDateTimePicker() {
+    const datePill = el("book-date-pill");
+    const timePill = el("book-time-pill");
+    if (!datePill || !timePill) return;
+    hourWheelCtrl = createIosWheel(el("dt-wheel-hour"),idx => {
+      if (dtHour === idx) return;
+      dtHour = idx;
+      commitDtToInput();
+    },{loop:true});
+    minWheelCtrl = createIosWheel(el("dt-wheel-minute"),idx => {
+      if (dtMinute === idx) return;
+      dtMinute = idx;
+      commitDtToInput();
+    },{loop:true});
+    yearWheelCtrl = createIosWheel(el("dt-wheel-year"),idx => {
+      const y = dtYears[idx]?.value;
+      if (!y || y === dtViewYear) return;
+      dtViewYear = y;
+      const titleEl = el("dt-cal-month-label");
+      if (titleEl) titleEl.textContent = dtViewYear + "年" + (dtViewMonth + 1) + "月";
+    });
+    monthWheelCtrl = createIosWheel(el("dt-wheel-month"),idx => {
+      const m = dtMonths[idx]?.value;
+      if (m === undefined || m === dtViewMonth) return;
+      dtViewMonth = m;
+      const titleEl = el("dt-cal-month-label");
+      if (titleEl) titleEl.textContent = dtViewYear + "年" + (dtViewMonth + 1) + "月";
+    },{loop:true});
+    hourWheelCtrl.setItems(dtHours,0);
+    minWheelCtrl.setItems(dtMinutes,0);
+    yearWheelCtrl.setItems(dtYears,2026);
+    monthWheelCtrl.setItems(dtMonths,0);
+
+    datePill.onclick = () => setInlinePicker("date");
+    timePill.onclick = () => setInlinePicker("time");
+    el("dt-cal-prev").onclick = () => {
+      dtViewMonth -= 1;
+      if (dtViewMonth < 0) { dtViewMonth = 11; dtViewYear = Math.max(1970,dtViewYear - 1); }
+      renderDtCalendar();
+    };
+    el("dt-cal-next").onclick = () => {
+      dtViewMonth += 1;
+      if (dtViewMonth > 11) { dtViewMonth = 0; dtViewYear = Math.min(2099,dtViewYear + 1); }
+      renderDtCalendar();
+    };
+    el("dt-cal-month-btn").onclick = () => {
+      dtMonthPickMode = !dtMonthPickMode;
+      renderDtCalendar();
+    };
+    el("dt-cal-grid").addEventListener("click",event => {
+      const cell = event.target.closest("[data-cal-day]");
+      if (!cell) return;
+      dtYear = dtViewYear;
+      dtMonth = dtViewMonth;
+      dtDay = Number(cell.dataset.calDay);
+      commitDtToInput();
+      renderDtCalendar();
     });
   }
   return {clean,bind,renderSummary,back,openFor,validBillId,movementTitle,

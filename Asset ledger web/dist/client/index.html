@@ -769,6 +769,7 @@ body[data-page="assets"] .main { padding-bottom:calc(var(--asset-nav-offset, 74p
 .bk-amount span { display:flex; align-items:baseline; margin-top:4px; gap:8px; font-weight:650; color:var(--green); font-size:26px }
 .bk-page input { width:100%; min-width:0; background:none; border:none; padding:0; color:var(--ink); height:38px }
 .bk-amount input { height:58px; font-size:clamp(30px,9vw,40px); font-weight:650; color:var(--forest) }
+.bk-amount input:focus,.bk-amount input:focus-visible,#book-date-btn:focus,#book-date-btn:focus-visible,#book-note:focus,#book-note:focus-visible { outline:none; box-shadow:none }
 .bk-amount input::placeholder { color:#95b6a7 }
 .bk-field { width:100%; border-top:1px solid var(--line); color:var(--muted); gap:9px; min-height:67px; padding:12px 0; text-align:left; white-space:nowrap }
 .bk-field>strong { flex:1; min-width:0; font-size:15px; color:var(--ink); margin-left:5px; white-space:normal; overflow-wrap:anywhere }
@@ -780,12 +781,123 @@ body[data-page="assets"] .main { padding-bottom:calc(var(--asset-nav-offset, 74p
 .bk-actions { gap:12px; margin-top:20px }
 .bk-actions button { flex:1; border-radius:15px; min-height:49px; font-size:16px }
 #book-again { order:-1; flex:.6 }
+.bk-dca-bar { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:14px; padding:13px 18px; border-radius:18px; background:var(--panel); border:1px solid var(--line); box-shadow:0 4px 16px rgba(17,45,35,.04) }
+.bk-dca-bar[hidden] { display:none }
+.bk-dca-bar+.bk-actions { margin-top:14px }
+.bk-dca-meta { display:flex; align-items:center; gap:9px; min-width:0 }
+.bk-dca-meta [data-bk-icon] { color:var(--green); display:grid; place-items:center }
+.bk-dca-meta strong { font-size:15px; font-weight:650; color:var(--ink) }
+.bk-dca-meta small { font-size:12px; color:var(--muted); margin-left:2px }
+.bk-switch { position:relative; flex:none; width:46px; height:26px; border-radius:999px; border:none; padding:0; background:#cfd9d2; cursor:pointer; transition:background .2s ease }
+.bk-switch::after { content:""; position:absolute; top:3px; left:3px; width:20px; height:20px; border-radius:50%; background:#fff; box-shadow:0 1px 4px rgba(15,35,28,.22); transition:transform .22s cubic-bezier(.22,1.28,.36,1) }
+.bk-switch[aria-checked="true"] { background:var(--green) }
+.bk-switch[aria-checked="true"]::after { transform:translateX(20px) }
+.bk-cycle-row { display:flex; align-items:center; justify-content:space-between; flex-wrap:nowrap; gap:6px 8px; border-top:1px solid var(--line); min-height:60px; padding:10px 0; color:var(--muted) }
+.bk-cycle-row[hidden] { display:none }
+.bk-cycle-left { display:flex; align-items:center; gap:6px; min-width:0; flex:0 1 auto; white-space:nowrap }
+.bk-cycle-left>span:first-child { color:var(--green); display:grid; place-items:center; flex:none }
+.bk-select-chip { display:inline-flex; align-items:center; gap:4px; border:none; background:transparent; color:var(--ink); border-radius:6px; padding:4px 2px; font-size:14px; font-weight:620; cursor:pointer; min-height:34px; white-space:nowrap }
+.bk-select-chip:active { opacity:.7 }
+.bk-select-chip:focus,.bk-select-chip:focus-visible { outline:none; box-shadow:none }
+.bk-caret { display:inline-flex; align-items:center; justify-content:center; width:10px; height:10px; color:var(--green); pointer-events:none }
+.bk-caret svg { width:9px; height:6px; display:block }
+.bk-repeat-right { display:flex; align-items:center; gap:4px; flex-wrap:nowrap; flex:none; white-space:nowrap; font-size:13px; color:var(--muted) }
+.bk-repeat-select-wrap { position:relative; display:inline-flex; align-items:center }
+.bk-repeat-select-wrap[hidden] { display:none }
+.bk-repeat-select-wrap select { appearance:none; -webkit-appearance:none; border:none; background:transparent; color:var(--ink); border-radius:6px; padding:4px 16px 4px 2px; font-size:14px; font-weight:620; min-height:34px; cursor:pointer }
+.bk-repeat-select-wrap select:focus,.bk-repeat-select-wrap select:focus-visible { outline:none; box-shadow:none }
+.bk-repeat-select-wrap .bk-caret { position:absolute; right:2px; top:50%; transform:translateY(-50%) }
+.bk-repeat-custom { display:inline-flex; align-items:center; gap:4px; color:var(--ink); font-size:13px; font-weight:600; white-space:nowrap }
+.bk-repeat-custom[hidden] { display:none }
+.bk-repeat-custom input { width:44px; height:30px; border:none; border-bottom:1.5px solid #96b0a1; border-radius:0; background:transparent; text-align:center; font-size:14px; font-weight:650; color:var(--forest); padding:0 2px }
+.bk-repeat-custom input:focus,.bk-repeat-custom input:focus-visible { outline:none; border-bottom-color:var(--green); box-shadow:none }
+.bk-repeat-reset { display:inline-grid; place-items:center; width:20px; height:20px; border:none; border-radius:999px; background:#eaf0ec; color:var(--muted); font-size:13px; line-height:1; padding:0; cursor:pointer; flex:none }
+.bk-repeat-reset:active { background:#dce6df; color:var(--ink) }
+@media (max-width:360px) {
+  .bk-cycle-row { gap:4px; font-size:12px }
+  .bk-cycle-left { gap:4px }
+  .bk-select-chip { padding:4px 2px; font-size:13px; min-height:32px }
+  .bk-repeat-right { gap:3px; font-size:12px }
+  .bk-repeat-select-wrap select { padding:4px 14px 4px 2px; font-size:13px; min-height:32px }
+  .bk-repeat-custom { gap:3px; font-size:12px }
+  .bk-repeat-custom input { width:38px; height:28px; font-size:13px }
+}
+#dca-cycle-overlay { align-items:flex-end; padding:0; background:rgba(14,29,24,.42) }
+.dca-sheet { width:100%; max-width:520px; margin:0 auto; background:linear-gradient(180deg,#f9fbf9 0%,#f2f6f2 100%); border-radius:22px 22px 0 0; overflow:hidden; box-shadow:0 -10px 34px rgba(12,30,24,.18); padding-bottom:max(14px, env(safe-area-inset-bottom, 0px), var(--safe-bottom, 0px)); animation:dcaSheetUp .22s cubic-bezier(.22,1,.36,1) }
+@keyframes dcaSheetUp { from { transform:translateY(28px); opacity:.6 } to { transform:translateY(0); opacity:1 } }
+.dca-sheet-head { display:flex; align-items:center; justify-content:space-between; padding:14px 18px; border-bottom:1px solid #e8efe9 }
+.dca-sheet-head h3 { margin:0; font-size:16px; font-weight:680; color:var(--ink) }
+.dca-sheet-head button { border:none; background:none; padding:6px 8px; font-size:15px; font-weight:600; cursor:pointer; border-radius:8px }
+#dca-cycle-cancel { color:var(--muted) }
+#dca-cycle-confirm { color:var(--green); font-weight:680 }
+.dca-wheels-wrap { padding:8px 16px 4px }
+.ios-wheel-group { position:relative; display:grid; align-items:center; height:180px; overflow:hidden; user-select:none; -webkit-user-select:none; touch-action:none; --wheel-pill-bg:#e8efea; --wheel-fade-top:rgba(248,251,248,.96); --wheel-fade-bot:rgba(241,246,242,.96) }
+.dca-wheels-wrap .ios-wheel-group { grid-template-columns:1fr 1fr; height:196px; --wheel-pill-bg:#e6eee8; --wheel-fade-top:rgba(248,251,248,.96); --wheel-fade-bot:rgba(242,246,242,.96) }
+.dt-hm-group { grid-template-columns:82px 20px 82px; justify-content:center }
+.dt-ym-group { grid-template-columns:116px 88px; justify-content:center; gap:8px }
+.ios-wheel-group::before,.ios-wheel-group::after { content:""; position:absolute; left:0; right:0; height:42px; pointer-events:none; z-index:6 }
+.ios-wheel-group::before { top:0; background:linear-gradient(to bottom,var(--wheel-fade-top) 0%,transparent 100%) }
+.ios-wheel-group::after { bottom:0; background:linear-gradient(to top,var(--wheel-fade-bot) 0%,transparent 100%) }
+.ios-wheel-band { position:absolute; left:8px; right:8px; top:50%; transform:translateY(-50%); height:36px; border-radius:10px; background:var(--wheel-pill-bg); pointer-events:none; z-index:1 }
+.ios-wheel-colon { position:relative; z-index:5; text-align:center; font-size:19px; font-weight:680; color:var(--ink); padding-bottom:2px; pointer-events:none }
+.ios-wheel { position:relative; z-index:2; height:100%; overflow:hidden; cursor:grab; touch-action:none; perspective:900px }
+.ios-wheel:active { cursor:grabbing }
+.ios-wheel.disabled { pointer-events:none; opacity:.55 }
+.ios-wheel-outer { position:absolute; inset:0; pointer-events:none; transform-style:preserve-3d }
+.ios-wheel-outer-item { position:absolute; left:0; right:0; top:0; height:36px; display:flex; align-items:center; justify-content:center; font-size:16px; font-weight:500; color:#50645b; font-variant-numeric:tabular-nums; will-change:transform,opacity; backface-visibility:hidden }
+.ios-wheel-lens { position:absolute; left:0; right:0; top:50%; transform:translateY(-50%); height:36px; overflow:hidden; background:var(--wheel-pill-bg); z-index:4; pointer-events:none }
+.ios-wheel-lens-item { position:absolute; left:0; right:0; top:0; height:36px; display:flex; align-items:center; justify-content:center; font-size:20px; font-weight:660; color:var(--ink); font-variant-numeric:tabular-nums; will-change:transform }
+.bk-time-row { border-top:1px solid var(--line); padding:12px 0 }
+.bk-time-head { display:flex; align-items:center; justify-content:space-between; gap:10px; min-height:42px }
+.bk-time-title { display:inline-flex; align-items:center; gap:9px; color:var(--muted); font-size:15px; white-space:nowrap }
+.bk-time-title>span:first-child { color:var(--green); display:grid; place-items:center }
+.bk-time-pills { display:flex; align-items:center; gap:8px; flex-wrap:nowrap }
+.bk-pill-btn { border:none; border-radius:9px; background:#edf1ee; color:var(--ink); padding:6px 11px; font-size:14px; font-weight:560; font-variant-numeric:tabular-nums; cursor:pointer; transition:background .16s ease, color .16s ease; white-space:nowrap }
+.bk-pill-btn:focus,.bk-pill-btn:focus-visible { outline:none; box-shadow:none }
+.bk-pill-btn:active { background:#e2e9e4 }
+.bk-pill-btn.active { background:#e2efe6; color:var(--forest); font-weight:680 }
+@media (max-width:350px) {
+  .bk-time-pills { gap:5px }
+  .bk-pill-btn { padding:5px 8px; font-size:13px }
+}
+.bk-inline-picker { display:grid; grid-template-rows:0fr; opacity:0; transition:grid-template-rows .26s cubic-bezier(.22,1,.36,1), opacity .2s ease }
+.bk-inline-picker[data-open="date"],.bk-inline-picker[data-open="time"] { grid-template-rows:1fr; opacity:1 }
+.bk-inline-picker-inner { overflow:hidden; padding:0 2px }
+.bk-inline-picker[data-open="date"] .bk-inline-picker-inner,.bk-inline-picker[data-open="time"] .bk-inline-picker-inner { padding:12px 2px 4px }
+.dt-cal-card,.dt-time-card {
+  background:linear-gradient(152deg,#ffffff 0%,#f8fbf8 56%,#eff5f0 100%);
+  border-radius:18px;
+  border:1px solid rgba(255,255,255,.94);
+  box-shadow:inset 1.5px 1.5px 3px rgba(255,255,255,.98), inset -1px -1px 2px rgba(20,58,44,.045), -3px -3px 10px rgba(255,255,255,.82), 5px 8px 18px rgba(17,52,40,.085);
+}
+.dt-cal-card[hidden],.dt-time-card[hidden],.dt-ym-wheels[hidden],.dt-cal-nav[hidden] { display:none }
+.dt-cal-card { padding:14px 12px 12px }
+.dt-cal-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:10px; padding:0 4px }
+.dt-month-title { display:inline-flex; align-items:center; gap:5px; border:none; background:none; padding:4px 6px; margin-left:-6px; border-radius:10px; font-size:16px; font-weight:700; color:var(--ink); cursor:pointer }
+.dt-month-title:focus,.dt-month-title:focus-visible { outline:none }
+.dt-month-title svg { width:12px; height:12px; color:var(--green); transition:transform .18s ease }
+.dt-month-title.open svg { transform:rotate(90deg) }
+.dt-cal-nav { display:flex; align-items:center; gap:6px }
+.dt-cal-nav button { width:30px; height:30px; border:none; border-radius:50%; background:rgba(255,255,255,.72); color:var(--green); display:grid; place-items:center; cursor:pointer; box-shadow:inset 1px 1px 2px rgba(255,255,255,.92), 1px 2px 5px rgba(17,52,40,.06) }
+.dt-cal-nav button:focus,.dt-cal-nav button:focus-visible { outline:none }
+.dt-cal-nav button:active { background:#e4efe7 }
+.dt-cal-nav svg { width:14px; height:14px }
+.dt-cal-weekdays { display:grid; grid-template-columns:repeat(7,1fr); text-align:center; font-size:12px; font-weight:500; color:#889990; margin-bottom:6px }
+.dt-cal-weekdays[hidden],.dt-cal-grid[hidden] { display:none }
+.dt-cal-grid { display:grid; grid-template-columns:repeat(7,1fr); row-gap:4px; place-items:center }
+.dt-cal-blank { width:34px; height:34px }
+.dt-cal-day { width:34px; height:34px; border:none; border-radius:50%; background:transparent; color:var(--ink); font-size:14px; font-weight:500; font-variant-numeric:tabular-nums; display:grid; place-items:center; cursor:pointer; transition:background .15s ease, color .15s ease, box-shadow .15s ease }
+.dt-cal-day:focus,.dt-cal-day:focus-visible { outline:none }
+.dt-cal-day.today { color:var(--green); font-weight:700 }
+.dt-cal-day.selected { background:linear-gradient(145deg,#e4f2e8 0%,#d3e9da 100%); color:var(--forest); font-weight:700; box-shadow:inset 1px 1px 2px rgba(255,255,255,.88), 0 2px 6px rgba(17,60,48,.12) }
+.dt-ym-wheels { padding:2px 0 }
+.dt-time-card { padding:8px 12px }
 .bk-month { justify-content:space-between; margin:8px 0 14px }
 .bk-calendar { position:relative; display:flex; align-items:center; min-height:38px; color:var(--ink); font-size:17px; font-weight:680 }
 .bk-field .bk-calendar { flex:1; margin-left:5px; font-size:14px; font-weight:500; white-space:normal }
 .bk-calendar input { position:absolute; inset:0; height:100%; opacity:0; cursor:pointer }
 .bk-calendar input::-webkit-calendar-picker-indicator { position:absolute; inset:0; width:100%; height:100%; margin:0; padding:0; cursor:pointer }
-.bk-calendar:focus-within { outline:2px solid var(--green); border-radius:6px }
+.bk-calendar:focus-within { outline:none }
 .bk-calendar:has(input:focus-visible) span { visibility:hidden }
 .bk-calendar input:focus-visible { opacity:1; outline:0; font-size:14px }
 #bill-cover { padding:19px 21px }
@@ -1248,7 +1360,7 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
       <li><button type="button" class="settings-row" id="import-ledger">导入备份</button></li>
       <li><button type="button" class="settings-row" id="export-ledger">导出备份</button></li>
       <li><button type="button" class="settings-row" id="offline-api-settings" hidden>联网请求密钥</button></li>
-      <li><button type="button" class="settings-row" id="open-changelog">更新日志<span class="settings-version">3.1.6</span></button></li>
+      <li><button type="button" class="settings-row" id="open-changelog">更新日志<span class="settings-version">3.1.7</span></button></li>
     </ul>
     <input type="file" id="ledger-backup-file" accept="application/json,.json" hidden>
   </section>
@@ -1258,6 +1370,15 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
       <h2 id="changelog-heading" tabindex="-1">更新日志</h2>
     </div>
     <ol class="changelog" reversed>
+      <li class="card">
+        <div class="release-head"><h3>3.1.7</h3><time datetime="2026-12-20">2026-12-20</time></div>
+        <ul class="release-items">
+          <li>定投重复次数选自定义时原地切换为同行下划线数字框并去掉定投注释小字，每日定投仅在工作日执行（跳过周末与法定节假日）。</li>
+          <li>记账时间栏改为类 iOS 内嵌双胶囊手风琴，互斥展开浮雕日历与 24 小时双滚轮，日历左上角切年月双滚轮。</li>
+          <li>全端滚轮升级为物理惯性摩擦与跨边界放大效果，月份、小时、分钟支持首尾循环滚动，并去除表单多余边框与焦点绿框。</li>
+          <li>记账默认回填上次使用的账户与分类，从资产分类长按进记账保留上次账户并自动弹出本分类资产供选择。</li>
+        </ul>
+      </li>
       <li class="card">
         <div class="release-head"><h3>3.1.6</h3><time datetime="2026-12-19">2026-12-19</time></div>
         <ul class="release-items">
@@ -1591,8 +1712,78 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
           <button type="button" id="book-swap" aria-label="互换转出和转入账户" data-bk-icon="swap" hidden></button>
         </div>
         <button type="button" class="bk-field" data-pick="to" id="book-to-row" hidden><span data-bk-icon="wallet"></span>转入账户<strong id="book-to"></strong><span data-bk-icon="arrow"></span></button>
-        <label class="bk-field"><span data-bk-icon="time"></span>时间<span class="bk-calendar"><span id="book-date-label"></span><input type="datetime-local" aria-label="记账时间" id="book-date" min="1970-01-01T00:00" required></span><span data-bk-icon="arrow"></span></label>
+        <div class="bk-time-row" id="book-time-row">
+          <div class="bk-time-head">
+            <span class="bk-time-title"><span data-bk-icon="time"></span>时间</span>
+            <div class="bk-time-pills">
+              <button type="button" class="bk-pill-btn" id="book-date-pill" aria-expanded="false" aria-label="选择日期"></button>
+              <button type="button" class="bk-pill-btn" id="book-time-pill" aria-expanded="false" aria-label="选择时刻"></button>
+            </div>
+            <input type="hidden" id="book-date">
+          </div>
+          <div class="bk-inline-picker" id="book-inline-picker" data-open="">
+            <div class="bk-inline-picker-inner">
+              <div class="dt-cal-card" id="book-cal-panel" hidden>
+                <div class="dt-cal-head">
+                  <button type="button" class="dt-month-title" id="dt-cal-month-btn"><span id="dt-cal-month-label">2026年12月</span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5L8 6l-4 3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+                  <div class="dt-cal-nav" id="dt-cal-nav">
+                    <button type="button" id="dt-cal-prev" aria-label="上个月"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5L5.5 8 10 12.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+                    <button type="button" id="dt-cal-next" aria-label="下个月"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+                  </div>
+                </div>
+                <div class="dt-cal-weekdays" id="dt-cal-weekdays">
+                  <span>周日</span><span>周一</span><span>周二</span><span>周三</span><span>周四</span><span>周五</span><span>周六</span>
+                </div>
+                <div class="dt-cal-grid" id="dt-cal-grid"></div>
+                <div class="dt-ym-wheels" id="dt-ym-wheels" hidden>
+                  <div class="ios-wheel-group dt-ym-group">
+                    <div class="ios-wheel-band" aria-hidden="true"></div>
+                    <div class="ios-wheel" id="dt-wheel-year" role="listbox" aria-label="年份"></div>
+                    <div class="ios-wheel" id="dt-wheel-month" role="listbox" aria-label="月份"></div>
+                  </div>
+                </div>
+              </div>
+              <div class="dt-time-card" id="book-time-panel" hidden>
+                <div class="ios-wheel-group dt-hm-group">
+                  <div class="ios-wheel-band" aria-hidden="true"></div>
+                  <div class="ios-wheel" id="dt-wheel-hour" role="listbox" aria-label="小时（24小时制）"></div>
+                  <div class="ios-wheel-colon" aria-hidden="true">:</div>
+                  <div class="ios-wheel" id="dt-wheel-minute" role="listbox" aria-label="分钟"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="bk-cycle-row" id="book-cycle-row" hidden>
+          <div class="bk-cycle-left">
+            <span data-bk-icon="repeat"></span>
+            <span>周期</span>
+            <button type="button" class="bk-select-chip" id="book-cycle-btn" aria-haspopup="dialog" aria-label="选择定投周期"><span id="book-cycle-label">每周 周一</span><span class="bk-caret" aria-hidden="true"><svg viewBox="0 0 10 6"><path d="M1 1l4 4 4-4z" fill="currentColor"/></svg></span></button>
+          </div>
+          <div class="bk-repeat-right">
+            <span>重复次数：</span>
+            <span class="bk-repeat-select-wrap" id="book-repeat-select-wrap">
+              <select id="book-repeat-mode" aria-label="重复次数">
+                <option value="forever">永久</option>
+                <option value="custom">自定义</option>
+              </select>
+              <span class="bk-caret" aria-hidden="true"><svg viewBox="0 0 10 6"><path d="M1 1l4 4 4-4z" fill="currentColor"/></svg></span>
+            </span>
+            <span class="bk-repeat-custom" id="book-repeat-custom-wrap" hidden>
+              <input id="book-repeat-count" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" value="12" autocomplete="off" aria-label="自定义重复次数">
+              <span>次</span>
+              <button type="button" class="bk-repeat-reset" id="book-repeat-reset" aria-label="切回永久" title="切回永久">×</button>
+            </span>
+          </div>
+        </div>
         <label class="bk-field"><span data-bk-icon="note"></span>备注<input id="book-note" placeholder="添加备注（选填）" maxlength="200" autocomplete="off"></label>
+      </div>
+      <div class="bk-dca-bar" id="book-dca-bar" hidden>
+        <div class="bk-dca-meta">
+          <span data-bk-icon="repeat"></span>
+          <strong>定投模式</strong>
+        </div>
+        <button type="button" class="bk-switch" id="book-dca-toggle" role="switch" aria-checked="false" aria-label="切换定投模式"></button>
       </div>
       <p id="book-error" role="alert"></p>
       <div class="bk-actions"><button type="submit" class="primary">完成</button><button type="submit" class="secondary" id="book-again">再记一笔</button></div>
@@ -1826,6 +2017,22 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
               <path d="M190 162Q202 141 228 131V162M199 149l9-31 8 26M214 143l9-39 8 32" fill="#1b614f"/>
             </g>
           </svg></template>
+<div class="overlay" id="dca-cycle-overlay" hidden>
+  <section class="dca-sheet" role="dialog" aria-modal="true" aria-labelledby="dca-cycle-title">
+    <div class="dca-sheet-head">
+      <button type="button" id="dca-cycle-cancel">取消</button>
+      <h3 id="dca-cycle-title">定投周期</h3>
+      <button type="button" id="dca-cycle-confirm">确定</button>
+    </div>
+    <div class="dca-wheels-wrap">
+      <div class="ios-wheel-group">
+        <div class="ios-wheel-band" aria-hidden="true"></div>
+        <div class="ios-wheel" id="dca-wheel-freq" role="listbox" aria-label="定投频率"></div>
+        <div class="ios-wheel" id="dca-wheel-day" role="listbox" aria-label="定投日期"></div>
+      </div>
+    </div>
+  </section>
+</div>
 <div class="overlay" id="book-overlay" hidden>
   <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="book-picker-title">
     <div class="bk-head"><h2 id="book-picker-title" tabindex="-1">选择账户</h2>
@@ -2131,21 +2338,21 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
 </div>
 <div id="toast" class="toast" role="status" hidden></div>
 
-<script src="./asset-details.js?v=3.1.6"></script>
-<script src="./movement-history.js?v=3.1.6"></script>
-<script src="./category-motion.js?v=3.1.6"></script>
-<script src="./amount-edits.js?v=3.1.6"></script>
-<script src="./position-transfer.js?v=3.1.6"></script>
-<script src="./detail-actions.js?v=3.1.6"></script>
-<script src="./import-category-picker.js?v=3.1.6"></script>
-<script src="./deck-canvas.js?v=3.1.6"></script>
-<script src="./import-deck.js?v=3.1.6"></script>
-<script src="./screenshot-import.js?v=3.1.6"></script>
-<script src="./book-art.js?v=3.1.6"></script>
-<script src="./bill-file.js?v=3.1.6"></script>
-<script src="./bill-match.js?v=3.1.6"></script>
-<script src="./bill-import.js?v=3.1.6"></script>
-<script src="./bookkeeping.js?v=3.1.6"></script>
+<script src="./asset-details.js?v=3.1.7"></script>
+<script src="./movement-history.js?v=3.1.7"></script>
+<script src="./category-motion.js?v=3.1.7"></script>
+<script src="./amount-edits.js?v=3.1.7"></script>
+<script src="./position-transfer.js?v=3.1.7"></script>
+<script src="./detail-actions.js?v=3.1.7"></script>
+<script src="./import-category-picker.js?v=3.1.7"></script>
+<script src="./deck-canvas.js?v=3.1.7"></script>
+<script src="./import-deck.js?v=3.1.7"></script>
+<script src="./screenshot-import.js?v=3.1.7"></script>
+<script src="./book-art.js?v=3.1.7"></script>
+<script src="./bill-file.js?v=3.1.7"></script>
+<script src="./bill-match.js?v=3.1.7"></script>
+<script src="./bill-import.js?v=3.1.7"></script>
+<script src="./bookkeeping.js?v=3.1.7"></script>
 <script>
 "use strict";
 
