@@ -125,17 +125,32 @@ test("矮屏定投卡原地松手与拖回不启动，拖到图标中心只启�
   const center = box => ({x:box.x+box.width/2,y:box.y+box.height/2});
   const stage = page.locator(".card-menu-stage");
   const orb = page.locator("[data-card-action=toggle] .card-menu-orb");
+  async function checkGlass() {
+    const style = await orb.evaluate(node => {
+      const css = getComputedStyle(node);
+      const label = node.nextElementSibling.getBoundingClientRect();
+      const box = node.getBoundingClientRect();
+      return {
+        round:css.borderRadius === "50%" && box.width === box.height,
+        glass:css.backgroundImage.includes("linear-gradient") && css.backdropFilter.includes("blur"),
+        labelBelow:label.top >= box.bottom && label.bottom <= innerHeight
+      };
+    });
+    assert.deepEqual(style,{round:true,glass:true,labelBelow:true});
+  }
   for (const mode of ["hold","return","start"]) {
     await card.evaluate(node => node.scrollIntoView({block:"center"}));
     const rect = await card.boundingBox();
     const origin = center(rect);
     await touch("Start",mode === "hold" ? {x:origin.x,y:rect.y+rect.height-2} : origin);
     await page.waitForSelector(".card-menu-stage.open");
+    await checkGlass();
     if (mode !== "hold") {
       const target = center(await orb.boundingBox());
       assert.ok(target.y < rect.y || target.y > rect.y + rect.height);
       await touch("Move",target);
       await page.waitForSelector("[data-card-action=toggle].hovered");
+      await checkGlass();
       if (mode === "return") await touch("Move",origin);
     }
     await touch("End");
