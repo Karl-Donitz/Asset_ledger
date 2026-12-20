@@ -93,7 +93,7 @@ cmp web/dist/server/stock-style.mjs "$a/stock-style.mjs"
 
 ### Android 与发布
 
-- 每次发布前，先交付变更和验证结果供用户审核。每次完成新功能或界面调整后，须先生成交互式审阅网页（若仅为简单按钮或局部微调，可改为生成预览图）供用户审批；用户明确同意后，再更新版本和应用内更新日志，推送对应版本到 GitHub，同步可访问的本地检出（优先 `git pull --ff-only`，保留本地修改），并自动创建对应版本的 GitHub Release。同步更新 GPT 中已有的「资产账本 · 手机预览」个人站点，保留原网址、访问权限和站点配置，确认部署成功。Release 正文使用该版本最新一条更新日志的原文。核对远端提交、标签、Release 和本地同步结果。无法访问的设备或仓库需明确说明。
+- 每次发布前，先交付变更和验证结果供用户审核。每次完成新功能或界面调整后，须先生成交互式审阅网页（若仅为简单按钮或局部微调，可改为生成预览图）供用户审批，并**主动询问用户是否需要在 GitHub 上发起 Pull Request（PR）**以便交由其他 AI 审阅；若用户同意发起 PR，先基于 `main` 创建功能分支推送并创建 PR，待用户或外部 AI 审阅意见返回后对照核实与修改，最终仅在用户明确批准发布后再合并到 `main`、更新版本与应用内更新日志、打标签推送、创建对应版本的 GitHub Release 并触发 APK 签发。同步可访问的本地检出（优先 `git pull --ff-only`，保留本地修改）。同步更新 GPT 中已有的「资产账本 · 手机预览」个人站点，保留原网址、访问权限和站点配置，确认部署成功。Release 正文使用该版本最新一条更新日志的原文。核对远端提交、标签、Release 和本地同步结果。无法访问的设备或仓库需明确说明。
 - 触发 GitHub Actions 的 `android-release.yml` 签发 APK 时，一旦 `build` 完成并进入 `sign`（`Android Releases` 环境审批签名）环节，须立即在对话窗口提醒用户前往 GitHub 批准签名，并附上当次 Actions 运行链接。
 
 - 参考 `android/README.md`。使用 JDK 17 或 21、SDK Platform 35、Build Tools 35.0.0。调试构建用 `(cd android && ./gradlew :app:assembleDebug)`。Windows 在安卓目录用 `gradlew.bat :app:assembleDebug`。首次构建可能需要下载 Gradle 依赖。
@@ -145,6 +145,7 @@ cmp web/dist/server/stock-style.mjs "$a/stock-style.mjs"
 - **数据向后兼容**：新增持久化字段（如 `categories.renamed`、`cashbook.last`、`cashbook.plans`）必须对旧备份做缺省清洗，并在使用前校验关联 ID 仍存在。
 
 ## 代码规范
+- **示例数据同步与可追溯规范（自 3.1.8 起强制执行）**：每新增一项与账单、资产分类、具体资产项目、定投计划或动账记录有关的新功能，必须在 `index.html` 的 `buildDemoRecord()` 中同步补齐能一一对应、余额连续可追溯的示例数据（含匹配的 `bookId`、`planId`、`movements` 与目标余额），并保持 `cleanDemoRecord()` 对未改动的旧示例账本平滑升级，严禁出现空页面或断链示例数据。
 - **作用域与无报错自检**：新增工具函数或跨文件调用前须核对定义位置与共享作用域，避免运行期 `ReferenceError`；每次修改后执行双端语法检查与字节级一致性校验，再做交互与模拟器实测。
 - **动效优先 GPU 合成**：高频交互动画（滚轮、长按弹层、画布滑动）只操作 `transform` 与 `opacity`，采用固定节点池或 Canvas 避免重排掉帧。
 - **简洁日志与精准同步**：更新日志每条不超过一句话；双端同步只复制核对过的共用文件，严禁覆盖安卓专属运行时与挂载标签。

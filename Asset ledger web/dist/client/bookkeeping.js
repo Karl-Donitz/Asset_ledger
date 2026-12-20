@@ -181,12 +181,14 @@ const bookkeeping = (() => {
       if (!row.id) legacyIds.add(id);
       seen.add(id);
       entries.push({kind:row.kind,amount:row.amount,at:row.at,...(to ? {} : {categoryId:readCategory(row,categories)}),
+        ...(validPlanId(row.planId) ? {planId:row.planId} : {}),
+        ...(validPlanId(row.planId) && typeof row.planSlot === "string" && /^\d{4}-\d{2}-\d{2}$/.test(row.planSlot) ? {planSlot:row.planSlot} : {}),
         note:text(row.note,200),account,to,id,source:billMatch.cleanSource(row.source)});
     }
     linkHistory(movements,entries,legacyIds);
     const layout = cleanLayout(source?.layout,categories);
     const cover = bookArt.validImage(source?.cover,true) ? source.cover : "";
-    const plans = cleanPlans(source?.plans);
+    const plans = cleanPlans(source?.plans,entries);
     const rawLast = source?.last && typeof source.last === "object" ? source.last : null;
     const last = rawLast ? {
       from:validPositionId(rawLast.from) ? rawLast.from : null,
@@ -267,15 +269,19 @@ const bookkeeping = (() => {
     const key = date.getFullYear() + "-" + pad2(date.getMonth() + 1) + "-" + pad2(date.getDate());
     return !cnHolidays.has(key);
   }
+  function nextWorkdayTime(fromMs) {
+    const base = new Date(fromMs);
+    const next = new Date(base.getFullYear(),base.getMonth(),base.getDate() + 1,base.getHours(),base.getMinutes(),0,0);
+    for (let guard = 0; guard < 30 && !isCnWorkday(next); guard++) {
+      next.setDate(next.getDate() + 1);
+    }
+    return next.getTime();
+  }
   function nextDcaTime(fromMs,freq,day) {
     const base = new Date(fromMs);
     const h = base.getHours(), m = base.getMinutes();
     if (freq === "daily") {
-      const next = new Date(base.getFullYear(),base.getMonth(),base.getDate() + 1,h,m,0,0);
-      for (let guard = 0; guard < 30 && !isCnWorkday(next); guard++) {
-        next.setDate(next.getDate() + 1);
-      }
-      return next.getTime();
+      return nextWorkdayTime(fromMs);
     }
     if (freq === "weekly" || freq === "biweekly") {
       const target = clampDcaDay(freq,day);
@@ -296,9 +302,121 @@ const bookkeeping = (() => {
     if (candidate.getTime() <= fromMs) candidate = makeMonthDate(y,mo + 1);
     return candidate.getTime();
   }
-  function cleanPlans(raw) {
+  function matchesDcaCycle(date,freq,day) {
+    if (freq === "daily") return isCnWorkday(date);
+    if (freq === "weekly" || freq === "biweekly") return date.getDay() === clampDcaDay(freq,day);
+    const last = new Date(date.getFullYear(),date.getMonth() + 1,0).getDate();
+    return date.getDate() === Math.min(clampDcaDay("monthly",day),last);
+  }
+  function firstSlotOnOrAfter(anchorMs,freq,day) {
+    const d = new Date(anchorMs);
+    if (matchesDcaCycle(d,freq,day)) return d.getTime();
+    return nextDcaTime(anchorMs,freq,day);
+  }
+  function planExecHourMin(plan,fallbackMs = Date.now()) {
+    if (typeof plan?.execTime === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(plan.execTime)) {
+      return plan.execTime.split(":").map(Number);
+    }
+    const ref = new Date(plan?.nextAt || plan?.startAt || fallbackMs);
+    return [ref.getHours(),ref.getMinutes()];
+  }
+  function calendarDayDiff(fromMs,toMs) {
+    const a = new Date(fromMs), b = new Date(toMs);
+    const da = Date.UTC(a.getFullYear(),a.getMonth(),a.getDate());
+    const db = Date.UTC(b.getFullYear(),b.getMonth(),b.getDate());
+    return Math.floor((db - da) / 86400000);
+  }
+  function planStatus(plan,now = Date.now()) {
+    if (!plan) return "active";
+    if (plan.active) return "active";
+    const completed = plan.stopReason === "completed" ||
+      (plan.repeatMode === "custom" && plan.totalCount !== null && plan.doneCount >= plan.totalCount);
+    if (completed) {
+      const endRef = plan.endedAt || plan.nextAt || plan.startAt;
+      return calendarDayDiff(endRef,now) >= 2 ? "ended_locked" : "completed_grace";
+    }
+    return "paused";
+  }
+  function slotTimestamp(row,plan) {
+    const [h,m] = planExecHourMin(plan);
+    if (row?.planSlot && /^\d{4}-\d{2}-\d{2}$/.test(row.planSlot)) {
+      const [y,mo,d] = row.planSlot.split("-").map(Number);
+      return new Date(y,mo - 1,d,h,m,0,0).getTime();
+    }
+    return row.at;
+  }
+  function planIssue(plan,now = Date.now()) {
+    if (!plan || !plan.active) return "";
+    if (plan.nextAt <= now) {
+      const list = accounts(record());
+      const src = list.get(plan.account.id);
+      const dst = list.get(plan.to.id);
+      if (!src || !dst) return "原账户已失效，无法自动扣款（待补记）";
+      if (src.balance < plan.amount) return "转出账户余额不足（当前可用 " + money(src.balance) + "），自动记账失败";
+      if (plan.lastError) return "自动记账异常：" + plan.lastError;
+      return "存在到期未记账期次（待补记）";
+    }
+    return "";
+  }
+  function hasLivePlan(row) {
+    return Boolean(row?.planId) && (record().cashbook.plans || []).some(p => p.id === row.planId);
+  }
+  function nextResumeTime(plan,freq,day,now = Date.now()) {
+    const [h,m] = planExecHourMin(plan,now);
+    if (plan.stopReason === "completed" && plan.endedAt) {
+      const base = new Date(plan.endedAt);
+      base.setHours(h,m,0,0);
+      let cur = nextDcaTime(base.getTime(),freq,day);
+      let guard = 0;
+      while (cur < now && guard < 5000) {
+        cur = nextDcaTime(cur,freq,day);
+        guard++;
+      }
+      return cur;
+    }
+    const startFloor = plan.startAt ? (() => {
+      const sd = new Date(plan.startAt);
+      sd.setHours(h,m,0,0);
+      return sd.getTime();
+    })() : 0;
+    // Unexecuted plan with a future start date must never advance earlier than startAt.
+    if ((plan.doneCount || 0) === 0 && startFloor > now) {
+      const cycleSame = plan.freq === freq && clampDcaDay(plan.freq,plan.day) === clampDcaDay(freq,day);
+      if (cycleSame) {
+        return freq === "daily" && !isCnWorkday(new Date(startFloor)) ? nextWorkdayTime(startFloor) : startFloor;
+      }
+      return firstSlotOnOrAfter(startFloor,freq,day);
+    }
+    const minAnchor = Math.max(now,startFloor);
+    if (plan.nextAt && plan.nextAt >= minAnchor && matchesDcaCycle(new Date(plan.nextAt),freq,day)) {
+      const nd = new Date(plan.nextAt);
+      nd.setHours(h,m,0,0);
+      if (nd.getTime() >= minAnchor) return nd.getTime();
+    }
+    const baseDate = new Date(minAnchor);
+    const baseSlot = new Date(baseDate.getFullYear(),baseDate.getMonth(),baseDate.getDate(),h,m,0,0);
+    if (baseSlot.getTime() > now && baseSlot.getTime() >= startFloor && matchesDcaCycle(baseSlot,freq,day)) {
+      return baseSlot.getTime();
+    }
+    let cur = nextDcaTime(baseSlot.getTime(),freq,day);
+    let guard = 0;
+    while ((cur <= now || cur < startFloor) && guard < 5000) {
+      cur = nextDcaTime(cur,freq,day);
+      guard++;
+    }
+    return cur;
+  }
+  function cleanPlans(raw,entriesList = []) {
     const out = [];
     const seen = new Set();
+    // Old transfers have no plan ID. Even a unique match can be an unrelated
+    // transfer left behind after the actual bill was edited or deleted.
+    const linkedByPlan = new Map();
+    for (const entry of entriesList) {
+      if (!entry.planId) continue;
+      if (!linkedByPlan.has(entry.planId)) linkedByPlan.set(entry.planId,[]);
+      linkedByPlan.get(entry.planId).push(entry);
+    }
     const validFreq = f => f === "weekly" || f === "biweekly" || f === "monthly" || f === "daily";
     for (const item of Array.isArray(raw) ? raw : []) {
       if (!item || typeof item !== "object" || !validFreq(item.freq)) continue;
@@ -316,10 +434,37 @@ const bookkeeping = (() => {
       const nextAt = Number.isSafeInteger(item.nextAt) && item.nextAt >= 0 ? item.nextAt : nextDcaTime(startAt,item.freq,item.day);
       const id = validPlanId(item.id) && !seen.has(item.id) ? item.id : newPlanId();
       seen.add(id);
+      const reachedLimit = repeatMode === "custom" && totalCount !== null && doneCount >= totalCount;
+      const active = reachedLimit ? false : item.active !== false;
+      const stopReason = active ? null :
+        reachedLimit ? "completed" :
+        item.stopReason === "completed" || item.stopReason === "paused" ? item.stopReason : "paused";
+      const nextDate = new Date(nextAt);
+      const hasExecTime = typeof item.execTime === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(item.execTime);
+      const execTime = hasExecTime ? item.execTime : pad2(nextDate.getHours()) + ":" + pad2(nextDate.getMinutes());
+      const linked = linkedByPlan.get(id) || [];
+      const legacyUnlinked = Math.max(0,doneCount - linked.length);
+      let endedAt = Number.isSafeInteger(item.endedAt) && item.endedAt >= 0 ? item.endedAt : null;
+      if (stopReason === "completed" && endedAt === null) {
+        // 3.1.7 advanced nextAt on creation even when the first post was
+        // final. Later completions left nextAt on the last executed slot.
+        if (doneCount === 1 && totalCount === 1 && !linked.length) {
+          endedAt = startAt;
+        } else {
+          for (const entry of linked) {
+            const slot = slotTimestamp(entry,{execTime});
+            if (endedAt === null || slot > endedAt) endedAt = slot;
+          }
+          endedAt ??= nextAt;
+        }
+      }
+      const lastError = text(item.lastError,120);
       out.push({
         id,amount:item.amount,account:fromSnap,to:toSnap,note:text(item.note,200),
         freq:item.freq,day:clampDcaDay(item.freq,item.day),repeatMode,totalCount,doneCount,
-        startAt,nextAt,active:item.active !== false
+        startAt,nextAt,execTime,active,stopReason,endedAt,
+        ...(legacyUnlinked ? {legacyUnlinked} : {}),
+        ...(lastError ? {lastError} : {})
       });
     }
     return out;
@@ -403,17 +548,25 @@ const bookkeeping = (() => {
   // Combine the reversal of an edited entry with its replacement before checking
   // balances. No intermediate state, including a single transfer leg, is saved.
   function applyPost(active,previous,entry,touched) {
+    let prevRow = null;
+    let index = active.cashbook.entries.length;
+    if (previous) {
+      const prevId = typeof previous === "string" ? previous : previous.id;
+      index = active.cashbook.entries.findIndex(r => r.id === prevId);
+      if (index < 0) throw Error("账单已更新，请重新打开。");
+      prevRow = active.cashbook.entries[index];
+    }
     const list = accounts(active);
     const changes = new Map();
     if (legs(entry).some(leg => !validPositionId(leg.id))) throw Error("请选择具体资产作为记账账户。");
-    if (entry) entry.id = previous?.id || newBillId();
-    for (const leg of legs(previous)) changes.set(leg.id,-leg.delta);
+    if (entry) entry.id = prevRow?.id || newBillId();
+    for (const leg of legs(prevRow)) changes.set(leg.id,-leg.delta);
     for (const leg of legs(entry)) changes.set(leg.id,(changes.get(leg.id) || 0) + leg.delta);
     for (const [id,delta] of changes) {
       if (!delta) continue;
       // A legacy category may only be reversed, never used for a new posting.
       const account = list.get(id);
-      const node = account?.node || (previous && isCategoryId(id) ? byId[id] : null);
+      const node = account?.node || (prevRow && isCategoryId(id) ? byId[id] : null);
       if (!node) throw Error("原账户已删除，无法调整这笔账的余额。");
       const category = node.id;
       const balance = account ? account.balance : (active.amounts[id] || 0) - positionTotal(id,active.positions);
@@ -435,10 +588,8 @@ const bookkeeping = (() => {
         throw Error("「" + byId[id].name + "」金额超出可录入范围。");
       }
     }
-    const index = previous ? record().cashbook.entries.indexOf(previous) : active.cashbook.entries.length;
-    if (index < 0) throw Error("账单已更新，请重新打开。");
-    reviseHistory(active,previous,entry,list);
-    billMatch.rememberEdit(active.cashbook,previous,entry);
+    reviseHistory(active,prevRow,entry,list);
+    billMatch.rememberEdit(active.cashbook,prevRow,entry);
     if (entry) active.cashbook.entries[index] = entry;
     else active.cashbook.entries.splice(index,1);
   }
@@ -480,10 +631,12 @@ const bookkeeping = (() => {
       filterKind = "";
     }
   }
-  function commitBooks(next,touched) {
+  function commitBooks(next,touched = new Set()) {
     if (!save(next,true)) throw Error("保存失败，余额未变动。请重试。");
-    resetCategoryDrafts(touched);
-    pruneAmountEdits(touched);
+    if (touched.size) {
+      resetCategoryDrafts(touched);
+      pruneAmountEdits(touched);
+    }
   }
 
   const paths = {
@@ -510,6 +663,7 @@ const bookkeeping = (() => {
     wallet:"M3 7h16q2 0 2 2v10H5q-2 0-2-2V7q0-2 2-2l11-2v4M21 11h-6v4h6",
     time:"M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2",
     repeat:"M17 2l4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3",
+    dca:"M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19V7A1.5 1.5 0 0 1 5 5.5ZM8.5 3v3.5M15.5 3v3.5M8.8 13.2l2.4 2.4 4.4-4.8",
     note:"M4 4h16v12l-5 5H4zM14 21v-6h6M8 9h8M8 13h3",
     餐饮:"M3 3v6q3 4 6 0V3M6 3v18M19 21V3q-5 2-5 10h5",
     交通:"M4 10l2-6h12l2 6M3 10h18v8H3zM6 14h1m10 0h1M5 18v2m14-2v2",
@@ -561,7 +715,6 @@ const bookkeeping = (() => {
     // Preserve object identity of the entry currently being edited.
     const cashbook = {...record().cashbook,...patch};
     if (save({...state,[state.mode]:{...record(),cashbook}},true)) return true;
-    el("toast").hidden = true;
     return false;
   }
   function bindArt() {
@@ -642,6 +795,9 @@ const bookkeeping = (() => {
     setCover("bill-cover",record().cashbook.cover);
     summary(el("book-summary"),inMonth(key));
   }
+  function activeDcaPlans() {
+    return (record().cashbook.plans || []).filter(p => p.active);
+  }
   function renderBills() {
     const rows = inMonth(month);
     el("bill-month").value = month;
@@ -656,11 +812,20 @@ const bookkeeping = (() => {
       if (!dates.has(key)) dates.set(key,[]);
       dates.get(key).push(row);
     }
+    const entryBar = el("bill-dca-entry-bar");
+    if (entryBar) entryBar.hidden = dates.size > 0;
     const indexes = new Map(entries().map((row,i) => [row,i]));
     let html = "";
+    let firstDay = true;
     for (const [day,items] of dates) {
       const date = new Date(day + "T12:00");
-      html += '<section class="bk-day"><h3>' + date.getDate() + ' 日　周' + "日一二三四五六"[date.getDay()] + '</h3><div class="card">';
+      const dayTitle = date.getDate() + ' 日　周' + "日一二三四五六"[date.getDay()];
+      const head = firstDay ?
+        '<div class="bk-day-head"><h3>' + dayTitle + '</h3><button type="button" class="bk-dca-pill" data-open-dca-plans>' +
+          icon("dca") + '<span>我的定投</span></button></div>' :
+        '<h3>' + dayTitle + '</h3>';
+      firstDay = false;
+      html += '<section class="bk-day">' + head + '<div class="card">';
       for (const row of items) {
         const amount = row.to ? money(row.amount) : signedMoney(row.kind === "expense" ? -row.amount : row.amount);
         const path = row.account.name + (row.to ? " → " + row.to.name : "");
@@ -690,9 +855,12 @@ const bookkeeping = (() => {
     for (const [id,key] of [[from,"from"],[to,"to"]]) {
       const account = list.get(id);
       const field = el("book-" + key);
-      field.textContent = !id ? "请选择具体资产" : account ? account.name : "原账户已删除";
+      const isMixedUnedited = Boolean(batchEditMeta) &&
+        (key === "from" ? (batchEditMeta.mixedFrom && !batchEditMeta.dirty.from) : (batchEditMeta.mixedTo && !batchEditMeta.dirty.to));
+      field.textContent = isMixedUnedited ? "各不相同（保留原账户）" :
+        !id ? "请选择具体资产" : account ? account.name : "原账户已删除";
       const old = key === "from" ? previous?.account : previous?.to;
-      if (account || (!id && isCategoryId(old?.id))) {
+      if (!isMixedUnedited && (account || (!id && isCategoryId(old?.id)))) {
         const small = document.createElement("small");
         small.textContent = account ? account.group + " · " + money(account.balance) : "旧账使用了分类「" + old.name + "」，请改选资产项目";
         field.append(small);
@@ -746,10 +914,238 @@ const bookkeeping = (() => {
     }
     return {from:lastFrom,to:lastTo,categories:cats};
   }
+  let editingPlanId = null;
+  let editingPlanSnap = null;
+  let viewingPlanId = null;
+  let batchEditingBills = null;
+  let batchEditMeta = null;
+  let dcaBillBatching = false;
+  const dcaSelectedBillIds = new Set();
+
+  function currentEditingPlan() {
+    if (!editingPlanId) return null;
+    return (record().cashbook.plans || []).find(p => p.id === editingPlanId) || null;
+  }
+  function syncPlanAfterBillDeleteOnDraft(active,planId) {
+    if (!planId) return;
+    const plansList = active.cashbook.plans || [];
+    const targetPlan = plansList.find(p => p.id === planId);
+    if (!targetPlan) return;
+    const linked = active.cashbook.entries
+      .filter(e => e.planId === planId)
+      .sort((a,b) => slotTimestamp(a,targetPlan) - slotTimestamp(b,targetPlan));
+    const doneCount = linked.length + (targetPlan.legacyUnlinked || 0);
+    // Linked bills cover only the post-upgrade part of a legacy plan.
+    const firstSlotAt = linked.length && !targetPlan.legacyUnlinked ? slotTimestamp(linked[0],targetPlan) : targetPlan.startAt;
+    const lastSlotAt = linked.length ? slotTimestamp(linked[linked.length - 1],targetPlan) : firstSlotAt;
+    if (planStatus(targetPlan) === "ended_locked") {
+      // Ended & locked plans stay locked even if historical bills are deleted.
+      active.cashbook.plans = plansList.map(p => p.id !== planId ? p : {
+        ...p,doneCount,startAt:firstSlotAt,active:false,stopReason:"completed",endedAt:targetPlan.endedAt
+      });
+      return;
+    }
+    const nextStartAt = linked.length || targetPlan.legacyUnlinked ? firstSlotAt : (targetPlan.nextAt || targetPlan.startAt);
+    let nextAt = targetPlan.nextAt;
+    let activeFlag = targetPlan.active;
+    let stopReason = targetPlan.stopReason ?? (activeFlag ? null : "paused");
+    let endedAt = targetPlan.endedAt ?? null;
+    if (targetPlan.repeatMode === "custom" && targetPlan.totalCount !== null) {
+      if (doneCount < targetPlan.totalCount) {
+        if (stopReason === "completed") {
+          stopReason = "paused";
+          endedAt = null;
+          nextAt = nextResumeTime({...targetPlan,startAt:nextStartAt,stopReason:"paused",endedAt:null},targetPlan.freq,targetPlan.day);
+        } else if (activeFlag && (!nextAt || (linked.length && nextAt <= lastSlotAt))) {
+          nextAt = nextDcaTime(lastSlotAt,targetPlan.freq,targetPlan.day);
+        }
+      } else if (linked.length) {
+        endedAt = lastSlotAt;
+      }
+    }
+    active.cashbook.plans = plansList.map(p => p.id !== planId ? p : {
+      ...p,doneCount,startAt:nextStartAt,nextAt,active:activeFlag,stopReason,endedAt
+    });
+  }
+  function isEditingLocked() {
+    const plan = currentEditingPlan();
+    return Boolean(plan) && planStatus(plan) === "ended_locked";
+  }
+  function openBatchEditBills(rows) {
+    if (!rows || !rows.length) return;
+    el("toast").hidden = true;
+    origin = "dcaPlans";
+    previous = null;
+    editingPlanId = null;
+    editingPlanSnap = null;
+    batchEditingBills = rows.map(r => r.id);
+    const uniqueAmounts = new Set(rows.map(r => r.amount));
+    const uniqueFroms = new Set(rows.map(r => r.account?.id || ""));
+    const uniqueTos = new Set(rows.map(r => r.to?.id || ""));
+    const mixedAmount = uniqueAmounts.size > 1;
+    const mixedFrom = uniqueFroms.size > 1;
+    const mixedTo = uniqueTos.size > 1;
+    const initialAmountStr = mixedAmount ? "" : (rows[0].amount / 100).toFixed(2);
+    batchEditMeta = {
+      mixedAmount,mixedFrom,mixedTo,initialAmountStr,
+      dirty:{amount:false,from:false,to:false}
+    };
+    kind = "transfer";
+    const first = rows[0];
+    const list = accounts(record());
+    from = !mixedFrom && validPositionId(first.account?.id) && list.has(first.account.id) ? first.account.id : null;
+    to = !mixedTo && validPositionId(first.to?.id) && list.has(first.to.id) && first.to.id !== from ? first.to.id : null;
+    selectedCategories = {};
+    category = null;
+    focusGroup = null;
+    collapsed.clear();
+    dcaEnabled = false;
+    el("book-kinds").hidden = true;
+    el("book-time-row").hidden = true;
+    el("book-note-row").hidden = true;
+    el("book-title").textContent = "批量编辑（" + rows.length + " 笔）";
+    el("book-delete").hidden = true;
+    el("book-again").hidden = true;
+    el("book-amount").value = initialAmountStr;
+    el("book-amount").placeholder = mixedAmount ? "各不相同（留空保留原值）" : "0.00";
+    el("book-date").value = local(new Date(first.at));
+    if (typeof setInlinePicker === "function") setInlinePicker("");
+    el("book-note").value = "";
+    renderForm();
+    showPage("book");
+  }
+  function openEditPlan(plan) {
+    if (!plan) return;
+    const live = (record().cashbook.plans || []).find(p => p.id === plan.id) || plan;
+    el("toast").hidden = true;
+    origin = "dcaPlans";
+    previous = null;
+    editingPlanId = live.id;
+    batchEditingBills = null;
+    batchEditMeta = null;
+    el("book-amount").placeholder = "0.00";
+    el("book-time-row").hidden = false;
+    el("book-note-row").hidden = false;
+    kind = "transfer";
+    from = validPositionId(live.account.id) ? live.account.id : null;
+    to = validPositionId(live.to.id) ? live.to.id : null;
+    selectedCategories = {};
+    category = null;
+    focusGroup = null;
+    collapsed.clear();
+    dcaEnabled = true;
+    dcaFreq = live.freq;
+    dcaDay = clampDcaDay(live.freq,live.day);
+    dcaRepeatMode = live.repeatMode === "custom" ? "custom" : "forever";
+    dcaRepeatCount = live.totalCount || 12;
+    const startDateStr = local(new Date(live.startAt || live.nextAt)).slice(0,10);
+    const [eh,em] = planExecHourMin(live);
+    const timeStr = pad2(eh) + ":" + pad2(em);
+    editingPlanSnap = {
+      startDateStr,timeStr,freq:dcaFreq,day:dcaDay,
+      repeatMode:dcaRepeatMode,totalCount:dcaRepeatMode === "custom" ? dcaRepeatCount : null
+    };
+    el("book-kinds").hidden = true;
+    el("book-title").textContent = "编辑定投";
+    el("book-delete").hidden = true;
+    el("book-again").hidden = true;
+    el("book-amount").value = (live.amount / 100).toFixed(2);
+    el("book-date").value = startDateStr + "T" + timeStr;
+    displayDate();
+    if (typeof setInlinePicker === "function") setInlinePicker("");
+    el("book-note").value = live.note || "";
+    renderForm();
+    showPage("book");
+  }
+  function openRestartPlan(plan) {
+    if (!plan) return;
+    el("toast").hidden = true;
+    origin = "dcaPlans";
+    previous = null;
+    editingPlanId = null;
+    editingPlanSnap = null;
+    batchEditingBills = null;
+    batchEditMeta = null;
+    el("book-amount").placeholder = "0.00";
+    el("book-time-row").hidden = false;
+    el("book-note-row").hidden = false;
+    kind = "transfer";
+    const list = accounts(record());
+    const validFrom = validPositionId(plan.account.id) && list.has(plan.account.id) ? plan.account.id : null;
+    const validTo = validPositionId(plan.to.id) && list.has(plan.to.id) && plan.to.id !== validFrom ? plan.to.id : null;
+    from = validFrom;
+    to = validTo;
+    selectedCategories = {};
+    category = null;
+    focusGroup = null;
+    collapsed.clear();
+    dcaEnabled = true;
+    dcaFreq = plan.freq;
+    dcaDay = clampDcaDay(plan.freq,plan.day);
+    dcaRepeatMode = plan.repeatMode === "custom" ? "custom" : "forever";
+    dcaRepeatCount = plan.totalCount || 12;
+    el("book-kinds").hidden = false;
+    el("book-title").textContent = "重新开始定投";
+    el("book-delete").hidden = true;
+    el("book-again").hidden = false;
+    el("book-amount").value = (plan.amount / 100).toFixed(2);
+    el("book-date").value = local(new Date());
+    displayDate();
+    if (typeof setInlinePicker === "function") setInlinePicker("");
+    el("book-note").value = plan.note || "";
+    renderForm();
+    showPage("book");
+    if (!validFrom || !validTo) notify("原定投账户已失效，请重新选择账户");
+  }
+  function openNewDca() {
+    el("toast").hidden = true;
+    if (page !== "book") { origin = page; originScroll = window.scrollY; }
+    previous = null;
+    editingPlanId = null;
+    editingPlanSnap = null;
+    batchEditingBills = null;
+    batchEditMeta = null;
+    el("book-amount").placeholder = "0.00";
+    el("book-kinds").hidden = false;
+    el("book-time-row").hidden = false;
+    el("book-note-row").hidden = false;
+    kind = "transfer";
+    const defaults = lastUsedDefaults(record());
+    from = defaults?.from || null;
+    to = defaults?.to && defaults.to !== from ? defaults.to : null;
+    selectedCategories = {...(defaults?.categories || {})};
+    category = null;
+    focusGroup = null;
+    collapsed.clear();
+    dcaEnabled = true;
+    dcaFreq = "weekly";
+    dcaDay = 1;
+    dcaRepeatMode = "forever";
+    dcaRepeatCount = 12;
+    el("book-title").textContent = "新增定投";
+    el("book-delete").hidden = true;
+    el("book-again").hidden = false;
+    el("book-amount").value = "";
+    el("book-date").value = local(new Date());
+    displayDate();
+    if (typeof setInlinePicker === "function") setInlinePicker("");
+    el("book-note").value = "";
+    renderForm();
+    showPage("book");
+    el("book-amount").focus({preventScroll:true});
+  }
   function openEntry(row = null,again = false,preset = null,group = null) {
     el("toast").hidden = true;
     if (page !== "book") { origin = page; originScroll = window.scrollY; }
     previous = row;
+    editingPlanId = null;
+    editingPlanSnap = null;
+    batchEditingBills = null;
+    batchEditMeta = null;
+    el("book-amount").placeholder = "0.00";
+    el("book-kinds").hidden = hasLivePlan(row);
+    el("book-time-row").hidden = false;
+    el("book-note-row").hidden = false;
     if (!again) {
       kind = row?.kind || "expense";
       const defaults = row ? null : lastUsedDefaults(record());
@@ -781,8 +1177,18 @@ const bookkeeping = (() => {
     if (!row && !group) el("book-amount").focus({preventScroll:true});
   }
   function leaveEntry() {
+    const wasPlan = Boolean(editingPlanId) || Boolean(batchEditingBills);
+    editingPlanId = null;
+    editingPlanSnap = null;
+    batchEditingBills = null;
+    batchEditMeta = null;
+    el("book-amount").placeholder = "0.00";
+    el("book-kinds").hidden = false;
+    el("book-time-row").hidden = false;
+    el("book-note-row").hidden = false;
     showPage(origin);
     if (origin === "bills") renderBills();
+    if (origin === "dcaPlans" || wasPlan) renderDcaPlans();
     if (origin === "history") renderMovementHistory();
     previous = null;
     window.scrollTo(0,originScroll);
@@ -790,18 +1196,74 @@ const bookkeeping = (() => {
   function submit(action) {
     try {
       if (action === "delete") {
-        post(previous,null);
+        const deletedPlanId = previous?.planId || null;
+        const next = copy(state), active = next[state.mode], touched = new Set();
+        applyPost(active,previous,null,touched);
+        if (deletedPlanId) syncPlanAfterBillDeleteOnDraft(active,deletedPlanId);
+        commitBooks(next,touched);
         hideDialog("book-overlay");
         leaveEntry();
         notify("账单已删除，余额已还原");
         return;
       }
+      if (isEditingLocked()) {
+        leaveEntry();
+        notify("定投已结束！");
+        return;
+      }
+      if (batchEditingBills) {
+        const ids = [...batchEditingBills];
+        const meta = batchEditMeta || {mixedAmount:false,mixedFrom:false,mixedTo:false,initialAmountStr:"",dirty:{amount:false,from:false,to:false}};
+        const rawAmountStr = el("book-amount").value.trim();
+        const amountChanged = meta.dirty.amount || rawAmountStr !== meta.initialAmountStr;
+        const fromChanged = meta.dirty.from;
+        const toChanged = meta.dirty.to;
+        if (!amountChanged && !fromChanged && !toChanged) {
+          setDcaBillBatchMode(false);
+          leaveEntry();
+          notify("未修改任何字段");
+          return;
+        }
+        let parsedAmount = null;
+        if (amountChanged) {
+          parsedAmount = parseFixed(rawAmountStr,maxAmount,true);
+          if (!parsedAmount) throw Error("请输入大于零的金额，最多两位小数。");
+        }
+        const list = accounts(record());
+        const snapPick = (id,label) => {
+          if (!validPositionId(id) || !list.has(id)) throw Error("请选择有效的" + label + "。");
+          return {id,name:list.get(id).path};
+        };
+        const newFrom = fromChanged ? snapPick(from,"转出账户") : null;
+        const newTo = toChanged ? snapPick(to,"转入账户") : null;
+        const next = copy(state), active = next[state.mode], touched = new Set();
+        let count = 0;
+        for (const id of ids) {
+          const live = active.cashbook.entries.find(r => r.id === id);
+          if (!live) continue;
+          if (live.kind !== "transfer") throw Error("所选记录包含非转账账单，无法按转账批量编辑。");
+          const rowFrom = newFrom || live.account;
+          const rowTo = newTo || live.to;
+          if (!rowFrom || !rowTo || rowFrom.id === rowTo.id) throw Error("转入和转出账户不能相同。");
+          const updated = {
+            ...live,
+            kind:"transfer",
+            amount:amountChanged ? parsedAmount : live.amount,
+            account:rowFrom,
+            to:rowTo
+          };
+          applyPost(active,live,updated,touched);
+          count++;
+        }
+        commitBooks(next,touched);
+        setDcaBillBatchMode(false);
+        leaveEntry();
+        notify("已批量更新 " + count + " 笔账单");
+        return;
+      }
       const amount = parseFixed(el("book-amount").value,maxAmount,true);
       if (!amount) throw Error("请输入大于零的金额，最多两位小数。");
       if (kind !== "transfer" && !category) throw Error("请选择" + kinds[kind] + "分类。");
-      const input = el("book-date").value;
-      const at = previous && input === local(new Date(previous.at)) ? previous.at : new Date(input).getTime();
-      if (!Number.isFinite(at) || at < 0 || at >= 253402214400000 || local(new Date(at)) !== input) throw Error("请选择有效的记账时间。");
       const list = accounts(record());
       function snapshot(id,old) {
         if (!validPositionId(id)) throw Error(kind === "transfer" ? "请为转出和转入账户分别选择具体资产。" : "请选择具体资产作为记账账户。");
@@ -812,7 +1274,10 @@ const bookkeeping = (() => {
       const account = snapshot(from,previous?.account);
       const target = kind === "transfer" ? snapshot(to,previous?.to) : null;
       if (target?.id === account.id) throw Error("转入和转出账户不能相同。");
-      const useDca = kind === "transfer" && !previous && dcaEnabled;
+      const input = el("book-date").value;
+      const at = previous && input === local(new Date(previous.at)) ? previous.at : new Date(input).getTime();
+      if (!Number.isFinite(at) || at < 0 || at >= 253402214400000 || local(new Date(at)) !== input) throw Error("请选择有效的记账时间。");
+      const useDca = kind === "transfer" && !previous && (dcaEnabled || Boolean(editingPlanId));
       let totalCount = null;
       if (useDca && dcaRepeatMode === "custom") {
         const rawCount = Number(el("book-repeat-count").value.trim());
@@ -823,13 +1288,197 @@ const bookkeeping = (() => {
         totalCount = rawCount;
       }
       const userNote = el("book-note").value.trim();
-      const row = {kind,amount,at,...(target ? {} : {categoryId:category}),account,to:target,note:userNote};
-      post(previous,row);
-      const bookPatch = {};
+      if (editingPlanId) {
+        const livePlan = currentEditingPlan();
+        if (!livePlan) throw Error("定投计划已删除，请返回刷新。");
+        const status = planStatus(livePlan);
+        if (status === "ended_locked") {
+          leaveEntry();
+          notify("定投已结束！");
+          return;
+        }
+        const snap = editingPlanSnap || {};
+        const origStartDate = snap.startDateStr || local(new Date(livePlan.startAt || livePlan.nextAt)).slice(0,10);
+        const origTimeStr = snap.timeStr || pad2(planExecHourMin(livePlan)[0]) + ":" + pad2(planExecHourMin(livePlan)[1]);
+        const newStartDate = input.slice(0,10);
+        const newTimeStr = input.slice(11,16);
+        const dateChanged = newStartDate !== origStartDate;
+        const timeChanged = newTimeStr !== origTimeStr;
+        const clampedDay = clampDcaDay(dcaFreq,dcaDay);
+        if (!dateChanged && dcaRepeatMode === "custom" && totalCount < livePlan.doneCount) {
+          throw Error("重复次数不能小于已执行次数（" + livePlan.doneCount + " 次）。");
+        }
+        if (dateChanged) {
+          if (status === "paused") {
+            throw Error("暂停中的定投暂不支持修改起始日期，请先继续定投后再修改。");
+          }
+          if (livePlan.legacyUnlinked > 0) {
+            throw Error("该定投存在 " + livePlan.legacyUnlinked + " 笔旧版未关联历史记录，为避免重复记账，暂不支持直接修改起始日期。");
+          }
+          const ok = window.confirm("修改起始日期会调整整个定投的起止时间，关联账单也会随之变化（保留重叠日期的原有账单与手工修改，撤销区间外旧账单并补记新增到期账单）。确定继续？");
+          if (!ok) return;
+          const now = Date.now();
+          const newFirstAt = isCnWorkday(new Date(at)) ? at : nextWorkdayTime(at);
+          const dueSlots = [];
+          let cursor = newFirstAt;
+          const maxRebuildSlots = 5000;
+          const cap = totalCount !== null ? Math.min(totalCount,maxRebuildSlots) : maxRebuildSlots;
+          while (cursor <= now && dueSlots.length < cap) {
+            dueSlots.push({at:cursor,slotKey:local(new Date(cursor)).slice(0,10)});
+            cursor = nextDcaTime(cursor,dcaFreq,clampedDay);
+          }
+          if (cursor <= now && (totalCount === null || dueSlots.length < totalCount)) {
+            throw Error("起始日期跨度过大，超过单次重建上限，请调近起始日期。");
+          }
+          const dueSlotSet = new Set(dueSlots.map(s => s.slotKey));
+          const next = copy(state), active = next[state.mode], touched = new Set();
+          // 1. Revert existing bills outside the full new due range on one atomic draft
+          const existingIds = active.cashbook.entries
+            .filter(r => r.planId === livePlan.id)
+            .filter(r => !dueSlotSet.has(r.planSlot || local(new Date(r.at)).slice(0,10)))
+            .map(r => r.id);
+          for (const id of existingIds) {
+            const liveRow = active.cashbook.entries.find(r => r.id === id);
+            if (liveRow) applyPost(active,liveRow,null,touched);
+          }
+          // 2. Post missing due bills on the same atomic draft (preserving kept bills & manual edits)
+          const keptBills = active.cashbook.entries.filter(r => r.planId === livePlan.id);
+          const keptSlotSet = new Set(keptBills.map(r => r.planSlot || local(new Date(r.at)).slice(0,10)));
+          let actualCount = keptBills.length;
+          for (const slot of dueSlots) {
+            if (keptSlotSet.has(slot.slotKey)) continue;
+            if (totalCount !== null && actualCount >= totalCount) break;
+            const draftAccounts = accounts(active);
+            const src = draftAccounts.get(account.id);
+            const dst = draftAccounts.get(target.id);
+            if (!src || !dst) throw Error("所选账户不可用，请重新选择账户。");
+            if (src.balance < amount) {
+              throw Error("「" + src.name + "」余额不足，无法补记 " + slot.slotKey + " 的定投（当前可用 " + money(src.balance) + "），本次修改未生效。");
+            }
+            applyPost(active,null,{
+              kind:"transfer",amount,at:slot.at,planId:livePlan.id,planSlot:slot.slotKey,
+              account:{id:src.item.id,name:src.path},
+              to:{id:dst.item.id,name:dst.path},
+              note:userNote ? userNote + "（定投）" : "定投"
+            },touched);
+            keptSlotSet.add(slot.slotKey);
+            actualCount++;
+          }
+          const planTimeRef = {...livePlan,execTime:newTimeStr};
+          const finalLinked = active.cashbook.entries
+            .filter(r => r.planId === livePlan.id)
+            .sort((a,b) => slotTimestamp(a,planTimeRef) - slotTimestamp(b,planTimeRef));
+          const newDoneCount = finalLinked.length;
+          const isCompleted = totalCount !== null && newDoneCount >= totalCount;
+          const lastAt = finalLinked.length ? slotTimestamp(finalLinked[finalLinked.length - 1],planTimeRef) : newFirstAt;
+          const nextAt = isCompleted ? lastAt : cursor;
+          const resumeFromGrace = status === "completed_grace" && (totalCount === null || newDoneCount < totalCount);
+          const nextActive = isCompleted ? false : (resumeFromGrace ? true : livePlan.active);
+          const nextStopReason = isCompleted ? "completed" : (nextActive ? null : "paused");
+          const nextEndedAt = isCompleted ? lastAt : null;
+          active.cashbook.plans = (active.cashbook.plans || []).map(p => {
+            if (p.id !== livePlan.id) return p;
+            const updated = {
+              ...p,amount,account,to:target,note:userNote,
+              freq:dcaFreq,day:clampedDay,
+              repeatMode:dcaRepeatMode,totalCount,doneCount:newDoneCount,
+              startAt:newFirstAt,nextAt,execTime:newTimeStr,
+              active:nextActive,stopReason:nextStopReason,endedAt:nextEndedAt
+            };
+            delete updated.lastError;
+            return updated;
+          });
+          commitBooks(next,touched);
+          leaveEntry();
+          if (nextActive && newFirstAt > now) {
+            const fd = new Date(newFirstAt);
+            notify("已设置定投，将于" + (fd.getMonth() + 1) + "月" + fd.getDate() + "日开始记账");
+          } else {
+            notify("已更新定投起止时间及关联账单");
+          }
+          return;
+        }
+        // Date NOT changed: merge onto FRESH livePlan so background executions are never clobbered!
+        const newTimeDate = new Date(at);
+        const nh = newTimeDate.getHours(), nm = newTimeDate.getMinutes();
+        const cycleChanged = dcaFreq !== (snap.freq ?? livePlan.freq) || clampedDay !== (snap.day ?? livePlan.day);
+        let nextActive = livePlan.active;
+        let nextStopReason = livePlan.stopReason || (livePlan.active ? null : "paused");
+        let nextEndedAt = livePlan.endedAt || null;
+        let nextStartAt = livePlan.startAt;
+        let nextAt = livePlan.nextAt;
+        if (timeChanged && nextAt) {
+          const nd = new Date(nextAt);
+          nd.setHours(nh,nm,0,0);
+          nextAt = nd.getTime();
+        }
+        if (status === "completed_grace" && (totalCount === null || totalCount > livePlan.doneCount)) {
+          nextActive = true;
+          nextStopReason = null;
+          nextEndedAt = null;
+          nextAt = nextResumeTime({...livePlan,nextAt,execTime:newTimeStr},dcaFreq,clampedDay);
+        } else if (nextActive && cycleChanged) {
+          if (livePlan.doneCount === 0) {
+            const ad = new Date(livePlan.startAt || nextAt || Date.now());
+            ad.setHours(nh,nm,0,0);
+            nextAt = ad.getTime() >= Date.now() ?
+              firstSlotOnOrAfter(ad.getTime(),dcaFreq,clampedDay) :
+              nextResumeTime({...livePlan,nextAt:ad.getTime(),execTime:newTimeStr},dcaFreq,clampedDay);
+            nextStartAt = nextAt;
+          } else {
+            const anchor = Math.max(Date.now() - 1000,livePlan.startAt);
+            const ad = new Date(anchor);
+            ad.setHours(nh,nm,0,0);
+            nextAt = nextDcaTime(ad.getTime(),dcaFreq,clampedDay);
+          }
+        }
+        if (totalCount !== null && livePlan.doneCount >= totalCount) {
+          nextActive = false;
+          nextStopReason = "completed";
+          nextEndedAt = nextEndedAt || Date.now();
+        }
+        const next = copy(state), active = next[state.mode], touched = new Set();
+        active.cashbook.plans = (active.cashbook.plans || []).map(p => {
+          if (p.id !== livePlan.id) return p;
+          const updated = {
+            ...p,amount,account,to:target,note:userNote,
+            freq:dcaFreq,day:clampedDay,
+            repeatMode:dcaRepeatMode,totalCount,startAt:nextStartAt,nextAt,execTime:newTimeStr,
+            active:nextActive,stopReason:nextStopReason,endedAt:nextEndedAt
+          };
+          delete updated.lastError;
+          return updated;
+        });
+        let postedNow = false;
+        if (nextActive && nextAt && nextAt <= Date.now()) {
+          const beforeCount = active.cashbook.entries.length;
+          runDueForPlanOnDraft(active,livePlan.id,touched,Date.now());
+          postedNow = active.cashbook.entries.length > beforeCount;
+        }
+        commitBooks(next,touched);
+        leaveEntry();
+        notify(postedNow ? "已更新定投计划并补记到期定投" :
+          (status === "completed_grace" && nextActive ? "已继续定投" : "已更新定投计划"));
+        return;
+      }
+      const now = Date.now();
+      const effectiveFirstAt = useDca ? (isCnWorkday(new Date(at)) ? at : nextWorkdayTime(at)) : at;
+      const deferFirstBill = useDca && effectiveFirstAt > now;
+      const newDcaId = useDca ? newPlanId() : null;
+      const keepPlanLink = kind === "transfer" && hasLivePlan(previous);
+      const linkedPlanId = newDcaId || (keepPlanLink ? previous.planId : null);
+      const billAt = useDca ? effectiveFirstAt : at;
+      const planSlot = useDca ? local(new Date(effectiveFirstAt)).slice(0,10) : (keepPlanLink ? previous?.planSlot : undefined);
+      const row = {kind,amount,at:billAt,...(target ? {} : {categoryId:category}),
+        ...(linkedPlanId ? {planId:linkedPlanId} : {}),
+        ...(linkedPlanId && planSlot ? {planSlot} : {}),
+        account,to:target,note:userNote};
+      const next = copy(state), active = next[state.mode], touched = new Set();
+      if (!deferFirstBill) applyPost(active,previous,row,touched);
       if (!previous) {
-        const prevLast = record().cashbook.last || {};
+        const prevLast = active.cashbook.last || {};
         const prevCats = prevLast.categories || {};
-        bookPatch.last = {
+        active.cashbook.last = {
           from:account.id,
           to:target ? target.id : (prevLast.to || null),
           categories:{
@@ -838,24 +1487,43 @@ const bookkeeping = (() => {
           }
         };
       }
+      let firstWorkdayAt = null;
       if (useDca) {
-        const plan = {
-          id:newPlanId(),amount,account,to:target,note:userNote,
-          freq:dcaFreq,day:clampDcaDay(dcaFreq,dcaDay),
-          repeatMode:dcaRepeatMode,totalCount,doneCount:1,
-          startAt:at,nextAt:nextDcaTime(at,dcaFreq,dcaDay),
-          active:totalCount === null || totalCount > 1
-        };
-        bookPatch.plans = [...(record().cashbook.plans || []),plan];
+        const clampedDay = clampDcaDay(dcaFreq,dcaDay);
+        const execTime = input.slice(11,16);
+        if (deferFirstBill) {
+          firstWorkdayAt = effectiveFirstAt;
+          const plan = {
+            id:newDcaId,amount,account,to:target,note:userNote,
+            freq:dcaFreq,day:clampedDay,
+            repeatMode:dcaRepeatMode,totalCount,doneCount:0,
+            startAt:firstWorkdayAt,nextAt:firstWorkdayAt,execTime,
+            active:true,stopReason:null,endedAt:null
+          };
+          active.cashbook.plans = [...(active.cashbook.plans || []),plan];
+        } else {
+          const singleDone = totalCount !== null && totalCount <= 1;
+          const plan = {
+            id:newDcaId,amount,account,to:target,note:userNote,
+            freq:dcaFreq,day:clampedDay,
+            repeatMode:dcaRepeatMode,totalCount,doneCount:1,
+            startAt:effectiveFirstAt,nextAt:singleDone ? effectiveFirstAt : nextDcaTime(effectiveFirstAt,dcaFreq,clampedDay),
+            execTime,active:!singleDone,stopReason:singleDone ? "completed" : null,endedAt:singleDone ? effectiveFirstAt : null
+          };
+          active.cashbook.plans = [...(active.cashbook.plans || []),plan];
+        }
       }
-      if (Object.keys(bookPatch).length) saveBook(bookPatch);
+      commitBooks(next,touched);
       if (origin === "bills") {
         month = input.slice(0,7);
         filterKind = "";
       }
       if (action === "again") openEntry(null,true);
       else leaveEntry();
-      if (useDca) {
+      if (useDca && deferFirstBill && firstWorkdayAt) {
+        const fd = new Date(firstWorkdayAt);
+        notify("已设置定投，将于" + (fd.getMonth() + 1) + "月" + fd.getDate() + "日开始记账");
+      } else if (useDca) {
         const repeatText = dcaRepeatMode === "forever" ? "永久" : "共 " + totalCount + " 次";
         notify("已开启定投（" + dcaCycleLabel(dcaFreq,dcaDay) + " · " + repeatText + "），首笔 " + money(amount) + " 已记账");
       } else {
@@ -1247,8 +1915,15 @@ const bookkeeping = (() => {
       if (confirm !== undefined) return submit("delete");
       if (cancel !== undefined) return back();
       if (account && !accounts(record()).has(account)) return;
-      if (account && picking === "from") { from = account; focusGroup = null; }
-      if (account && picking === "to") to = account;
+      if (account && picking === "from") {
+        from = account;
+        focusGroup = null;
+        if (batchEditMeta) batchEditMeta.dirty.from = true;
+      }
+      if (account && picking === "to") {
+        to = account;
+        if (batchEditMeta) batchEditMeta.dirty.to = true;
+      }
       if (button.dataset.addHere) return editCategory("",false,button.dataset.addHere);
       if (button.dataset.editGroup) return editCategory(button.dataset.editGroup,true);
       if (categoryChoice && editingCategories) return editCategory(categoryChoice);
@@ -1274,8 +1949,8 @@ const bookkeeping = (() => {
   }
   function back() {
     if (page === "billImport") return billImport.back();
-    if (inlinePickerMode) { setInlinePicker(""); return; }
-    if (!el("dca-cycle-overlay").hidden) return closeCyclePicker();
+    if (inlinePickerMode) { setInlinePicker(""); return true; }
+    if (!el("dca-cycle-overlay").hidden) { closeCyclePicker(); return true; }
     if (!el("book-overlay").hidden) {
       if (!el("book-crop").hidden) crop.cancel();
       else if (!el("book-category-editor").hidden) categoryList();
@@ -1285,6 +1960,11 @@ const bookkeeping = (() => {
       } else { focusGroup = null; hideDialog("book-overlay"); }
     }
     else if (page === "book") leaveEntry();
+    else if (page === "dcaPlans") {
+      if (viewingPlanId && dcaBillBatching) { setDcaBillBatchMode(false); }
+      else if (viewingPlanId) { viewingPlanId = null; renderDcaPlans(); }
+      else { showPage("bills"); renderBills(); }
+    }
     else if (page === "bills") showPage("dashboard");
     else return false;
     return true;
@@ -1318,9 +1998,40 @@ const bookkeeping = (() => {
     billImport.bind({accounts,catalog,foldersFor,postImport,renderBills,local});
     document.querySelectorAll("[data-book-open]").forEach(button => button.onclick = () => openEntry());
     document.querySelectorAll("[data-book-back]").forEach(button => button.onclick = back);
-    document.querySelectorAll("#book-page [data-pick]").forEach(button => button.onclick = () => pick(button));
-    el("book-swap").onclick = () => { [from,to] = [to,from]; renderForm(); };
+    document.querySelectorAll("#book-page [data-pick]").forEach(button => button.onclick = () => {
+      if (isEditingLocked()) { notify("定投已结束！"); return; }
+      pick(button);
+    });
+    el("book-swap").onclick = () => {
+      if (isEditingLocked()) { notify("定投已结束！"); return; }
+      if (batchEditMeta && (!from || !to)) {
+        notify("当前账户各不相同，请分别选择转出和转入账户");
+        return;
+      }
+      [from,to] = [to,from];
+      if (batchEditMeta) {
+        batchEditMeta.dirty.from = true;
+        batchEditMeta.dirty.to = true;
+      }
+      renderForm();
+    };
+    el("book-amount").addEventListener("input",() => {
+      if (batchEditMeta) batchEditMeta.dirty.amount = el("book-amount").value.trim() !== "";
+    });
+    const lockGuardInput = inputEl => {
+      if (!inputEl) return;
+      inputEl.addEventListener("pointerdown",event => {
+        if (!isEditingLocked()) return;
+        event.preventDefault();
+        notify("定投已结束！");
+      });
+    };
+    lockGuardInput(el("book-amount"));
+    lockGuardInput(el("book-note"));
+    lockGuardInput(el("book-repeat-count"));
+    lockGuardInput(el("book-repeat-mode"));
     el("book-kinds").onclick = event => {
+      if (hasLivePlan(previous)) return;
       const next = event.target.closest("button")?.dataset.kind;
       if (next && next !== kind) {
         if (kind !== "transfer") selectedCategories[kind] = category;
@@ -1335,6 +2046,7 @@ const bookkeeping = (() => {
     };
     el("book-banner").onclick = () => {
       el("toast").hidden = true;
+      runDuePlans();
       month = thisMonth();
       filterKind = "";
       showPage("bills");
@@ -1364,30 +2076,126 @@ const bookkeeping = (() => {
     };
     bindOptions();
     bindDcaControls();
+    bindDcaPlansPage();
     bindDateTimePicker();
     runDuePlans();
     document.addEventListener("visibilitychange",() => {
       if (!document.hidden) {
-        runDuePlans();
-        if (page === "dashboard") renderSummary();
+        const ran = runDuePlans();
+        if (page === "dashboard") {
+          if (ran) renderDashboard();
+          else renderSummary();
+        } else if (page === "bills") renderBills();
+        else if (page === "dcaPlans") renderDcaPlans();
+        else if (page === "book" && editingPlanId) renderDcaControls();
+        else if (ran && page === "assets") renderAmounts();
+        else if (ran && page === "details") renderAssetDetails();
+        else if (ran && page === "history") renderMovementHistory();
       }
     });
   }
+  function formatYmd(ms) {
+    const d = new Date(ms);
+    return d.getFullYear() + "年" + (d.getMonth() + 1) + "月" + d.getDate() + "日";
+  }
+  function computeDcaRangeText(plan) {
+    if (dcaRepeatMode !== "custom") return "";
+    const total = Math.max(1,Math.min(9999,Number(dcaRepeatCount) || 1));
+    const raw = el("book-date")?.value;
+    const parsed = raw ? new Date(raw).getTime() : NaN;
+    const freq = dcaFreq, day = clampDcaDay(dcaFreq,dcaDay);
+    if (!plan) {
+      const baseMs = Number.isFinite(parsed) ? parsed : Date.now();
+      const firstAt = isCnWorkday(new Date(baseMs)) ? baseMs : nextWorkdayTime(baseMs);
+      let cur = firstAt;
+      for (let i = 1; i < total; i++) cur = nextDcaTime(cur,freq,day);
+      return formatYmd(firstAt) + " ～ " + formatYmd(cur);
+    }
+    const origDateStr = local(new Date(plan.startAt || plan.nextAt)).slice(0,10);
+    const curDateStr = raw ? raw.slice(0,10) : origDateStr;
+    const dateChanged = curDateStr !== origDateStr && Number.isFinite(parsed);
+    if (dateChanged) {
+      const firstAt = isCnWorkday(new Date(parsed)) ? parsed : nextWorkdayTime(parsed);
+      let cur = firstAt;
+      for (let i = 1; i < total; i++) cur = nextDcaTime(cur,freq,day);
+      return formatYmd(firstAt) + " ～ " + formatYmd(cur);
+    }
+    // Start date strictly preserved!
+    const startMs = plan.startAt || plan.nextAt;
+    if (total <= plan.doneCount) {
+      const endMs = plan.endedAt || plan.nextAt || startMs;
+      return formatYmd(startMs) + " ～ " + formatYmd(endMs);
+    }
+    const rem = total - plan.doneCount;
+    let firstRem;
+    if (plan.doneCount === 0) {
+      if (plan.active) {
+        const cycleChanged = freq !== plan.freq || day !== plan.day;
+        if (cycleChanged) {
+          const anchor = plan.startAt || plan.nextAt || Date.now();
+          firstRem = anchor >= Date.now() ?
+            firstSlotOnOrAfter(anchor,freq,day) :
+            nextResumeTime(plan,freq,day);
+        } else {
+          firstRem = plan.nextAt;
+        }
+      } else {
+        firstRem = nextResumeTime(plan,freq,day);
+      }
+    } else if (plan.active) {
+      const cycleChanged = freq !== plan.freq || day !== plan.day;
+      firstRem = cycleChanged ? nextDcaTime(Math.max(Date.now() - 1000,startMs),freq,day) : plan.nextAt;
+    } else {
+      firstRem = nextResumeTime(plan,freq,day);
+    }
+    let endMs = firstRem;
+    for (let i = 1; i < rem; i++) endMs = nextDcaTime(endMs,freq,day);
+    return formatYmd(plan.doneCount === 0 ? firstRem : startMs) + " ～ " + formatYmd(endMs);
+  }
   function renderDcaControls() {
-    const showSwitch = kind === "transfer" && !previous;
+    const editingPlan = currentEditingPlan();
+    const showSwitch = kind === "transfer" && !previous && !editingPlanId && !batchEditingBills;
+    const showCycle = Boolean(editingPlanId) || (showSwitch && dcaEnabled);
+    const locked = isEditingLocked();
+    const formCard = el("book-page")?.querySelector(".bk-form-card");
+    if (formCard) formCard.classList.toggle("dca-locked",locked);
+    ["book-amount","book-note","book-repeat-count"].forEach(id => {
+      const inp = el(id);
+      if (inp) inp.readOnly = locked;
+    });
     const bar = el("book-dca-bar");
     const toggle = el("book-dca-toggle");
     const cycleRow = el("book-cycle-row");
     if (!bar || !toggle || !cycleRow) return;
     bar.hidden = !showSwitch;
     toggle.setAttribute("aria-checked",String(Boolean(showSwitch && dcaEnabled)));
-    cycleRow.hidden = !(showSwitch && dcaEnabled);
+    cycleRow.hidden = !showCycle;
     el("book-cycle-label").textContent = dcaCycleLabel(dcaFreq,dcaDay);
     el("book-repeat-mode").value = dcaRepeatMode;
     const selectWrap = el("book-repeat-select-wrap");
     if (selectWrap) selectWrap.hidden = dcaRepeatMode === "custom";
     el("book-repeat-custom-wrap").hidden = dcaRepeatMode !== "custom";
-    el("book-repeat-count").value = String(dcaRepeatCount);
+    if (document.activeElement !== el("book-repeat-count")) {
+      el("book-repeat-count").value = String(dcaRepeatCount);
+    }
+    const rangeRow = el("book-dca-range-row");
+    const rangeText = el("book-dca-range-text");
+    if (rangeRow && rangeText) {
+      const showRange = showCycle && dcaRepeatMode === "custom";
+      rangeRow.hidden = !showRange;
+      if (showRange) rangeText.textContent = computeDcaRangeText(editingPlan);
+    }
+    const stopBtn = el("book-dca-stop");
+    if (stopBtn) {
+      stopBtn.hidden = !editingPlan;
+      if (editingPlan) {
+        const status = planStatus(editingPlan);
+        stopBtn.classList.toggle("resumed",status === "paused" || status === "completed_grace");
+        stopBtn.classList.toggle("restart",status === "ended_locked");
+        stopBtn.textContent = status === "active" ? "停止定投" :
+          status === "ended_locked" ? "重新开始定投" : "继续定投";
+      }
+    }
   }
   const WHEEL_ITEM_H = 36;
   function createIosWheel(container,onIndexChange,opts = {}) {
@@ -1655,8 +2463,16 @@ const bookkeeping = (() => {
       dcaEnabled = !dcaEnabled;
       renderDcaControls();
     };
-    cycleBtn.onclick = openCyclePicker;
+    cycleBtn.onclick = () => {
+      if (isEditingLocked()) { notify("定投已结束！"); return; }
+      openCyclePicker();
+    };
     repeatSelect.onchange = () => {
+      if (isEditingLocked()) {
+        repeatSelect.value = dcaRepeatMode;
+        notify("定投已结束！");
+        return;
+      }
       dcaRepeatMode = repeatSelect.value === "custom" ? "custom" : "forever";
       renderDcaControls();
       if (dcaRepeatMode === "custom") {
@@ -1665,12 +2481,117 @@ const bookkeeping = (() => {
       }
     };
     repeatCount.oninput = () => {
+      if (isEditingLocked()) {
+        repeatCount.value = String(dcaRepeatCount);
+        notify("定投已结束！");
+        return;
+      }
       const cleaned = repeatCount.value.replace(/\D+/g,"").slice(0,4);
       if (repeatCount.value !== cleaned) repeatCount.value = cleaned;
       const n = parseInt(cleaned,10);
-      if (Number.isInteger(n) && n >= 1 && n <= 9999) dcaRepeatCount = n;
+      if (Number.isInteger(n) && n >= 1 && n <= 9999) {
+        dcaRepeatCount = n;
+        const rangeText = el("book-dca-range-text");
+        if (rangeText) rangeText.textContent = computeDcaRangeText(currentEditingPlan());
+      }
     };
+    const stopBtn = el("book-dca-stop");
+    if (stopBtn) {
+      stopBtn.onclick = () => {
+        const livePlan = currentEditingPlan();
+        if (!livePlan) return;
+        const status = planStatus(livePlan);
+        if (status === "ended_locked") {
+          openRestartPlan(livePlan);
+          return;
+        }
+        if (status === "active") {
+          const updatedPlan = {...livePlan,active:false,stopReason:"paused",endedAt:null};
+          const plans = (record().cashbook.plans || []).map(p => p.id === livePlan.id ? updatedPlan : p);
+          if (!saveBook({plans})) return;
+          renderDcaControls();
+          notify("已停止定投");
+          return;
+        }
+        // Resuming from completed_grace or paused: validate and persist all edited form fields consistently.
+        let amount, account, target, userNote;
+        try {
+          amount = parseFixed(el("book-amount").value,maxAmount,true);
+          if (!amount) throw Error("请输入大于零的金额，最多两位小数。");
+          const list = accounts(record());
+          const pickSnap = (id,old) => {
+            if (!validPositionId(id)) throw Error("请为转出和转入账户分别选择具体资产。");
+            if (old && old.id === id) return old;
+            if (!list.has(id)) throw Error("请选择转出和转入账户。");
+            return {id,name:list.get(id).path};
+          };
+          account = pickSnap(from,livePlan.account);
+          target = pickSnap(to,livePlan.to);
+          if (target.id === account.id) throw Error("转入和转出账户不能相同。");
+          userNote = el("book-note").value.trim();
+        } catch (err) {
+          el("book-error").textContent = err.message;
+          return;
+        }
+        const inputVal = el("book-date")?.value || "";
+        const origStartDate = editingPlanSnap?.startDateStr || local(new Date(livePlan.startAt || livePlan.nextAt)).slice(0,10);
+        const newStartDate = inputVal.slice(0,10);
+        if (newStartDate && newStartDate !== origStartDate) {
+          el("book-error").textContent = "已修改起始日期，请点击「完成」确认并重建定投排期。";
+          notify("已修改起始日期，请点击「完成」保存");
+          return;
+        }
+        const timeStr = inputVal.slice(11,16) || livePlan.execTime || pad2(planExecHourMin(livePlan)[0]) + ":" + pad2(planExecHourMin(livePlan)[1]);
+        const clampedDay = clampDcaDay(dcaFreq,dcaDay);
+        const curCount = dcaRepeatMode === "custom" ? parseInt(el("book-repeat-count").value.trim(),10) : null;
+        if (dcaRepeatMode === "custom") {
+          if (!Number.isInteger(curCount) || curCount < 1 || curCount > 9999) {
+            el("book-error").textContent = "请输入 1～9999 之间的整数作为重复次数。";
+            return;
+          }
+          if (curCount < livePlan.doneCount) {
+            el("book-error").textContent = "重复次数不能小于已执行次数（" + livePlan.doneCount + " 次）。";
+            return;
+          }
+          if (curCount <= livePlan.doneCount) {
+            el("book-error").textContent = "当前已执行 " + livePlan.doneCount + " 次，若继续定投请增加重复次数。";
+            notify("若继续定投，请增加重复次数！");
+            return;
+          }
+        }
+        const nextAt = nextResumeTime({...livePlan,execTime:timeStr},dcaFreq,clampedDay);
+        const cycleChanged = dcaFreq !== livePlan.freq || clampedDay !== livePlan.day;
+        const nextStartAt = livePlan.doneCount === 0 && cycleChanged ? nextAt : livePlan.startAt;
+        const updatedPlan = {
+          ...livePlan,
+          amount,account,to:target,note:userNote,
+          freq:dcaFreq,day:clampedDay,execTime:timeStr,
+          repeatMode:dcaRepeatMode,
+          totalCount:dcaRepeatMode === "custom" ? curCount : null,
+          startAt:nextStartAt,active:true,stopReason:null,endedAt:null,nextAt
+        };
+        delete updatedPlan.lastError;
+        const plans = (record().cashbook.plans || []).map(p => p.id === livePlan.id ? updatedPlan : p);
+        if (!saveBook({plans})) return;
+        el("book-error").textContent = "";
+        if (editingPlanSnap) {
+          editingPlanSnap.freq = dcaFreq;
+          editingPlanSnap.day = clampedDay;
+          editingPlanSnap.timeStr = timeStr;
+          editingPlanSnap.repeatMode = dcaRepeatMode;
+          editingPlanSnap.totalCount = updatedPlan.totalCount;
+          if (livePlan.doneCount === 0 && cycleChanged) {
+            editingPlanSnap.startDateStr = local(new Date(nextStartAt)).slice(0,10);
+            el("book-date").value = editingPlanSnap.startDateStr + "T" + timeStr;
+            displayDate();
+          }
+        }
+        renderDcaControls();
+        notify("已继续定投");
+      };
+    }
     repeatCount.onblur = () => {
+      if (isEditingLocked()) return;
       if (!repeatCount.value.trim()) {
         dcaRepeatMode = "forever";
         renderDcaControls();
@@ -1679,6 +2600,7 @@ const bookkeeping = (() => {
     const repeatReset = el("book-repeat-reset");
     if (repeatReset) {
       repeatReset.onclick = () => {
+        if (isEditingLocked()) { notify("定投已结束！"); return; }
         dcaRepeatMode = "forever";
         renderDcaControls();
       };
@@ -1707,45 +2629,445 @@ const bookkeeping = (() => {
       if (opts[idx]) wheelDay = opts[idx].value;
     });
   }
-  function runDuePlans() {
-    const plans = record().cashbook.plans;
-    if (!Array.isArray(plans) || !plans.length) return;
-    const now = Date.now();
+  function runDueForPlanOnDraft(active,planId,touched,now = Date.now()) {
     let changed = false;
-    const updated = plans.map(plan => ({...plan}));
-    for (const plan of updated) {
-      let guard = 0;
-      while (plan.active && plan.nextAt <= now && guard < 24) {
-        guard++;
-        if (plan.freq === "daily" && !isCnWorkday(new Date(plan.nextAt))) {
+    let guard = 0;
+    while (guard < 24) {
+      const plan = active.cashbook.plans.find(p => p.id === planId);
+      if (!plan || !plan.active) break;
+      if (plan.repeatMode === "custom" && plan.totalCount !== null && plan.doneCount >= plan.totalCount) {
+        plan.active = false;
+        plan.stopReason = "completed";
+        plan.endedAt = plan.endedAt || plan.nextAt;
+        delete plan.lastError;
+        changed = true;
+        break;
+      }
+      if (plan.nextAt > now) break;
+      guard++;
+      if (plan.freq === "daily" && !isCnWorkday(new Date(plan.nextAt))) {
+        plan.nextAt = nextDcaTime(plan.nextAt,plan.freq,plan.day);
+        changed = true;
+        continue;
+      }
+      const slotKey = local(new Date(plan.nextAt)).slice(0,10);
+      const alreadyPosted = active.cashbook.entries.some(e =>
+        e.planId === plan.id && (e.planSlot === slotKey || (!e.planSlot && local(new Date(e.at)).slice(0,10) === slotKey)));
+      if (alreadyPosted) {
+        const linkedCount = active.cashbook.entries.filter(e => e.planId === plan.id).length + (plan.legacyUnlinked || 0);
+        plan.doneCount = Math.max(plan.doneCount,linkedCount);
+        delete plan.lastError;
+        if (plan.repeatMode === "custom" && plan.totalCount !== null && plan.doneCount >= plan.totalCount) {
+          plan.active = false;
+          plan.stopReason = "completed";
+          plan.endedAt = plan.endedAt || plan.nextAt;
+        } else {
           plan.nextAt = nextDcaTime(plan.nextAt,plan.freq,plan.day);
-          changed = true;
-          continue;
         }
-        const list = accounts(record());
-        const src = list.get(plan.account.id);
-        const dst = list.get(plan.to.id);
-        if (!src || !dst || src.balance < plan.amount) break;
-        try {
-          post(null,{
-            kind:"transfer",amount:plan.amount,at:plan.nextAt,
-            account:{id:src.item.id,name:src.path},
-            to:{id:dst.item.id,name:dst.path},
-            note:plan.note ? plan.note + "（定投）" : "定投"
-          });
-          plan.doneCount += 1;
-          if (plan.repeatMode === "custom" && plan.totalCount !== null && plan.doneCount >= plan.totalCount) {
-            plan.active = false;
-          } else {
-            plan.nextAt = nextDcaTime(plan.nextAt,plan.freq,plan.day);
-          }
-          changed = true;
-        } catch {
-          break;
+        changed = true;
+        continue;
+      }
+      const list = accounts(active);
+      const src = list.get(plan.account.id);
+      const dst = list.get(plan.to.id);
+      if (!src || !dst) {
+        const msg = "原账户已失效";
+        if (plan.lastError !== msg) { plan.lastError = msg; changed = true; }
+        break;
+      }
+      if (src.balance < plan.amount) {
+        const msg = "转出账户余额不足";
+        if (plan.lastError !== msg) { plan.lastError = msg; changed = true; }
+        break;
+      }
+      const stepSnap = copy(active);
+      const stepTouched = new Set(touched);
+      try {
+        applyPost(active,null,{
+          kind:"transfer",amount:plan.amount,at:plan.nextAt,planId:plan.id,planSlot:slotKey,
+          account:{id:src.item.id,name:src.path},
+          to:{id:dst.item.id,name:dst.path},
+          note:plan.note ? plan.note + "（定投）" : "定投"
+        },touched);
+        const livePlan = active.cashbook.plans.find(p => p.id === planId);
+        livePlan.doneCount += 1;
+        delete livePlan.lastError;
+        if (livePlan.repeatMode === "custom" && livePlan.totalCount !== null && livePlan.doneCount >= livePlan.totalCount) {
+          livePlan.active = false;
+          livePlan.stopReason = "completed";
+          livePlan.endedAt = livePlan.nextAt;
+        } else {
+          livePlan.nextAt = nextDcaTime(livePlan.nextAt,livePlan.freq,livePlan.day);
         }
+        changed = true;
+      } catch {
+        Object.assign(active,stepSnap);
+        touched.clear();
+        stepTouched.forEach(id => touched.add(id));
+        break;
       }
     }
-    if (changed) saveBook({plans:updated});
+    return changed;
+  }
+  function runDuePlans() {
+    const plans = record().cashbook.plans;
+    if (!Array.isArray(plans) || !plans.length) return false;
+    const now = Date.now();
+    const hasDue = plans.some(p => p.active && p.nextAt <= now);
+    if (!hasDue) return false;
+    const next = copy(state), active = next[state.mode], touched = new Set();
+    let changed = false;
+    const planIds = active.cashbook.plans.map(p => p.id);
+    for (const planId of planIds) {
+      if (runDueForPlanOnDraft(active,planId,touched,now)) changed = true;
+    }
+    if (!changed) return false;
+    try {
+      commitBooks(next,touched);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function formatShortDateTime(ms) {
+    const d = new Date(ms);
+    return (d.getMonth() + 1) + "月" + d.getDate() + "日 " + pad2(d.getHours()) + ":" + pad2(d.getMinutes());
+  }
+  function planCycleText(plan) {
+    return plan.freq === "daily" ? "每天（工作日）" : dcaCycleLabel(plan.freq,plan.day);
+  }
+  function planProgressText(plan) {
+    if (plan.repeatMode === "custom" && plan.totalCount) return "已执行 " + plan.doneCount + " / " + plan.totalCount + " 次";
+    return "已执行 " + plan.doneCount + " 次 · 永久";
+  }
+  function renderDcaPlans() {
+    const listView = el("dca-plans-list-view");
+    const billsView = el("dca-plan-bills-view");
+    if (!listView || !billsView) return;
+    const active = activeDcaPlans();
+    if (viewingPlanId) {
+      const plan = (record().cashbook.plans || []).find(p => p.id === viewingPlanId);
+      if (!plan) { viewingPlanId = null; }
+      else {
+        listView.hidden = true;
+        billsView.hidden = false;
+        const st = planStatus(plan);
+        const issue = st === "active" ? planIssue(plan) : "";
+        const footSummary = st === "active" ?
+          (issue ? '<span class="dca-plan-error">' + escapeHtml(issue) + '</span>' : "下次记账：" + escapeHtml(formatShortDateTime(plan.nextAt))) :
+          st === "ended_locked" ? "已结束" :
+          st === "completed_grace" ? "已到期（可编辑增加次数继续）" : "已暂停";
+        el("dca-plan-summary").innerHTML =
+          '<div class="dca-plan-top"><span class="dca-plan-route">' + escapeHtml(plan.account.name) + ' → ' + escapeHtml(plan.to.name) +
+          '</span><strong class="dca-plan-amount">' + money(plan.amount) + '</strong></div>' +
+          '<div class="dca-plan-meta"><span class="dca-plan-tag' + (st === "active" ? "" : " stopped") + '">' + escapeHtml(planCycleText(plan)) + '</span><span>' +
+          escapeHtml(planProgressText(plan)) + '</span></div>' +
+          '<div class="dca-plan-next"><span>' + footSummary + '</span>' +
+          (plan.note ? '<span>备注：' + escapeHtml(plan.note) + '</span>' : '') + '</div>';
+        const allEntries = entries();
+        const indexes = new Map(allEntries.map((row,i) => [row,i]));
+        const matched = allEntries.filter(row => row.planId === plan.id).sort((a,b) => b.at - a.at);
+        const validSet = new Set(matched.map(r => r.id));
+        for (const id of [...dcaSelectedBillIds]) {
+          if (!validSet.has(id)) dcaSelectedBillIds.delete(id);
+        }
+        if (!matched.length && dcaBillBatching) dcaBillBatching = false;
+        const batchBtn = el("dca-bill-batch-btn");
+        if (batchBtn) {
+          batchBtn.hidden = !matched.length;
+          batchBtn.setAttribute("aria-pressed",String(dcaBillBatching));
+        }
+        billsView.classList.toggle("dca-bill-batching",dcaBillBatching);
+        const batchBar = el("dca-bill-batch-bar");
+        if (batchBar) batchBar.hidden = !dcaBillBatching;
+        const listEl = el("dca-plan-bills-list");
+        const emptyEl = el("dca-plan-bills-empty");
+        const legacyNotice = "有 " + plan.legacyUnlinked + " 次旧版定投未关联账单，请在月账单中查看历史记录。";
+        if (matched.length) {
+          if (plan.legacyUnlinked) {
+            const notice = document.createElement("div");
+            notice.className = "dca-plan-next";
+            notice.textContent = legacyNotice;
+            el("dca-plan-summary").append(notice);
+          }
+          const byDay = new Map();
+          for (const row of matched) {
+            const key = local(new Date(row.at)).slice(0,10);
+            if (!byDay.has(key)) byDay.set(key,[]);
+            byDay.get(key).push(row);
+          }
+          let html = "";
+          for (const [day,items] of byDay) {
+            const d = new Date(day + "T12:00");
+            html += '<section class="bk-day"><h3>' + d.getFullYear() + '年' + (d.getMonth() + 1) + '月' + d.getDate() + '日　周' + "日一二三四五六"[d.getDay()] + '</h3><div class="card">';
+            for (const row of items) {
+              const path = row.account.name + (row.to ? " → " + row.to.name : "");
+              const selected = dcaSelectedBillIds.has(row.id);
+              html += '<button class="bk-line' + (selected ? " selected" : "") + '" data-bill="' + indexes.get(row) + '" data-bill-id="' + row.id + '">' +
+                '<span class="dca-bill-check" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-6.5"/></svg></span>' +
+                badge(row.categoryId,row.kind) +
+                '<span><strong>' + escapeHtml(categoryInfo(row.kind,row.categoryId).name) + '</strong><b class="bk-' + row.kind + '">' + money(row.amount) + '</b>' +
+                '<small>' + local(new Date(row.at)).slice(11) + ' · ' + escapeHtml(path) + '</small>' +
+                (row.note ? '<small>' + escapeHtml(row.note) + '</small>' : '') + '</span></button>';
+            }
+            html += '</div></section>';
+          }
+          listEl.innerHTML = html;
+          emptyEl.hidden = true;
+        } else {
+          listEl.innerHTML = "";
+          const fd = new Date(plan.nextAt);
+          el("dca-plan-bills-empty-text").textContent =
+            plan.legacyUnlinked > 0 ? legacyNotice :
+            st === "ended_locked" ? "该定投已结束，暂无关联账单记录" :
+            st === "completed_grace" ? "该定投已到期，暂无关联账单记录" :
+            st === "paused" ? "该定投已暂停，暂无关联账单记录" :
+            "尚未产生定投账单，将于 " + (fd.getMonth() + 1) + "月" + fd.getDate() + "日 开始记账";
+          emptyEl.hidden = false;
+        }
+        syncDcaBatchBar(matched.length);
+        return;
+      }
+    }
+    listView.hidden = false;
+    billsView.hidden = true;
+    const listEl = el("dca-plans-list");
+    const emptyEl = el("dca-plans-empty");
+    const allPlans = record().cashbook.plans || [];
+    const stopped = allPlans.filter(p => !p.active);
+    if (!active.length && !stopped.length) {
+      listEl.innerHTML = "";
+      emptyEl.hidden = false;
+      return;
+    }
+    emptyEl.hidden = true;
+    const renderCard = plan => {
+      const st = planStatus(plan);
+      const issue = st === "active" ? planIssue(plan) : "";
+      const tagText = st === "active" ? planCycleText(plan) :
+        st === "ended_locked" ? "已结束 · " + planCycleText(plan) :
+        st === "completed_grace" ? "已到期 · " + planCycleText(plan) :
+        "已暂停 · " + planCycleText(plan);
+      const footText = st === "active" ?
+        (issue ? '<span class="dca-plan-error">' + escapeHtml(issue) + '</span>' : "下次记账：" + escapeHtml(formatShortDateTime(plan.nextAt))) :
+        st === "ended_locked" ? "定投已结束，可长按编辑重新开始" :
+        st === "completed_grace" ? "已到期，可长按编辑增加次数继续" :
+        "定投已暂停，可长按编辑继续";
+      return '<article class="card dca-plan-card' + (st === "active" ? "" : " stopped") + '" data-plan-id="' + plan.id + '" tabindex="0">' +
+        '<div class="dca-plan-top"><span class="dca-plan-route">' + escapeHtml(plan.account.name) + ' → ' + escapeHtml(plan.to.name) +
+        '</span><strong class="dca-plan-amount">' + money(plan.amount) + '</strong></div>' +
+        '<div class="dca-plan-meta"><span class="dca-plan-tag' + (st === "active" ? "" : " stopped") + '">' +
+        escapeHtml(tagText) + '</span><span>' +
+        escapeHtml(planProgressText(plan)) + '</span></div>' +
+        '<div class="dca-plan-next"><span>' + footText + '</span>' +
+        (plan.note ? '<span>' + escapeHtml(plan.note) + '</span>' : '') + '</div>' +
+      '</article>';
+    };
+    listEl.innerHTML =
+      active.map(renderCard).join("") +
+      (stopped.length ? '<h3 class="dca-section-title">已停止 / 已结束的定投</h3>' + stopped.map(renderCard).join("") : "");
+  }
+  function setDcaBillBatchMode(on) {
+    dcaBillBatching = Boolean(on);
+    if (!dcaBillBatching) dcaSelectedBillIds.clear();
+    renderDcaPlans();
+  }
+  function syncDcaBatchBar(totalCount) {
+    const count = dcaSelectedBillIds.size;
+    const allBox = el("dca-batch-all");
+    const countEl = el("dca-batch-count");
+    const editBtn = el("dca-batch-edit");
+    const delBtn = el("dca-batch-delete");
+    if (allBox) {
+      allBox.checked = totalCount > 0 && count === totalCount;
+      allBox.indeterminate = count > 0 && count < totalCount;
+    }
+    if (countEl) countEl.textContent = "已选 " + count + " 项";
+    if (editBtn) editBtn.disabled = count === 0;
+    if (delBtn) delBtn.disabled = count === 0;
+  }
+  function openDcaPlans() {
+    runDuePlans();
+    viewingPlanId = null;
+    dcaBillBatching = false;
+    dcaSelectedBillIds.clear();
+    renderDcaPlans();
+    showPage("dcaPlans");
+  }
+  function deleteDcaPlan(planId) {
+    if (!window.confirm("确定删除这项定投计划？已记账的历史账单会保留。")) return;
+    const plans = (record().cashbook.plans || []).filter(p => p.id !== planId);
+    if (!saveBook({plans})) return;
+    if (viewingPlanId === planId) viewingPlanId = null;
+    renderDcaPlans();
+    notify("已删除定投计划");
+  }
+  function openPlanCardMenu(card) {
+    const planId = card?.dataset.planId;
+    const plan = (record().cashbook.plans || []).find(p => p.id === planId);
+    if (!plan || typeof openFloatingCardMenu !== "function") return;
+    const specs = [
+      {
+        action:"edit",label:"编辑",dx:-58,dyAbove:-96,dyBelow:24,delay:0,
+        svg:'<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>'
+      },
+      {
+        action:"delete",label:"删除",dx:58,dyAbove:-96,dyBelow:24,delay:45,
+        svg:'<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6m4-6v6"/>'
+      }
+    ];
+    openFloatingCardMenu(card,specs,action => {
+      if (action === "edit") openEditPlan(plan);
+      else if (action === "delete") deleteDcaPlan(plan.id);
+    },"定投快捷操作");
+  }
+  function bindDcaPlansPage() {
+    const billsPage = el("bills-page");
+    if (billsPage) {
+      billsPage.addEventListener("click",event => {
+        if (event.target.closest("[data-open-dca-plans]")) openDcaPlans();
+      });
+    }
+    const backBtn = el("dca-plans-back");
+    if (backBtn) backBtn.onclick = () => { showPage("bills"); renderBills(); };
+    const billsBack = el("dca-plan-bills-back");
+    if (billsBack) billsBack.onclick = () => {
+      dcaBillBatching = false;
+      dcaSelectedBillIds.clear();
+      viewingPlanId = null;
+      renderDcaPlans();
+    };
+    const batchBtn = el("dca-bill-batch-btn");
+    if (batchBtn) batchBtn.onclick = () => setDcaBillBatchMode(!dcaBillBatching);
+    const batchCancel = el("dca-batch-cancel");
+    if (batchCancel) batchCancel.onclick = () => setDcaBillBatchMode(false);
+    const batchAll = el("dca-batch-all");
+    if (batchAll) {
+      batchAll.onchange = () => {
+        const matched = viewingPlanId ? entries().filter(r => r.planId === viewingPlanId) : [];
+        if (batchAll.checked) matched.forEach(r => dcaSelectedBillIds.add(r.id));
+        else dcaSelectedBillIds.clear();
+        renderDcaPlans();
+      };
+    }
+    const batchEditBtn = el("dca-batch-edit");
+    if (batchEditBtn) {
+      batchEditBtn.onclick = () => {
+        if (!dcaSelectedBillIds.size) return;
+        const rows = entries().filter(r => dcaSelectedBillIds.has(r.id)).sort((a,b) => b.at - a.at);
+        if (rows.length) openBatchEditBills(rows);
+      };
+    }
+    const addPlanBtn = el("dca-plans-add");
+    if (addPlanBtn) addPlanBtn.onclick = () => openNewDca();
+    const emptyAddBtn = el("dca-plans-empty-add");
+    if (emptyAddBtn) emptyAddBtn.onclick = () => openNewDca();
+    const batchDeleteBtn = el("dca-batch-delete");
+    if (batchDeleteBtn) {
+      batchDeleteBtn.onclick = () => {
+        const ids = [...dcaSelectedBillIds];
+        if (!ids.length) return;
+        if (!window.confirm("确定删除已选的 " + ids.length + " 笔定投账单？账户余额将还原，定投已执行次数与到期日期会同步更新。")) return;
+        try {
+          const next = copy(state), active = next[state.mode], touched = new Set();
+          const affectedPlans = new Set();
+          let deleted = 0;
+          for (const id of ids) {
+            const live = active.cashbook.entries.find(r => r.id === id);
+            if (!live) continue;
+            if (live.planId) affectedPlans.add(live.planId);
+            applyPost(active,live,null,touched);
+            deleted++;
+          }
+          affectedPlans.forEach(pid => syncPlanAfterBillDeleteOnDraft(active,pid));
+          commitBooks(next,touched);
+          setDcaBillBatchMode(false);
+          notify("已删除 " + deleted + " 笔定投账单");
+        } catch (err) {
+          notify(err?.message || "删除失败，余额未变动");
+        }
+      };
+    }
+    const planBillsList = el("dca-plan-bills-list");
+    if (planBillsList) {
+      planBillsList.addEventListener("click",event => {
+        const btn = event.target.closest("[data-bill]");
+        if (!btn) return;
+        if (dcaBillBatching) {
+          const id = btn.dataset.billId;
+          if (!id) return;
+          if (dcaSelectedBillIds.has(id)) dcaSelectedBillIds.delete(id);
+          else dcaSelectedBillIds.add(id);
+          btn.classList.toggle("selected",dcaSelectedBillIds.has(id));
+          const total = viewingPlanId ? entries().filter(r => r.planId === viewingPlanId).length : 0;
+          syncDcaBatchBar(total);
+          return;
+        }
+        openEntry(entries()[btn.dataset.bill]);
+      });
+    }
+    const listEl = el("dca-plans-list");
+    if (!listEl) return;
+    let planPress = null, suppressPlanClick = false;
+    const clearPlanPress = () => {
+      if (!planPress) return;
+      clearTimeout(planPress.pressTimer);
+      clearTimeout(planPress.timer);
+      planPress.card.classList.remove("pressing");
+      planPress = null;
+    };
+    listEl.addEventListener("selectstart",event => { if (page === "dcaPlans") event.preventDefault(); });
+    listEl.addEventListener("dragstart",event => { if (page === "dcaPlans") event.preventDefault(); });
+    listEl.addEventListener("pointerdown",event => {
+      if (page !== "dcaPlans") return;
+      if (!event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return;
+      const card = event.target.closest(".dca-plan-card");
+      if (!card) return;
+      suppressPlanClick = false;
+      clearPlanPress();
+      const info = {card,id:event.pointerId,x:event.clientX,y:event.clientY,pressTimer:0,timer:0};
+      info.pressTimer = setTimeout(() => {
+        if (planPress !== info) return;
+        card.classList.add("pressing");
+      },85);
+      info.timer = setTimeout(() => {
+        if (planPress !== info) return;
+        planPress = null;
+        card.classList.remove("pressing");
+        suppressPlanClick = true;
+        openPlanCardMenu(card);
+      },220);
+      planPress = info;
+    });
+    window.addEventListener("pointermove",event => {
+      if (!planPress || event.pointerId !== planPress.id) return;
+      if (Math.hypot(event.clientX - planPress.x,event.clientY - planPress.y) > 10) clearPlanPress();
+    },{passive:true});
+    window.addEventListener("pointerup",event => {
+      if (planPress && event.pointerId === planPress.id) clearPlanPress();
+    },{passive:true});
+    window.addEventListener("pointercancel",event => {
+      if (planPress && event.pointerId === planPress.id) clearPlanPress();
+    },{passive:true});
+    listEl.addEventListener("click",event => {
+      if (suppressPlanClick) { suppressPlanClick = false; return; }
+      const card = event.target.closest(".dca-plan-card");
+      if (!card) return;
+      runDuePlans();
+      viewingPlanId = card.dataset.planId;
+      renderDcaPlans();
+    });
+    listEl.addEventListener("keydown",event => {
+      const card = event.target.closest(".dca-plan-card");
+      if (!card) return;
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        runDuePlans();
+        viewingPlanId = card.dataset.planId;
+        renderDcaPlans();
+      }
+    });
   }
 
   let inlinePickerMode = "";
@@ -1772,6 +3094,10 @@ const bookkeeping = (() => {
     dtDay = Math.min(dtDay,last);
     el("book-date").value = dtYear + "-" + pad2(dtMonth + 1) + "-" + pad2(dtDay) + "T" + pad2(dtHour) + ":" + pad2(dtMinute);
     displayDate();
+    if ((editingPlanId || (kind === "transfer" && dcaEnabled)) && dcaRepeatMode === "custom") {
+      const rangeText = el("book-dca-range-text");
+      if (rangeText) rangeText.textContent = computeDcaRangeText(currentEditingPlan());
+    }
   }
   function renderDtCalendar() {
     const titleEl = el("dt-cal-month-label");
@@ -1884,8 +3210,19 @@ const bookkeeping = (() => {
     yearWheelCtrl.setItems(dtYears,2026);
     monthWheelCtrl.setItems(dtMonths,0);
 
-    datePill.onclick = () => setInlinePicker("date");
-    timePill.onclick = () => setInlinePicker("time");
+    datePill.onclick = () => {
+      if (isEditingLocked()) { notify("定投已结束！"); return; }
+      const ep = currentEditingPlan();
+      if (ep && planStatus(ep) === "paused") {
+        notify("暂停中的定投暂不支持修改起始日期，请先继续定投");
+        return;
+      }
+      setInlinePicker("date");
+    };
+    timePill.onclick = () => {
+      if (isEditingLocked()) { notify("定投已结束！"); return; }
+      setInlinePicker("time");
+    };
     el("dt-cal-prev").onclick = () => {
       dtViewMonth -= 1;
       if (dtViewMonth < 0) { dtViewMonth = 11; dtViewYear = Math.max(1970,dtViewYear - 1); }
@@ -1910,7 +3247,13 @@ const bookkeeping = (() => {
       renderDtCalendar();
     });
   }
-  return {clean,bind,renderSummary,back,openFor,validBillId,movementTitle,
-    editBill:row => openEntry(row),deleteBill:row => post(row,null)};
+  return {clean,bind,renderSummary,runDuePlans,back,openFor,validBillId,movementTitle,
+    editBill:row => openEntry(row),deleteBill:row => {
+      const pid = row?.planId || null;
+      const next = copy(state), active = next[state.mode], touched = new Set();
+      applyPost(active,row,null,touched);
+      if (pid) syncPlanAfterBillDeleteOnDraft(active,pid);
+      commitBooks(next,touched);
+    }};
 
 })();
