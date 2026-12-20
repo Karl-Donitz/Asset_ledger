@@ -2912,8 +2912,9 @@ const bookkeeping = (() => {
       return;
     }
     if (st === "completed_grace") {
-      notify("若继续定投，请增加重复次数！");
       openEditPlan(livePlan);
+      el("book-error").textContent = "当前已执行 " + livePlan.doneCount + " 次，若继续定投请增加重复次数。";
+      notify("若继续定投，请增加重复次数！");
       return;
     }
     if (st === "active") {
@@ -2928,13 +2929,15 @@ const bookkeeping = (() => {
     if (!validPositionId(livePlan.account?.id) || !list.has(livePlan.account.id) ||
         !validPositionId(livePlan.to?.id) || !list.has(livePlan.to.id) ||
         livePlan.account.id === livePlan.to.id) {
-      notify("原定投账户已失效，请先编辑重新选择");
       openEditPlan(livePlan);
+      el("book-error").textContent = "原定投账户已失效，请重新选择转出和转入账户。";
+      notify("原定投账户已失效，请先编辑重新选择");
       return;
     }
     if (livePlan.repeatMode === "custom" && livePlan.totalCount !== null && livePlan.doneCount >= livePlan.totalCount) {
-      notify("若继续定投，请增加重复次数！");
       openEditPlan(livePlan);
+      el("book-error").textContent = "当前已执行 " + livePlan.doneCount + " 次，若继续定投请增加重复次数。";
+      notify("若继续定投，请增加重复次数！");
       return;
     }
     const clampedDay = clampDcaDay(livePlan.freq,livePlan.day);

@@ -539,18 +539,18 @@ body[data-page="assets"] .main { padding-bottom:calc(var(--asset-nav-offset, 74p
 }
 .card-menu-action {
   position:fixed; display:flex; flex-direction:column; align-items:center; gap:6px;
-  padding:0; border:0; background:none; color:#fff; pointer-events:auto;
+  padding:0; border:0; background:none; color:#fff; pointer-events:none;
   transform-origin:center center; will-change:transform,opacity;
   transform:translate3d(var(--from-x,0px), var(--from-y,64px), 0) scale(.34);
   opacity:0;
   transition:transform .29s cubic-bezier(.22,1.38,.36,1) var(--delay,0ms),opacity .17s ease var(--delay,0ms);
 }
 .card-menu-stage.open .card-menu-action {
-  transform:translate3d(0,0,0) scale(1); opacity:1;
+  transform:translate3d(0,0,0) scale(1); opacity:1; pointer-events:auto;
 }
 .card-menu-stage.closing .card-menu-action {
   transform:translate3d(var(--from-x,0px), var(--from-y,64px), 0) scale(.42);
-  opacity:0;
+  opacity:0; pointer-events:none;
   transition:transform .16s cubic-bezier(.4,0,.2,1),opacity .14s ease;
 }
 .card-menu-orb {
@@ -652,7 +652,7 @@ body[data-page="assets"] .main { padding-bottom:calc(var(--asset-nav-offset, 74p
 }
 @media(prefers-reduced-motion:reduce) {
   #asset-toolbar,#asset-toolbar > button,.amount-row,.amount-row .fold-button::after,
-  .card-menu-backdrop,.card-menu-clone,.card-menu-action,.card-menu-orb,.card-menu-arrow,.card-menu-hint-pill { transition:none }
+  .card-menu-backdrop,.card-menu-clone,.card-menu-action,.card-menu-orb,.card-menu-label,.card-menu-arrow,.card-menu-hint-pill { transition:none }
   .card-menu-arrow-inner { animation:none }
   .amount-form.mode-anim .amount-row,.amount-form.managing.mode-anim .amount-row-tools,.amount-form:not(.managing).mode-anim .position-meter { animation:none }
 }
@@ -3560,11 +3560,32 @@ function syncAssetToolbar() {
   toolbar.classList.toggle("floating", floating);
 }
 window.addEventListener("scroll",() => { if (page==="assets") syncAssetToolbar(); },{passive:true});
+function dismissCardMenuForViewportChange(force = false) {
+  if (!cardMenuState && !cardMenuClosing && !cardPress) return;
+  if (!force && cardMenuState && Math.abs(window.innerWidth - cardMenuState.vw) <= 2 && Math.abs(window.innerHeight - cardMenuState.vh) <= 2) return;
+  if (typeof clearCardPress === "function") clearCardPress();
+  if (typeof setCardMenuHover === "function") setCardMenuHover(null);
+  if (typeof closeCardMenu === "function") {
+    closeCardMenu();
+    finishCardMenuClose();
+  }
+}
 window.addEventListener("resize",() => {
+  dismissCardMenuForViewportChange(false);
   scheduleDashboardFit();
 });
 window.visualViewport?.addEventListener("resize",() => {
+  dismissCardMenuForViewportChange(false);
   scheduleDashboardFit();
+});
+window.addEventListener("orientationchange",() => {
+  dismissCardMenuForViewportChange(true);
+});
+document.addEventListener("visibilitychange",() => {
+  if (document.hidden) dismissCardMenuForViewportChange(true);
+});
+window.addEventListener("blur",() => {
+  dismissCardMenuForViewportChange(true);
 });
 document.fonts?.ready.then(() => { scheduleDashboardFit(); });
 
@@ -4322,12 +4343,17 @@ function isInsideCardMenuTarget(target) {
   return !!(target && target.closest && target.closest(".card-menu-clone, .card-menu-action"));
 }
 
+function isCardMenuKeyboardClick(event) {
+  return event.detail === 0 && event.clientX === 0 && event.clientY === 0 &&
+    Boolean(document.activeElement && document.activeElement === event.target?.closest?.("button"));
+}
+
 function shouldIgnoreMenuDismissClick() {
   if (!cardMenuState) return true;
   const now = performance.now();
   if (now < cardMenuState.shieldUntil) return true;
   if (!cardMenuState.originReleased) return true;
-  if (now < cardMenuState.suppressOriginClickUntil) {
+  if (!cardMenuState.hasNewPointerPress && now < cardMenuState.suppressOriginClickUntil) {
     cardMenuState.suppressOriginClickUntil = 0;
     return true;
   }
@@ -4361,44 +4387,27 @@ function setCardMenuHover(nextAction) {
 
 function updateCardMenuHover(px, py) {
   if (!cardMenuState || cardMenuState.originReleased || !cardMenuState.actions?.length) return;
-  const startX = cardMenuState.originX;
-  const startY = cardMenuState.originY;
-  const dx = px - startX;
-  const dy = py - startY;
-  const moved = Math.hypot(dx, dy);
-  let bestDirect = null, bestDirectDist = 48;
+  const r = cardMenuState.cardRect;
+  const insideCard = r && px >= r.left && px <= r.right && py >= r.top && py <= r.bottom;
+  let bestAction = null, bestDist = Infinity;
   for (const item of cardMenuState.actions) {
     const d = Math.hypot(px - item.cx, py - item.cy);
-    if (d <= bestDirectDist) {
-      bestDirectDist = d;
-      bestDirect = item.action;
+    if (d < bestDist) {
+      bestDist = d;
+      bestAction = item.action;
     }
   }
-  if (bestDirect) {
-    setCardMenuHover(bestDirect);
+  // 卡片内部与中心为安全取消区，未离开卡片时不触发按钮选中
+  if (insideCard && bestDist > 30) {
+    setCardMenuHover(null);
     return;
   }
-  const towardOrbs = cardMenuState.openBelow ? dy > 14 : dy < -14;
-  if (moved >= 26 && towardOrbs) {
-    let bestAction = null, bestScore = Infinity;
-    for (const item of cardMenuState.actions) {
-      const d = Math.hypot(px - item.cx, py - item.cy);
-      const ox = item.cx - startX;
-      const oy = item.cy - startY;
-      const oLen = Math.hypot(ox, oy) || 1;
-      const cos = (dx * ox + dy * oy) / (moved * oLen);
-      if (d <= 78 || (moved >= 34 && cos >= 0.89)) {
-        const score = d - cos * 28;
-        if (score < bestScore) {
-          bestScore = score;
-          bestAction = item.action;
-        }
-      }
-    }
+  // 仅在按钮周边有界区域内放大高亮并可松手触发，远离或越过按钮自动取消
+  if (bestDist <= 56) {
     setCardMenuHover(bestAction);
-    return;
+  } else {
+    setCardMenuHover(null);
   }
-  setCardMenuHover(null);
 }
 
 function createGuideArrowEl(cx, cy, tx, ty, delayMs) {
@@ -4457,15 +4466,33 @@ function ensureCardMenuDom() {
     }
     if (!cardMenuState) return;
     const now = performance.now();
+    // 捕获阶段优先拦截源自长按手指的合成 click（含可能误落在刚展开按钮上的 click），放行键盘激活与独立二次点击
+    if (event.type === "click" && !isCardMenuKeyboardClick(event)) {
+      const fromOrigin =
+        (cardMenuState.originPointerId != null && event.pointerId === cardMenuState.originPointerId) ||
+        !cardMenuState.originReleased ||
+        (!cardMenuState.hasNewPointerPress && now < cardMenuState.suppressOriginClickUntil);
+      if (fromOrigin) {
+        if (event.cancelable) event.preventDefault();
+        event.stopPropagation();
+        cardMenuState.suppressOriginClickUntil = 0;
+        return;
+      }
+    }
+    if (event.type === "pointerdown" && cardMenuState.originReleased) {
+      const onActionBtn = Boolean(event.target && event.target.closest && event.target.closest(".card-menu-action"));
+      if (onActionBtn || now >= cardMenuState.shieldUntil) {
+        cardMenuState.hasNewPointerPress = true;
+        cardMenuState.suppressOriginClickUntil = 0;
+        cardMenuState.originPointerId = null;
+      }
+    }
     if (now < cardMenuState.shieldUntil) {
       if (!isInsideCardMenuTarget(event.target)) {
         if (event.cancelable) event.preventDefault();
         event.stopPropagation();
       }
       return;
-    }
-    if (event.type === "pointerdown" && cardMenuState.originReleased) {
-      cardMenuState.suppressOriginClickUntil = 0;
     }
   };
   document.addEventListener("touchstart", shieldOutside, { passive: false, capture: true });
@@ -4517,7 +4544,11 @@ function openFloatingCardMenu(row, specs, onAction, label = "快捷操作", orig
   const minEdge = specs.length <= 2 ? 96 : 118;
   const cx = Math.min(vw - minEdge, Math.max(minEdge, rect.left + rect.width / 2));
   const cy = rect.top + rect.height / 2;
-  const openBelow = rect.top < 142 && (vh - rect.bottom) > 142;
+  const spaceAbove = rect.top;
+  const spaceBelow = vh - rect.bottom;
+  const openBelow = spaceAbove < 142 && (spaceBelow > 142 || spaceBelow > spaceAbove);
+  const availSpace = openBelow ? spaceBelow : spaceAbove;
+  const compactY = availSpace < 126 ? Math.max(0.55, availSpace / 126) : 1;
   const originPointerId = typeof originPress === "object" && originPress !== null ? originPress.id : originPress;
   const originX = typeof originPress === "object" && originPress !== null && Number.isFinite(originPress.x) ? originPress.x : cx;
   const originY = typeof originPress === "object" && originPress !== null && Number.isFinite(originPress.y) ? originPress.y : cy;
@@ -4555,8 +4586,9 @@ function openFloatingCardMenu(row, specs, onAction, label = "快捷操作", orig
     btn.className = "card-menu-action";
     btn.dataset.cardAction = item.action;
     btn.style.width = orbW + "px";
-    const targetLeft = cx + item.dx - orbW / 2;
-    const targetTop = (openBelow ? rect.bottom : rect.top) + (openBelow ? item.dyBelow : item.dyAbove);
+    const targetLeft = Math.max(8, Math.min(vw - orbW - 8, cx + item.dx - orbW / 2));
+    const rawOffset = openBelow ? Math.round(item.dyBelow * compactY) : Math.round(item.dyAbove * compactY);
+    const targetTop = Math.max(14, Math.min(vh - 86, (openBelow ? rect.bottom : rect.top) + rawOffset));
     const orbCx = targetLeft + orbW / 2;
     const orbCy = targetTop + 28;
     btn.style.left = targetLeft + "px";
@@ -4568,6 +4600,7 @@ function openFloatingCardMenu(row, specs, onAction, label = "快捷操作", orig
       item.svg + '</svg></span><span class="card-menu-label">' + item.label + '</span>';
     btn.addEventListener("click", event => {
       event.stopPropagation();
+      if (!cardMenuState || cardMenuClosing) return;
       closeCardMenu(() => onAction(item.action));
     });
     const arrow = showGuideArrows ? createGuideArrowEl(cx, cy, orbCx, orbCy, item.delay) : null;
@@ -4581,7 +4614,8 @@ function openFloatingCardMenu(row, specs, onAction, label = "快捷操作", orig
     hint.className = "card-menu-hint-pill";
     hint.setAttribute("aria-hidden", "true");
     hint.textContent = "按住拖向图标，松手即可进入";
-    const hintTop = openBelow ? Math.max(16, rect.top - 40) : Math.min(vh - 96, rect.bottom + 14);
+    const rawHintTop = openBelow ? rect.top - 40 : rect.bottom + 14;
+    const hintTop = Math.max(12, Math.min(vh - 44, rawHintTop));
     hint.style.top = Math.round(hintTop) + "px";
     cardMenuStage.append(hint);
   }
@@ -4604,8 +4638,12 @@ function openFloatingCardMenu(row, specs, onAction, label = "快捷操作", orig
     originPointerId,
     originX,
     originY,
+    cardRect: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, cx, cy },
+    vw,
+    vh,
     openBelow,
     originReleased: originPointerId == null,
+    hasNewPointerPress: originPointerId == null,
     suppressOriginClickUntil: 0,
     hoveredAction: null,
     actions: actionItems,
@@ -4698,10 +4736,11 @@ function handleCardPointerRelease(event) {
     if (!isCancel) updateCardMenuHover(event.clientX, event.clientY);
     const picked = !isCancel ? cardMenuState.hoveredAction : null;
     const onAction = cardMenuState.onAction;
+    setCardMenuHover(null);
     cardMenuState.originReleased = true;
-    cardMenuState.suppressOriginClickUntil = performance.now() + 350;
+    cardMenuState.hasNewPointerPress = false;
+    cardMenuState.suppressOriginClickUntil = performance.now() + 450;
     if (picked && onAction) {
-      setCardMenuHover(null);
       closeCardMenu(() => onAction(picked));
     }
   }
