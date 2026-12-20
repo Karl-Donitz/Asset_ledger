@@ -7,8 +7,8 @@ function openMovementHistory(category, item, trigger) {
   movementHistory = {
     category,itemId:item?.id,scope:item?.name ?? byId[category]?.name ?? "全部分类",
     origin:page,scroll:window.scrollY,
-    returnId:trigger.id,
-    returnData:Object.entries(trigger.dataset).find(([key]) => key === "history" || key === "itemHistory")
+    returnId:trigger?.id || "",
+    returnData:trigger ? Object.entries(trigger.dataset).find(([key]) => key === "history" || key === "itemHistory" || key === "details") : null
   };
   showPage("history");
   renderMovementHistory();
@@ -16,13 +16,14 @@ function openMovementHistory(category, item, trigger) {
 }
 
 function backFromMovementHistory() {
+  if (!movementHistory) return;
   const {origin,scroll,returnId,returnData} = movementHistory;
   movementHistory = null;
   setHistoryRow(null);
   showPage(origin);
   window.scrollTo(0,scroll);
-  const key = returnData?.[0] === "itemHistory" ? "item-history" : "history";
-  const trigger = returnId ? el(returnId) : document.querySelector('[data-' + key + '="' + returnData[1] + '"]');
+  const key = returnData?.[0] === "itemHistory" ? "item-history" : returnData?.[0] === "details" ? "details" : "history";
+  const trigger = returnId ? el(returnId) : (returnData ? document.querySelector('[data-' + key + '="' + returnData[1] + '"]') : null);
   trigger?.focus({preventScroll:true});
 }
 

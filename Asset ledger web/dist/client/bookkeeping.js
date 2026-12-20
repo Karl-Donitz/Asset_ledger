@@ -704,11 +704,29 @@ const bookkeeping = (() => {
     if (id === "book-banner") updateCoverTone(image);
   }
   let draftCover, draftSymbol, crop, imageRequest = 0;
+  // Lay out the entire sample at the banner's size so fonts, wrapping and
+  // padding scale with the photo, even when the dialog is narrower.
+  function syncCoverLayout() {
+    if (picking !== "cover" || el("book-overlay").hidden) return;
+    const {width,height} = el("book-banner").getBoundingClientRect();
+    if (!width || !height) return;
+    const ratio = width / height;
+    const frame = el("book-sample-frame"), sample = el("book-sample");
+    frame.style.maxWidth = width + "px";
+    frame.style.aspectRatio = width + " / " + height;
+    sample.style.width = width + "px";
+    sample.style.height = height + "px";
+    crop.resizeCover(ratio);
+    return ratio;
+  }
   function openCover() {
+    imageRequest++;
     pick(el("book-wallpaper"));
     draftCover = record().cashbook.cover;
+    syncCoverLayout();
     setCover("book-sample",draftCover);
     el("book-image-error").textContent = "";
+    el("book-save-cover").disabled = false;
     summary(el("book-sample-stats"),inMonth(thisMonth()));
   }
   function saveBook(patch) {
@@ -719,6 +737,12 @@ const bookkeeping = (() => {
   }
   function bindArt() {
     crop = bookArt.bindCrop(selectSymbol);
+    new ResizeObserver(syncCoverLayout).observe(el("book-banner"));
+    new ResizeObserver(([entry]) => {
+      const sample = el("book-sample");
+      const width = parseFloat(sample.style.width);
+      if (width && entry.contentRect.width) sample.style.transform = "scale(" + entry.contentRect.width / width + ")";
+    }).observe(el("book-sample-frame"));
     updateCoverTone = bookArt.bindCoverTone(el("book-banner"),el("book-wallpaper"));
     for (const id of ["book-banner","bill-cover","book-sample"]) {
       // Mask fragment identifiers must stay unique even when a page is hidden.
@@ -756,11 +780,26 @@ const bookkeeping = (() => {
       saveButton.disabled = true;
       try {
         const image = await bookArt.readImage(file.files[0]);
-        if (request !== imageRequest || el("book-overlay").hidden) return;
+        if (request !== imageRequest || el("book-overlay").hidden || picking !== (cover ? "cover" : "category")) return;
         if (cover) {
-          draftCover = bookArt.encode(image,true);
-          setCover("book-sample",draftCover);
-        } else crop.open(image);
+          crop.open(image, {
+            mode:"cover",
+            aspect:syncCoverLayout(),
+            returnPanel:el("book-backdrop-editor"),
+            returnFocus:el("book-upload-cover"),
+            onAccept:encoded => {
+              draftCover = encoded;
+              setCover("book-sample",draftCover);
+              el("book-image-error").textContent = "";
+              el("book-save-cover").disabled = false;
+            }
+          });
+        } else crop.open(image, {
+          mode:"icon",
+          returnPanel:el("book-category-editor"),
+          returnFocus:el("book-upload-icon"),
+          onAccept:selectSymbol
+        });
         error.textContent = "";
       } catch (err) {
         if (request === imageRequest) error.textContent = err.message;
@@ -2851,9 +2890,9 @@ const bookkeeping = (() => {
         "已暂停 · " + planCycleText(plan);
       const footText = st === "active" ?
         (issue ? '<span class="dca-plan-error">' + escapeHtml(issue) + '</span>' : "下次记账：" + escapeHtml(formatShortDateTime(plan.nextAt))) :
-        st === "ended_locked" ? "定投已结束，可长按编辑重新开始" :
+        st === "ended_locked" ? "定投已结束，可长按重新开始" :
         st === "completed_grace" ? "已到期，可长按编辑增加次数继续" :
-        "定投已暂停，可长按编辑继续";
+        "定投已暂停，可长按开始或编辑";
       return '<article class="card dca-plan-card' + (st === "active" ? "" : " stopped") + '" data-plan-id="' + plan.id + '" tabindex="0">' +
         '<div class="dca-plan-top"><span class="dca-plan-route">' + escapeHtml(plan.account.name) + ' → ' + escapeHtml(plan.to.name) +
         '</span><strong class="dca-plan-amount">' + money(plan.amount) + '</strong></div>' +
@@ -2903,24 +2942,81 @@ const bookkeeping = (() => {
     renderDcaPlans();
     notify("已删除定投计划");
   }
-  function openPlanCardMenu(card) {
+  function togglePlanFromCardMenu(planId) {
+    const livePlan = (record().cashbook.plans || []).find(p => p.id === planId);
+    if (!livePlan) return;
+    const st = planStatus(livePlan);
+    if (st === "ended_locked") {
+      openRestartPlan(livePlan);
+      return;
+    }
+    if (st === "completed_grace") {
+      openEditPlan(livePlan);
+      el("book-error").textContent = "当前已执行 " + livePlan.doneCount + " 次，若继续定投请增加重复次数。";
+      notify("若继续定投，请增加重复次数！");
+      return;
+    }
+    if (st === "active") {
+      const updatedPlan = {...livePlan,active:false,stopReason:"paused",endedAt:null};
+      const plans = (record().cashbook.plans || []).map(p => p.id === livePlan.id ? updatedPlan : p);
+      if (!saveBook({plans})) return;
+      renderDcaPlans();
+      notify("已暂停定投");
+      return;
+    }
+    const list = accounts(record());
+    if (!validPositionId(livePlan.account?.id) || !list.has(livePlan.account.id) ||
+        !validPositionId(livePlan.to?.id) || !list.has(livePlan.to.id) ||
+        livePlan.account.id === livePlan.to.id) {
+      openEditPlan(livePlan);
+      el("book-error").textContent = "原定投账户已失效，请重新选择转出和转入账户。";
+      notify("原定投账户已失效，请先编辑重新选择");
+      return;
+    }
+    if (livePlan.repeatMode === "custom" && livePlan.totalCount !== null && livePlan.doneCount >= livePlan.totalCount) {
+      openEditPlan(livePlan);
+      el("book-error").textContent = "当前已执行 " + livePlan.doneCount + " 次，若继续定投请增加重复次数。";
+      notify("若继续定投，请增加重复次数！");
+      return;
+    }
+    const clampedDay = clampDcaDay(livePlan.freq,livePlan.day);
+    const nextAt = nextResumeTime(livePlan,livePlan.freq,clampedDay);
+    const updatedPlan = {...livePlan,day:clampedDay,active:true,stopReason:null,endedAt:null,nextAt};
+    delete updatedPlan.lastError;
+    const plans = (record().cashbook.plans || []).map(p => p.id === livePlan.id ? updatedPlan : p);
+    if (!saveBook({plans})) return;
+    runDuePlans();
+    renderDcaPlans();
+    notify("已开始定投");
+  }
+  function openPlanCardMenu(card, originPress = null) {
     const planId = card?.dataset.planId;
     const plan = (record().cashbook.plans || []).find(p => p.id === planId);
     if (!plan || typeof openFloatingCardMenu !== "function") return;
+    const isActive = planStatus(plan) === "active";
+    const vw = window.innerWidth;
+    const spread = Math.min(88,Math.max(70,(vw - 96) / 3));
     const specs = [
       {
-        action:"edit",label:"编辑",dx:-58,dyAbove:-96,dyBelow:24,delay:0,
+        action:"edit",label:"编辑",dx:-spread,dyAbove:-94,dyBelow:24,delay:0,
         svg:'<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>'
       },
       {
-        action:"delete",label:"删除",dx:58,dyAbove:-96,dyBelow:24,delay:45,
+        action:"toggle",label:isActive ? "暂停定投" : "开始定投",dx:0,dyAbove:-116,dyBelow:44,delay:45,
+        svg:isActive
+          ? '<rect x="6" y="4" width="4" height="16" rx="1.2"/><rect x="14" y="4" width="4" height="16" rx="1.2"/>'
+          : '<polygon points="7 4 20 12 7 20 7 4"/>'
+      },
+      {
+        action:"delete",label:"删除",dx:spread,dyAbove:-94,dyBelow:24,delay:90,
         svg:'<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6m4-6v6"/>'
       }
     ];
     openFloatingCardMenu(card,specs,action => {
       if (action === "edit") openEditPlan(plan);
+      else if (action === "toggle") togglePlanFromCardMenu(plan.id);
       else if (action === "delete") deleteDcaPlan(plan.id);
-    },"定投快捷操作");
+    },"定投快捷操作",originPress);
   }
   function bindDcaPlansPage() {
     const billsPage = el("bills-page");
@@ -3030,14 +3126,14 @@ const bookkeeping = (() => {
       info.pressTimer = setTimeout(() => {
         if (planPress !== info) return;
         card.classList.add("pressing");
-      },85);
+      },110);
       info.timer = setTimeout(() => {
         if (planPress !== info) return;
         planPress = null;
         card.classList.remove("pressing");
         suppressPlanClick = true;
-        openPlanCardMenu(card);
-      },220);
+        openPlanCardMenu(card, { id: info.id, x: info.x, y: info.y });
+      },310);
       planPress = info;
     });
     window.addEventListener("pointermove",event => {
