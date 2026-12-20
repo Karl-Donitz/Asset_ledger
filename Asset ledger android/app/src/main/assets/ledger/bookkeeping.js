@@ -409,7 +409,14 @@ const bookkeeping = (() => {
   function cleanPlans(raw,entriesList = []) {
     const out = [];
     const seen = new Set();
-    const legacyPlanIds = new Set();
+    // Old transfers have no plan ID. Even a unique match can be an unrelated
+    // transfer left behind after the actual bill was edited or deleted.
+    const linkedByPlan = new Map();
+    for (const entry of entriesList) {
+      if (!entry.planId) continue;
+      if (!linkedByPlan.has(entry.planId)) linkedByPlan.set(entry.planId,[]);
+      linkedByPlan.get(entry.planId).push(entry);
+    }
     const validFreq = f => f === "weekly" || f === "biweekly" || f === "monthly" || f === "daily";
     for (const item of Array.isArray(raw) ? raw : []) {
       if (!item || typeof item !== "object" || !validFreq(item.freq)) continue;
@@ -432,20 +439,26 @@ const bookkeeping = (() => {
       const stopReason = active ? null :
         reachedLimit ? "completed" :
         item.stopReason === "completed" || item.stopReason === "paused" ? item.stopReason : "paused";
-      let endedAt = Number.isSafeInteger(item.endedAt) && item.endedAt >= 0 ? item.endedAt : null;
-      if (!active && stopReason === "completed" && endedAt === null) {
-        let lastEntryAt = null;
-        for (const e of entriesList) {
-          if (e.planId === id && (lastEntryAt === null || e.at > lastEntryAt)) lastEntryAt = e.at;
-        }
-        endedAt = lastEntryAt ?? nextAt;
-      }
       const nextDate = new Date(nextAt);
       const hasExecTime = typeof item.execTime === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(item.execTime);
       const execTime = hasExecTime ? item.execTime : pad2(nextDate.getHours()) + ":" + pad2(nextDate.getMinutes());
-      const legacyUnlinked = Number.isSafeInteger(item.legacyUnlinked) && item.legacyUnlinked > 0 ? item.legacyUnlinked : 0;
+      const linked = linkedByPlan.get(id) || [];
+      const legacyUnlinked = Math.max(0,doneCount - linked.length);
+      let endedAt = Number.isSafeInteger(item.endedAt) && item.endedAt >= 0 ? item.endedAt : null;
+      if (stopReason === "completed" && endedAt === null) {
+        // 3.1.7 advanced nextAt on creation even when the first post was
+        // final. Later completions left nextAt on the last executed slot.
+        if (doneCount === 1 && totalCount === 1 && !linked.length) {
+          endedAt = startAt;
+        } else {
+          for (const entry of linked) {
+            const slot = slotTimestamp(entry,{execTime});
+            if (endedAt === null || slot > endedAt) endedAt = slot;
+          }
+          endedAt ??= nextAt;
+        }
+      }
       const lastError = text(item.lastError,120);
-      if (!hasExecTime && item.legacyUnlinked === undefined) legacyPlanIds.add(id);
       out.push({
         id,amount:item.amount,account:fromSnap,to:toSnap,note:text(item.note,200),
         freq:item.freq,day:clampDcaDay(item.freq,item.day),repeatMode,totalCount,doneCount,
@@ -453,60 +466,6 @@ const bookkeeping = (() => {
         ...(legacyUnlinked ? {legacyUnlinked} : {}),
         ...(lastError ? {lastError} : {})
       });
-    }
-    // One-time unambiguous migration for pre-3.1.8 plans whose entries lacked planId.
-    // Strictly restrict candidates to already-executed periods (< nextAt) so future or manual transfers are never hijacked.
-    const candidatesByPlan = new Map();
-    const claimCount = new Map();
-    const unlinkedTransfers = entriesList.filter(e => e.kind === "transfer" && !e.planId);
-    const slotTransfersCount = new Map();
-    const slotKeyOf = (fromId,toId,at) => fromId + "/" + toId + "/" + at;
-    for (const e of unlinkedTransfers) {
-      const k = slotKeyOf(e.account.id,e.to?.id || "",e.at);
-      slotTransfersCount.set(k,(slotTransfersCount.get(k) || 0) + 1);
-    }
-    if (unlinkedTransfers.length && legacyPlanIds.size) {
-      for (const plan of out) {
-        if (!legacyPlanIds.has(plan.id)) continue;
-        const linkedCount = entriesList.filter(e => e.planId === plan.id).length;
-        if (plan.doneCount <= linkedCount) continue;
-        const expectedAt = new Set();
-        const isCompleted = !plan.active && plan.stopReason === "completed";
-        let cur = plan.startAt;
-        const maxSlots = Math.min(plan.doneCount,500);
-        for (let i = 0; i < maxSlots; i++) {
-          if (!isCompleted && cur >= plan.nextAt) break;
-          if (isCompleted && plan.endedAt && cur > plan.endedAt) break;
-          expectedAt.add(cur);
-          cur = nextDcaTime(cur,plan.freq,plan.day);
-        }
-        if (!expectedAt.size) continue;
-        const matched = unlinkedTransfers.filter(e =>
-          e.account.id === plan.account.id && e.to?.id === plan.to.id &&
-          e.amount === plan.amount && expectedAt.has(e.at));
-        if (!matched.length) continue;
-        candidatesByPlan.set(plan.id,matched);
-        for (const e of matched) claimCount.set(e.id,(claimCount.get(e.id) || 0) + 1);
-      }
-      for (const plan of out) {
-        const matched = candidatesByPlan.get(plan.id);
-        if (!matched) continue;
-        let linkedCount = entriesList.filter(e => e.planId === plan.id).length;
-        for (const e of matched) {
-          if (linkedCount >= plan.doneCount) break;
-          const totalAtSlot = slotTransfersCount.get(slotKeyOf(plan.account.id,plan.to.id,e.at)) || 0;
-          if (claimCount.get(e.id) !== 1 || totalAtSlot !== 1) continue;
-          e.planId = plan.id;
-          e.planSlot = local(new Date(e.at)).slice(0,10);
-          linkedCount++;
-        }
-      }
-    }
-    for (const plan of out) {
-      const linkedCount = entriesList.filter(e => e.planId === plan.id).length;
-      const missing = Math.max(0,plan.doneCount - linkedCount);
-      if (missing > 0) plan.legacyUnlinked = missing;
-      else delete plan.legacyUnlinked;
     }
     return out;
   }
@@ -976,7 +935,8 @@ const bookkeeping = (() => {
       .filter(e => e.planId === planId)
       .sort((a,b) => slotTimestamp(a,targetPlan) - slotTimestamp(b,targetPlan));
     const doneCount = linked.length + (targetPlan.legacyUnlinked || 0);
-    const firstSlotAt = linked.length ? slotTimestamp(linked[0],targetPlan) : targetPlan.startAt;
+    // Linked bills cover only the post-upgrade part of a legacy plan.
+    const firstSlotAt = linked.length && !targetPlan.legacyUnlinked ? slotTimestamp(linked[0],targetPlan) : targetPlan.startAt;
     const lastSlotAt = linked.length ? slotTimestamp(linked[linked.length - 1],targetPlan) : firstSlotAt;
     if (planStatus(targetPlan) === "ended_locked") {
       // Ended & locked plans stay locked even if historical bills are deleted.
@@ -985,7 +945,7 @@ const bookkeeping = (() => {
       });
       return;
     }
-    const nextStartAt = linked.length ? firstSlotAt : (targetPlan.nextAt || targetPlan.startAt);
+    const nextStartAt = linked.length || targetPlan.legacyUnlinked ? firstSlotAt : (targetPlan.nextAt || targetPlan.startAt);
     let nextAt = targetPlan.nextAt;
     let activeFlag = targetPlan.active;
     let stopReason = targetPlan.stopReason ?? (activeFlag ? null : "paused");
@@ -2823,7 +2783,14 @@ const bookkeeping = (() => {
         if (batchBar) batchBar.hidden = !dcaBillBatching;
         const listEl = el("dca-plan-bills-list");
         const emptyEl = el("dca-plan-bills-empty");
+        const legacyNotice = "有 " + plan.legacyUnlinked + " 次旧版定投未关联账单，请在月账单中查看历史记录。";
         if (matched.length) {
+          if (plan.legacyUnlinked) {
+            const notice = document.createElement("div");
+            notice.className = "dca-plan-next";
+            notice.textContent = legacyNotice;
+            el("dca-plan-summary").append(notice);
+          }
           const byDay = new Map();
           for (const row of matched) {
             const key = local(new Date(row.at)).slice(0,10);
@@ -2852,7 +2819,7 @@ const bookkeeping = (() => {
           listEl.innerHTML = "";
           const fd = new Date(plan.nextAt);
           el("dca-plan-bills-empty-text").textContent =
-            plan.legacyUnlinked > 0 ? "该定投有 " + plan.legacyUnlinked + " 笔旧版本历史执行记录未关联账单" :
+            plan.legacyUnlinked > 0 ? legacyNotice :
             st === "ended_locked" ? "该定投已结束，暂无关联账单记录" :
             st === "completed_grace" ? "该定投已到期，暂无关联账单记录" :
             st === "paused" ? "该定投已暂停，暂无关联账单记录" :
