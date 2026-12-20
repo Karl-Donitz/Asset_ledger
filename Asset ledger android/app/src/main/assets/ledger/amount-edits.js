@@ -169,6 +169,7 @@ function replayAmountEdit(undo) {
 }
 
 function closeLedgerSettings() {
+  if (typeof cardMenuState !== "undefined" && cardMenuState) { closeCardMenu(); return true; }
   if (bookkeeping.back()) return true;
   if (page === "changelog") backFromChangelog();
   else if (page === "settings") backFromSettings();

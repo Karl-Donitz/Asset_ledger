@@ -406,7 +406,7 @@ body[data-page="assets"] .main { padding-bottom:calc(var(--asset-nav-offset, 74p
   transform:translateX(-50%);
   bottom:calc(var(--asset-nav-offset, 74px));
   width:min(calc(100% - var(--ui-wrap-px, 22px) * 2), 972px);
-  z-index:5;
+  z-index:3;
   align-items:center;
   flex-wrap:nowrap;
   max-width:none;
@@ -421,6 +421,7 @@ body[data-page="assets"] .main { padding-bottom:calc(var(--asset-nav-offset, 74p
   transition:width .24s ease,padding .24s ease,background .24s ease,border-color .24s ease,box-shadow .24s ease,backdrop-filter .24s ease,-webkit-backdrop-filter .24s ease;
 }
 #asset-toolbar.floating {
+  z-index:5;
   width:min(calc(100% - var(--ui-wrap-px, 22px) * 2 + 6px), 978px);
   padding:8px 10px;
   background:rgba(255,255,255,.54);
@@ -516,6 +517,7 @@ body[data-page="assets"] .main { padding-bottom:calc(var(--asset-nav-offset, 74p
   transition:opacity .17s cubic-bezier(.2,.8,.2,1);
 }
 .card-menu-backdrop.open { opacity:1; pointer-events:auto }
+.card-menu-backdrop.shielding { pointer-events:auto }
 .card-menu-stage {
   position:fixed; inset:0; z-index:6; pointer-events:none; touch-action:none;
 }
@@ -559,11 +561,69 @@ body[data-page="assets"] .main { padding-bottom:calc(var(--asset-nav-offset, 74p
   -webkit-backdrop-filter:blur(14px) saturate(160%);
   backdrop-filter:blur(14px) saturate(160%);
   box-shadow:0 5px 16px rgba(10,26,21,.22), inset 1.5px 1.5px 2px rgba(255,255,255,.52), inset -0.5px -0.5px 1.5px rgba(255,255,255,.12);
-  transition:transform .14s ease,background .14s ease;
+  transition:transform .18s cubic-bezier(.22,1.35,.36,1),background .16s ease,border-color .16s ease,box-shadow .18s ease;
 }
 .card-menu-action:active .card-menu-orb { transform:scale(.92); background:rgba(246,250,247,.46) }
+.card-menu-action.hovered .card-menu-orb {
+  transform:scale(1.24);
+  background:linear-gradient(135deg, rgba(255,255,255,.78) 0%, rgba(244,252,247,.52) 48%, rgba(226,244,234,.42) 100%);
+  border-color:rgba(255,255,255,.94);
+  box-shadow:0 0 0 3px rgba(255,255,255,.62), 0 0 20px 4px rgba(255,255,255,.52), 0 8px 22px rgba(10,26,21,.28), inset 1.5px 1.5px 3px rgba(255,255,255,.88);
+}
 .card-menu-orb svg { width:24px; height:24px; fill:none; stroke:#fff; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; filter:drop-shadow(0 1px 2px rgba(10,26,21,.25)) }
-.card-menu-label { font-size:12px; font-weight:620; color:#fff; white-space:nowrap; text-shadow:0 1px 3px rgba(0,0,0,.35) }
+.card-menu-label { font-size:12px; font-weight:620; color:#fff; white-space:nowrap; text-shadow:0 1px 3px rgba(0,0,0,.35); transition:transform .18s cubic-bezier(.22,1.3,.36,1),text-shadow .16s ease }
+.card-menu-action.hovered .card-menu-label { transform:translateY(5px) scale(1.06); text-shadow:0 0 8px rgba(255,255,255,.55), 0 1px 3px rgba(0,0,0,.4) }
+/* 首次长按从卡片中心伸出的三根毛玻璃引导箭头 */
+.card-menu-arrow {
+  position:fixed; height:22px; pointer-events:none;
+  transform-origin:0 50%; will-change:transform,opacity;
+  opacity:0;
+  transform:translate3d(0,-50%,0) rotate(var(--angle,0deg)) translateX(8px) scaleX(.12);
+  filter:drop-shadow(0 2px 6px rgba(14,42,33,.28));
+  transition:transform .34s cubic-bezier(.22,1.25,.36,1) var(--arrow-delay,60ms),opacity .22s ease var(--arrow-delay,60ms);
+}
+.card-menu-stage.open .card-menu-arrow {
+  opacity:.92;
+  transform:translate3d(0,-50%,0) rotate(var(--angle,0deg)) translateX(0) scaleX(1);
+}
+.card-menu-stage.open .card-menu-arrow.dimmed { opacity:.28 }
+.card-menu-stage.open .card-menu-arrow.active { opacity:1; filter:drop-shadow(0 0 8px rgba(255,255,255,.55)) drop-shadow(0 2px 6px rgba(14,42,33,.25)) }
+.card-menu-stage.closing .card-menu-arrow {
+  opacity:0;
+  transform:translate3d(0,-50%,0) rotate(var(--angle,0deg)) translateX(4px) scaleX(.2);
+  transition:transform .14s ease,opacity .12s ease;
+}
+.card-menu-arrow-inner {
+  position:relative; width:100%; height:100%;
+  animation:card-arrow-glide 1.5s ease-in-out infinite;
+  animation-delay:var(--arrow-delay,60ms);
+}
+.card-menu-arrow-glass {
+  position:absolute; inset:0;
+  background:linear-gradient(90deg, rgba(215,235,224,.36) 0%, rgba(242,250,245,.58) 58%, rgba(255,255,255,.82) 100%);
+  -webkit-backdrop-filter:blur(10px) saturate(150%);
+  backdrop-filter:blur(10px) saturate(150%);
+}
+.card-menu-arrow-stroke { position:absolute; inset:0; width:100%; height:100%; overflow:visible }
+@keyframes card-arrow-glide {
+  0%,100% { transform:translateX(0) }
+  50% { transform:translateX(5px) }
+}
+.card-menu-hint-pill {
+  position:fixed; left:50%; pointer-events:none;
+  transform:translate3d(-50%, 6px, 0) scale(.92); opacity:0;
+  padding:5px 12px; border-radius:999px; white-space:nowrap;
+  font-size:11.5px; font-weight:600; letter-spacing:.02em; color:#fff;
+  background:rgba(255,255,255,.24);
+  border:0.75px solid rgba(255,255,255,.45);
+  -webkit-backdrop-filter:blur(12px) saturate(150%);
+  backdrop-filter:blur(12px) saturate(150%);
+  box-shadow:0 4px 14px rgba(10,26,21,.22), inset 0 1px 0 rgba(255,255,255,.45);
+  text-shadow:0 1px 2px rgba(0,0,0,.3);
+  transition:transform .26s cubic-bezier(.22,1.2,.36,1) .12s,opacity .2s ease .12s;
+}
+.card-menu-stage.open .card-menu-hint-pill { opacity:.96; transform:translate3d(-50%, 0, 0) scale(1) }
+.card-menu-stage.closing .card-menu-hint-pill { opacity:0; transform:translate3d(-50%, 4px, 0) scale(.94); transition:transform .12s ease,opacity .12s ease }
 @media(max-width:600px) {
   #amount-groups { --inset:12px; --slot:36px; --more:26px; --step:11px; --stem:3px }
   .amount-face { column-gap:6px }
@@ -592,7 +652,8 @@ body[data-page="assets"] .main { padding-bottom:calc(var(--asset-nav-offset, 74p
 }
 @media(prefers-reduced-motion:reduce) {
   #asset-toolbar,#asset-toolbar > button,.amount-row,.amount-row .fold-button::after,
-  .card-menu-backdrop,.card-menu-clone,.card-menu-action,.card-menu-orb { transition:none }
+  .card-menu-backdrop,.card-menu-clone,.card-menu-action,.card-menu-orb,.card-menu-arrow,.card-menu-hint-pill { transition:none }
+  .card-menu-arrow-inner { animation:none }
   .amount-form.mode-anim .amount-row,.amount-form.managing.mode-anim .amount-row-tools,.amount-form:not(.managing).mode-anim .position-meter { animation:none }
 }
 .form-head-actions .amount-edit-history button { padding:0 }
@@ -1159,24 +1220,65 @@ body[data-page="assets"] .main { padding-bottom:calc(var(--asset-nav-offset, 74p
 body {
   --ui-compact: 0;
   --ui-wrap-px: calc(22px - var(--ui-compact) * 10px);
+  --dash-compact: 0;
+  --dash-fit: 1;
   --dash-header-fit: 1;
+  --dash-frame-px: calc(22px - var(--dash-compact) * 10px);
+  --dash-header-pt: calc(24px - var(--dash-compact) * 14px);
+  --dash-header-pb: calc(20px - var(--dash-compact) * 12px);
 }
 @media (max-width:619px) {
-  body { --ui-wrap-px: calc(14px - var(--ui-compact) * 6px) }
+  body {
+    --ui-wrap-px: calc(14px - var(--ui-compact) * 6px);
+    --dash-frame-px: calc(14px - var(--dash-compact) * 6px);
+    --dash-header-pt: calc(14px - var(--dash-compact) * 8px);
+    --dash-header-pb: calc(13px - var(--dash-compact) * 8px);
+  }
+}
+body:is([data-page="dashboard"],[data-page="assets"]) {
+  --ui-wrap-px: var(--dash-frame-px);
 }
 .wrap { padding-left:var(--ui-wrap-px); padding-right:var(--ui-wrap-px) }
-body[data-dash-header-fit="true"] .header { gap:calc(8px - var(--ui-compact) * 4px) }
-body[data-dash-header-fit="true"] .brand { gap:calc(7px - var(--ui-compact) * 3px); flex:0 1 auto }
+/* 顶部栏统一布局（总览页与资产管理页图标大小、间距与自适应完全同步） */
+body .header {
+  padding-top:var(--dash-header-pt);
+  padding-bottom:var(--dash-header-pb);
+  gap:calc(12px - var(--dash-compact) * 7px);
+}
+body .brand { gap:calc(11px - var(--dash-compact) * 6px); flex:0 1 auto }
+body .brand .logo {
+  width:calc(39px - var(--dash-compact) * 8px);
+  height:calc(39px - var(--dash-compact) * 8px);
+  border-radius:calc(13px - var(--dash-compact) * 3px);
+}
+body #open-settings,
+body #open-import {
+  width:calc(44px - var(--dash-compact) * 8px);
+  height:calc(44px - var(--dash-compact) * 8px);
+  border-radius:calc(11px - var(--dash-compact) * 2px);
+}
+body .mode { gap:calc(9px - var(--dash-compact) * 5px); min-width:0 }
+body .mode-tag { padding:calc(4px - var(--dash-compact) * 2px) calc(8px - var(--dash-compact) * 3px) }
+body .mode .text-button {
+  min-height:calc(40px - var(--dash-compact) * 8px);
+  padding:calc(6px - var(--dash-compact) * 4px) calc(4px - var(--dash-compact) * 2px);
+}
+@media (max-width:619px) {
+  body .header { gap:calc(8px - var(--dash-compact) * 4px) }
+  body .brand { gap:calc(7px - var(--dash-compact) * 3px) }
+  body .mode { gap:calc(5px - var(--dash-compact) * 3px) }
+}
+@media (max-width:400px) {
+  body .header h1 { font-size:calc(18px * var(--dash-fit)) }
+  body .mode { font-size:calc(11px * var(--dash-fit)) }
+}
+body[data-dash-scaled="true"] .header h1 { font-size:calc(18px * var(--dash-fit) + 1px) }
+body[data-dash-scaled="true"] .mode { font-size:calc(11.5px * var(--dash-fit) + .5px) }
 body[data-dash-header-fit="true"] .header h1 { font-size:calc(18px * var(--dash-header-fit)) }
-body[data-dash-header-fit="true"] .mode { font-size:calc(11.5px * var(--dash-header-fit)); gap:calc(5px - var(--ui-compact) * 2px) }
-body[data-dash-header-fit="true"] .mode-tag { padding:calc(4px - var(--ui-compact) * 2px) calc(6px - var(--ui-compact) * 2px) }
+body[data-dash-header-fit="true"] .mode { font-size:calc(11.5px * var(--dash-header-fit)) }
 body[data-dash-header-fit="true"] .brand .logo {
   width:calc(32px * var(--dash-header-fit));
   height:calc(32px * var(--dash-header-fit));
-}
-body[data-dash-header-fit="true"] #open-settings {
-  width:calc(40px - var(--ui-compact) * 4px);
-  height:calc(40px - var(--ui-compact) * 4px);
 }
 /* 资产管理、项目详情、动账、设置、记账、月账单与弹窗的自适应边框留白 */
 #asset-page .form-head { margin-bottom:calc(12px - var(--ui-compact) * 4px); gap:calc(10px - var(--ui-compact) * 4px) }
@@ -1194,16 +1296,10 @@ body[data-dash-header-fit="true"] #open-settings {
 #bill-cover { padding:calc(19px - var(--ui-compact) * 6px) calc(21px - var(--ui-compact) * 7px) }
 #bill-import-page .card { padding:calc(16px - var(--ui-compact) * 4px) }
 .dialog { padding:calc(17px - var(--ui-compact) * 4px) calc(19px - var(--ui-compact) * 6px) calc(19px - var(--ui-compact) * 4px + env(safe-area-inset-bottom, 0px)) }
-/* 首页自适应边框与单屏适配（仅作用于首页总览，不影响其他页面） */
+/* 首页自适应边框与单屏适配（仅作用于首页主体，顶栏已与资产管理页同步） */
 body[data-page="dashboard"] {
-  --dash-compact: 0;
-  --dash-fit: 1;
-  --dash-header-fit: 1;
   --dash-nav-reserve: calc(74px + env(safe-area-inset-bottom, 0px));
   --dash-nav-gap: calc(10px - var(--dash-compact) * 6px);
-  --dash-frame-px: calc(22px - var(--dash-compact) * 10px);
-  --dash-header-pt: calc(24px - var(--dash-compact) * 14px);
-  --dash-header-pb: calc(20px - var(--dash-compact) * 12px);
   --dash-gap: calc(16px - var(--dash-compact) * 8px);
   --dash-sub-gap: calc(12px - var(--dash-compact) * 6px);
   --dash-radius: calc(23px - var(--dash-compact) * 8px);
@@ -1229,35 +1325,6 @@ body[data-page="dashboard"] {
   --dash-nav-py: calc(5px - var(--dash-compact) * 3px);
   --dash-nav-btn-min: calc(56px - var(--dash-compact) * 12px);
   --dash-nav-btn-gap: calc(5px - var(--dash-compact) * 3px);
-}
-body[data-page="dashboard"] .wrap { padding-left:var(--dash-frame-px); padding-right:var(--dash-frame-px) }
-body[data-page="dashboard"] .header {
-  padding-top:var(--dash-header-pt);
-  padding-bottom:var(--dash-header-pb);
-  gap:calc(12px - var(--dash-compact) * 7px);
-}
-body[data-page="dashboard"] .brand { gap:calc(11px - var(--dash-compact) * 6px); flex:0 1 auto }
-body[data-page="dashboard"][data-dash-header-fit="true"] .header h1 { font-size:calc(18px * var(--dash-header-fit)) }
-body[data-page="dashboard"][data-dash-header-fit="true"] .mode { font-size:calc(11.5px * var(--dash-header-fit)) }
-body[data-page="dashboard"][data-dash-header-fit="true"] .brand .logo {
-  width:calc(32px * var(--dash-header-fit));
-  height:calc(32px * var(--dash-header-fit));
-}
-body[data-page="dashboard"] .logo {
-  width:calc(39px - var(--dash-compact) * 8px);
-  height:calc(39px - var(--dash-compact) * 8px);
-  border-radius:calc(13px - var(--dash-compact) * 3px);
-}
-body[data-page="dashboard"] #open-settings {
-  width:calc(44px - var(--dash-compact) * 8px);
-  height:calc(44px - var(--dash-compact) * 8px);
-  border-radius:calc(11px - var(--dash-compact) * 2px);
-}
-body[data-page="dashboard"] .mode { gap:calc(9px - var(--dash-compact) * 5px); min-width:0 }
-body[data-page="dashboard"] .mode-tag { padding:calc(4px - var(--dash-compact) * 2px) calc(8px - var(--dash-compact) * 3px) }
-body[data-page="dashboard"] .mode .text-button {
-  min-height:calc(40px - var(--dash-compact) * 8px);
-  padding:calc(6px - var(--dash-compact) * 4px) calc(4px - var(--dash-compact) * 2px);
 }
 body[data-page="dashboard"] .main { padding-bottom:var(--dash-nav-reserve) }
 body[data-page="dashboard"] .top-grid { gap:var(--dash-gap) }
@@ -1357,8 +1424,6 @@ body[data-page="dashboard"] .navigation #book-add span {
   height:calc(32px - var(--dash-compact) * 6px);
 }
 /* 第二阶段：仅当留白压缩至极限后仍超出视口时，按 --dash-fit 等比收紧首页视觉尺度 */
-body[data-page="dashboard"][data-dash-scaled="true"] .header h1 { font-size:calc(18px * var(--dash-fit) + 1px) }
-body[data-page="dashboard"][data-dash-scaled="true"] .mode { font-size:calc(11.5px * var(--dash-fit) + .5px) }
 body[data-page="dashboard"][data-dash-scaled="true"] .hero-label { font-size:calc(13.5px * var(--dash-fit) + .5px) }
 body[data-page="dashboard"][data-dash-scaled="true"] .hero-number { font-size:calc(32px * var(--dash-fit)) }
 body[data-page="dashboard"][data-dash-scaled="true"] .hero-number.long { font-size:calc(27px * var(--dash-fit)) }
@@ -1378,9 +1443,6 @@ body[data-page="dashboard"][data-dash-scaled="true"] .donut-inside span { font-s
 body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner button { font-size:calc(11.5px * var(--dash-fit) + .5px) }
 @media (max-width:619px) {
   body[data-page="dashboard"] {
-    --dash-frame-px: calc(14px - var(--dash-compact) * 6px);
-    --dash-header-pt: calc(14px - var(--dash-compact) * 8px);
-    --dash-header-pb: calc(13px - var(--dash-compact) * 8px);
     --dash-gap: calc(11px - var(--dash-compact) * 5px);
     --dash-sub-gap: calc(11px - var(--dash-compact) * 5px);
     --dash-radius: calc(19px - var(--dash-compact) * 6px);
@@ -1406,18 +1468,11 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
     --dash-nav-btn-min: calc(54px - var(--dash-compact) * 10px);
     --dash-nav-btn-gap: calc(4px - var(--dash-compact) * 2px);
   }
-  body[data-page="dashboard"] .header { gap:calc(8px - var(--dash-compact) * 4px) }
-  body[data-page="dashboard"] .brand { gap:calc(7px - var(--dash-compact) * 3px) }
-  body[data-page="dashboard"] .mode { gap:calc(5px - var(--dash-compact) * 3px) }
   body[data-page="dashboard"] .chart-layout { grid-template-columns:minmax(90px, .6fr) minmax(0, 1.4fr) }
   body[data-page="dashboard"] .legend-item { grid-template-columns:7px minmax(0,1fr) auto; gap:5px; padding-left:3px; padding-right:2px }
   body[data-page="dashboard"] .dot { width:7px; height:7px }
   body[data-page="dashboard"] .fold-button { width:calc(28px - var(--dash-compact) * 6px) }
   body[data-page="dashboard"] .legend-name { word-break:keep-all; overflow-wrap:anywhere }
-}
-@media (max-width:400px) {
-  body[data-page="dashboard"] .header h1 { font-size:calc(18px * var(--dash-fit)) }
-  body[data-page="dashboard"] .mode { font-size:calc(11px * var(--dash-fit)) }
 }
 </style>
 </head>
@@ -2461,9 +2516,9 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
 <div id="toast" class="toast" role="status" hidden></div>
 
 <script src="./asset-details.js?v=3.1.7"></script>
-<script src="./movement-history.js?v=3.1.7"></script>
+<script src="./movement-history.js?v=3.1.8"></script>
 <script src="./category-motion.js?v=3.1.7"></script>
-<script src="./amount-edits.js?v=3.1.7"></script>
+<script src="./amount-edits.js?v=3.1.8"></script>
 <script src="./position-transfer.js?v=3.1.7"></script>
 <script src="./detail-actions.js?v=3.1.7"></script>
 <script src="./import-category-picker.js?v=3.1.7"></script>
@@ -2474,7 +2529,7 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
 <script src="./bill-file.js?v=3.1.7"></script>
 <script src="./bill-match.js?v=3.1.7"></script>
 <script src="./bill-import.js?v=3.1.7"></script>
-<script src="./bookkeeping.js?v=3.1.8-dca2"></script>
+<script src="./bookkeeping.js?v=3.1.8"></script>
 <script>
 "use strict";
 
@@ -3230,6 +3285,18 @@ function renderDashboard() {
 
 let dashboardFitFrame = 0;
 let dashboardFontProbe = null;
+let lastDashFit = null;
+
+function rememberDashFit(compact, fit, headerFit) {
+  lastDashFit = {
+    compact,
+    fit,
+    headerFit,
+    vw: window.innerWidth || 0,
+    vh: Math.round(Math.min(window.visualViewport?.height || Infinity, window.innerHeight || Infinity)),
+    fontScale: detectDashboardFontScale()
+  };
+}
 
 function syncDashboardPageAttr() {
   if (document.body.dataset.page !== page) document.body.dataset.page = page;
@@ -3269,9 +3336,9 @@ function isHeaderColliding() {
   return false;
 }
 
-function fitHeaderText(floor) {
+function fitHeaderText(floor, startFit = 1) {
   const body = document.body;
-  let hFit = 1;
+  let hFit = startFit;
   for (let i = 0; i < 6 && isHeaderColliding() && hFit > floor; i++) {
     const header = el("header");
     const title = header.querySelector("h1");
@@ -3318,6 +3385,7 @@ function fitDashboard() {
   // Normal comfortable fit: keep original borders unless overflowing vertically or horizontally.
   if (base.needed <= base.viewportH && !isHorizontalTight) {
     body.removeAttribute("data-dash-overflow");
+    rememberDashFit(0, 1, 1);
     return;
   }
   // Stage 1: Compress card borders, paddings, gaps, radius and donut size while preserving full font size.
@@ -3330,15 +3398,17 @@ function fitDashboard() {
     // Interpolate smoothly to use only as much border compaction as needed.
     const denom = base.needed - min.needed;
     const neededCompact = denom > 0 ? Math.min(1, Math.max(0.08, (base.needed - base.viewportH) / denom)) : 1;
-    const compact = isHorizontalTight ? 1 : Math.min(1, neededCompact + 0.04);
+    let compact = isHorizontalTight ? 1 : Math.min(1, neededCompact + 0.04);
     applyDashboardFitVars(compact, 1, 1);
     let check = measureDashboardOverflow();
     if (check.needed > check.viewportH || isHeaderColliding()) {
+      compact = 1;
       applyDashboardFitVars(1, 1, 1);
       check = measureDashboardOverflow();
     }
     body.style.setProperty("--dash-nav-reserve", "calc(" + check.reserve + "px + env(safe-area-inset-bottom, 0px))");
     body.removeAttribute("data-dash-overflow");
+    rememberDashFit(compact, 1, 1);
     return;
   }
   // Stage 2: Still taller/wider than one screen after max border compaction (e.g. very large system font).
@@ -3355,14 +3425,16 @@ function fitDashboard() {
     after = measureDashboardOverflow();
   }
   // Independently prevent top header brand/mode text collision on narrow screens with huge text.
-  fitHeaderText(headerFloor);
+  const headerFit = fitHeaderText(headerFloor);
   after = measureDashboardOverflow();
   body.style.setProperty("--dash-nav-reserve", "calc(" + after.reserve + "px + env(safe-area-inset-bottom, 0px))");
   if (after.needed > after.viewportH + 1) body.setAttribute("data-dash-overflow", "true");
   else body.removeAttribute("data-dash-overflow");
+  rememberDashFit(1, fit, headerFit);
 }
 
 function syncAdaptiveFrame() {
+  dashboardFitFrame = 0;
   syncDashboardPageAttr();
   const body = document.body;
   const vw = window.innerWidth || 390;
@@ -3385,12 +3457,26 @@ function syncAdaptiveFrame() {
     fitDashboard();
     return;
   }
-  // 非首页也执行顶栏防碰撞自适应（例如资产管理页大字号/窄屏下防止「资产账本」与「示例数据」重叠）
-  body.style.setProperty("--dash-header-fit", "1");
-  body.removeAttribute("data-dash-header-fit");
+  // 非首页保留与总览页一致的顶栏尺度，视口变化时仍执行防碰撞自适应
   if (!el("header").hidden) {
+    const vh = Math.round(Math.min(window.visualViewport?.height || Infinity, window.innerHeight || Infinity));
     const headerFloor = fontScale > 1.35 ? Math.max(0.58, 0.98 / fontScale) : 0.72;
-    fitHeaderText(headerFloor);
+    const sameViewport = lastDashFit &&
+      Math.abs(lastDashFit.vw - vw) <= 1 &&
+      Math.abs(lastDashFit.vh - vh) <= 1 &&
+      Math.abs(lastDashFit.fontScale - fontScale) <= 0.01;
+    if (sameViewport) {
+      applyDashboardFitVars(lastDashFit.compact, lastDashFit.fit, lastDashFit.headerFit);
+      if (isHeaderColliding()) fitHeaderText(headerFloor, lastDashFit.headerFit);
+    } else {
+      const fallbackCompact = Math.max(
+        fontFactor,
+        vw < 350 ? Math.min(1, (350 - vw) / 30) : 0,
+        vh < 680 ? Math.min(1, (680 - vh) / 140) : 0
+      );
+      applyDashboardFitVars(fallbackCompact, 1, 1);
+      fitHeaderText(headerFloor);
+    }
   }
   if (page === "assets") syncAssetToolbar();
 }
@@ -4223,6 +4309,7 @@ function finishCardMenuClose() {
   cardMenuClosing = null;
   clearTimeout(closing.timer);
   closing.row.classList.remove("menu-origin");
+  if (cardMenuBackdrop) cardMenuBackdrop.classList.remove("open", "shielding");
   if (cardMenuStage) {
     cardMenuStage.hidden = true;
     cardMenuStage.classList.remove("closing", "open");
@@ -4231,17 +4318,159 @@ function finishCardMenuClose() {
   if (closing.afterClose) closing.afterClose();
 }
 
+function isInsideCardMenuTarget(target) {
+  return !!(target && target.closest && target.closest(".card-menu-clone, .card-menu-action"));
+}
+
+function shouldIgnoreMenuDismissClick() {
+  if (!cardMenuState) return true;
+  const now = performance.now();
+  if (now < cardMenuState.shieldUntil) return true;
+  if (!cardMenuState.originReleased) return true;
+  if (now < cardMenuState.suppressOriginClickUntil) {
+    cardMenuState.suppressOriginClickUntil = 0;
+    return true;
+  }
+  return false;
+}
+
+const CARD_DRAG_HINT_KEY = "asset-ledger.card-drag-hint.v1";
+function consumeCardDragHint() {
+  try {
+    if (localStorage.getItem(CARD_DRAG_HINT_KEY) === "1") return false;
+    localStorage.setItem(CARD_DRAG_HINT_KEY, "1");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function setCardMenuHover(nextAction) {
+  if (!cardMenuState || cardMenuState.hoveredAction === nextAction) return;
+  cardMenuState.hoveredAction = nextAction;
+  if (nextAction) navigator.vibrate?.(8);
+  for (const item of cardMenuState.actions) {
+    const active = item.action === nextAction;
+    item.btn.classList.toggle("hovered", active);
+    if (item.arrow) {
+      item.arrow.classList.toggle("active", active);
+      item.arrow.classList.toggle("dimmed", Boolean(nextAction) && !active);
+    }
+  }
+}
+
+function updateCardMenuHover(px, py) {
+  if (!cardMenuState || cardMenuState.originReleased || !cardMenuState.actions?.length) return;
+  const startX = cardMenuState.originX;
+  const startY = cardMenuState.originY;
+  const dx = px - startX;
+  const dy = py - startY;
+  const moved = Math.hypot(dx, dy);
+  let bestDirect = null, bestDirectDist = 48;
+  for (const item of cardMenuState.actions) {
+    const d = Math.hypot(px - item.cx, py - item.cy);
+    if (d <= bestDirectDist) {
+      bestDirectDist = d;
+      bestDirect = item.action;
+    }
+  }
+  if (bestDirect) {
+    setCardMenuHover(bestDirect);
+    return;
+  }
+  const towardOrbs = cardMenuState.openBelow ? dy > 14 : dy < -14;
+  if (moved >= 26 && towardOrbs) {
+    let bestAction = null, bestScore = Infinity;
+    for (const item of cardMenuState.actions) {
+      const d = Math.hypot(px - item.cx, py - item.cy);
+      const ox = item.cx - startX;
+      const oy = item.cy - startY;
+      const oLen = Math.hypot(ox, oy) || 1;
+      const cos = (dx * ox + dy * oy) / (moved * oLen);
+      if (d <= 78 || (moved >= 34 && cos >= 0.89)) {
+        const score = d - cos * 28;
+        if (score < bestScore) {
+          bestScore = score;
+          bestAction = item.action;
+        }
+      }
+    }
+    setCardMenuHover(bestAction);
+    return;
+  }
+  setCardMenuHover(null);
+}
+
+function createGuideArrowEl(cx, cy, tx, ty, delayMs) {
+  const vx = tx - cx;
+  const vy = ty - cy;
+  const dist = Math.hypot(vx, vy);
+  const startPad = 8;
+  const endPad = Math.abs(vx) < 24 && vy < 0 ? 52 : 36;
+  const len = Math.max(32, Math.round(dist - startPad - endPad));
+  const angle = Math.atan2(vy, vx);
+  const sx = cx + Math.cos(angle) * startPad;
+  const sy = cy + Math.sin(angle) * startPad;
+  const h = 22;
+  const headX = Math.max(14, len - 13);
+  const poly = `0 11, ${headX} 7, ${headX} 2, ${len} 11, ${headX} 20, ${headX} 15`;
+  const clipPoly = `polygon(0px 11px, ${headX}px 7px, ${headX}px 2px, ${len}px 11px, ${headX}px 20px, ${headX}px 15px)`;
+  const elArrow = document.createElement("div");
+  elArrow.className = "card-menu-arrow";
+  elArrow.setAttribute("aria-hidden", "true");
+  elArrow.style.left = sx.toFixed(1) + "px";
+  elArrow.style.top = sy.toFixed(1) + "px";
+  elArrow.style.width = len + "px";
+  elArrow.style.setProperty("--angle", (angle * 180 / Math.PI).toFixed(2) + "deg");
+  elArrow.style.setProperty("--arrow-delay", (55 + delayMs) + "ms");
+  elArrow.innerHTML =
+    '<div class="card-menu-arrow-inner">' +
+      '<span class="card-menu-arrow-glass" style="clip-path:' + clipPoly + ';-webkit-clip-path:' + clipPoly + '"></span>' +
+      '<svg class="card-menu-arrow-stroke" viewBox="0 0 ' + len + ' ' + h + '" preserveAspectRatio="none">' +
+        '<polygon points="' + poly + '" fill="none" stroke="rgba(255,255,255,0.82)" stroke-width="1.15" stroke-linejoin="round"/>' +
+      '</svg>' +
+    '</div>';
+  return elArrow;
+}
+
 function ensureCardMenuDom() {
   if (cardMenuBackdrop) return;
   cardMenuBackdrop = document.createElement("div");
   cardMenuBackdrop.className = "card-menu-backdrop";
   cardMenuBackdrop.addEventListener("click", () => {
-    if (cardMenuState && performance.now() - cardMenuState.openedAt < 260) return;
+    if (shouldIgnoreMenuDismissClick()) return;
     closeCardMenu();
   });
-  const blockScroll = event => { if (cardMenuState) event.preventDefault(); };
-  window.addEventListener("wheel", blockScroll, { passive: false });
-  window.addEventListener("touchmove", blockScroll, { passive: false });
+  const blockScroll = event => {
+    if (cardMenuState || cardMenuClosing) event.preventDefault();
+    if (event.type === "touchmove" && cardMenuState && !cardMenuState.originReleased && event.touches?.length) {
+      updateCardMenuHover(event.touches[0].clientX, event.touches[0].clientY);
+    }
+  };
+  window.addEventListener("wheel", blockScroll, { passive: false, capture: true });
+  window.addEventListener("touchmove", blockScroll, { passive: false, capture: true });
+  const shieldOutside = event => {
+    if (cardMenuClosing) {
+      if (event.cancelable) event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    if (!cardMenuState) return;
+    const now = performance.now();
+    if (now < cardMenuState.shieldUntil) {
+      if (!isInsideCardMenuTarget(event.target)) {
+        if (event.cancelable) event.preventDefault();
+        event.stopPropagation();
+      }
+      return;
+    }
+    if (event.type === "pointerdown" && cardMenuState.originReleased) {
+      cardMenuState.suppressOriginClickUntil = 0;
+    }
+  };
+  document.addEventListener("touchstart", shieldOutside, { passive: false, capture: true });
+  document.addEventListener("pointerdown", shieldOutside, { capture: true });
+  document.addEventListener("click", shieldOutside, { capture: true });
   cardMenuStage = document.createElement("div");
   cardMenuStage.className = "card-menu-stage";
   cardMenuStage.setAttribute("role", "dialog");
@@ -4249,8 +4478,6 @@ function ensureCardMenuDom() {
   cardMenuStage.setAttribute("aria-label", "分类快捷操作");
   cardMenuStage.hidden = true;
   window.addEventListener("scroll", () => { if (cardMenuClosing) finishCardMenuClose(); }, { passive: true });
-  window.addEventListener("wheel", () => { if (cardMenuClosing) finishCardMenuClose(); }, { passive: true });
-  window.addEventListener("touchstart", () => { if (cardMenuClosing) finishCardMenuClose(); }, { passive: true });
   document.body.append(cardMenuBackdrop, cardMenuStage);
 }
 
@@ -4268,6 +4495,7 @@ function closeCardMenu(afterClose) {
   const current = cardMenuState;
   cardMenuState = null;
   cardMenuBackdrop.classList.remove("open");
+  cardMenuBackdrop.classList.add("shielding");
   cardMenuStage.classList.remove("open");
   cardMenuStage.classList.add("closing");
   cardMenuClosing = {row: current.row, afterClose, timer: 0};
@@ -4275,7 +4503,7 @@ function closeCardMenu(afterClose) {
   else cardMenuClosing.timer = setTimeout(finishCardMenuClose, 185);
 }
 
-function openFloatingCardMenu(row, specs, onAction, label = "快捷操作") {
+function openFloatingCardMenu(row, specs, onAction, label = "快捷操作", originPress = null) {
   if (!row) return;
   ensureCardMenuDom();
   if (cardMenuClosing) finishCardMenuClose();
@@ -4290,6 +4518,10 @@ function openFloatingCardMenu(row, specs, onAction, label = "快捷操作") {
   const cx = Math.min(vw - minEdge, Math.max(minEdge, rect.left + rect.width / 2));
   const cy = rect.top + rect.height / 2;
   const openBelow = rect.top < 142 && (vh - rect.bottom) > 142;
+  const originPointerId = typeof originPress === "object" && originPress !== null ? originPress.id : originPress;
+  const originX = typeof originPress === "object" && originPress !== null && Number.isFinite(originPress.x) ? originPress.x : cx;
+  const originY = typeof originPress === "object" && originPress !== null && Number.isFinite(originPress.y) ? originPress.y : cy;
+  const showGuideArrows = consumeCardDragHint();
 
   const clone = row.cloneNode(true);
   clone.classList.remove("pressing", "menu-origin");
@@ -4306,11 +4538,17 @@ function openFloatingCardMenu(row, specs, onAction, label = "快捷操作") {
   clone.style.top = rect.top + "px";
   clone.style.width = rect.width + "px";
   clone.style.height = rect.height + "px";
-  clone.addEventListener("click", () => closeCardMenu());
+  clone.addEventListener("click", () => {
+    if (shouldIgnoreMenuDismissClick()) return;
+    closeCardMenu();
+  });
 
   cardMenuStage.setAttribute("aria-label", label);
   cardMenuStage.replaceChildren(clone);
   const orbW = 64;
+  const actionItems = [];
+  const arrowEls = [];
+  const btnEls = [];
   for (const item of specs) {
     const btn = document.createElement("button");
     btn.type = "button";
@@ -4319,10 +4557,12 @@ function openFloatingCardMenu(row, specs, onAction, label = "快捷操作") {
     btn.style.width = orbW + "px";
     const targetLeft = cx + item.dx - orbW / 2;
     const targetTop = (openBelow ? rect.bottom : rect.top) + (openBelow ? item.dyBelow : item.dyAbove);
+    const orbCx = targetLeft + orbW / 2;
+    const orbCy = targetTop + 28;
     btn.style.left = targetLeft + "px";
     btn.style.top = targetTop + "px";
-    btn.style.setProperty("--from-x", Math.round(cx - (targetLeft + orbW / 2)) + "px");
-    btn.style.setProperty("--from-y", Math.round(cy - (targetTop + 28)) + "px");
+    btn.style.setProperty("--from-x", Math.round(cx - orbCx) + "px");
+    btn.style.setProperty("--from-y", Math.round(cy - orbCy) + "px");
     btn.style.setProperty("--delay", item.delay + "ms");
     btn.innerHTML = '<span class="card-menu-orb"><svg viewBox="0 0 24 24" aria-hidden="true">' +
       item.svg + '</svg></span><span class="card-menu-label">' + item.label + '</span>';
@@ -4330,16 +4570,47 @@ function openFloatingCardMenu(row, specs, onAction, label = "快捷操作") {
       event.stopPropagation();
       closeCardMenu(() => onAction(item.action));
     });
-    cardMenuStage.append(btn);
+    const arrow = showGuideArrows ? createGuideArrowEl(cx, cy, orbCx, orbCy, item.delay) : null;
+    if (arrow) arrowEls.push(arrow);
+    btnEls.push(btn);
+    actionItems.push({ action: item.action, btn, cx: orbCx, cy: orbCy, arrow });
   }
+  if (arrowEls.length) {
+    cardMenuStage.append(...arrowEls);
+    const hint = document.createElement("div");
+    hint.className = "card-menu-hint-pill";
+    hint.setAttribute("aria-hidden", "true");
+    hint.textContent = "按住拖向图标，松手即可进入";
+    const hintTop = openBelow ? Math.max(16, rect.top - 40) : Math.min(vh - 96, rect.bottom + 14);
+    hint.style.top = Math.round(hintTop) + "px";
+    cardMenuStage.append(hint);
+  }
+  cardMenuStage.append(...btnEls);
 
   window.getSelection?.()?.removeAllRanges();
   row.classList.add("menu-origin");
+  cardMenuBackdrop.classList.add("shielding");
   cardMenuStage.hidden = false;
   cardMenuStage.classList.remove("closing", "open");
   // Force style/layout commit so Android WebView paints the initial collapsed state before transitioning to .open
   void cardMenuStage.offsetWidth;
-  cardMenuState = {row, id: row.dataset.openDetails || row.dataset.planId || "", openedAt: performance.now()};
+  const now = performance.now();
+  const shieldMs = matchMedia("(prefers-reduced-motion: reduce)").matches ? 160 : 450;
+  cardMenuState = {
+    row,
+    id: row.dataset.openDetails || row.dataset.planId || "",
+    openedAt: now,
+    shieldUntil: now + shieldMs,
+    originPointerId,
+    originX,
+    originY,
+    openBelow,
+    originReleased: originPointerId == null,
+    suppressOriginClickUntil: 0,
+    hoveredAction: null,
+    actions: actionItems,
+    onAction
+  };
   navigator.vibrate?.(12);
   requestAnimationFrame(() => {
     if (!cardMenuState) return;
@@ -4351,7 +4622,7 @@ function openFloatingCardMenu(row, specs, onAction, label = "快捷操作") {
   });
 }
 
-function openCardMenu(row) {
+function openCardMenu(row, originPress = null) {
   const id = row?.dataset.openDetails;
   if (!id || managingCategories || page !== "assets") return;
   const vw = window.innerWidth;
@@ -4375,7 +4646,7 @@ function openCardMenu(row) {
     if (action === "history") openMovementHistory(id, null, trigger);
     else if (action === "limit") openLimit(id, trigger);
     else if (action === "book") bookkeeping.openFor(id);
-  }, "分类快捷操作");
+  }, "分类快捷操作", originPress);
 }
 
 document.addEventListener("contextmenu", event => {
@@ -4403,26 +4674,40 @@ document.addEventListener("pointerdown", event => {
     row, id: event.pointerId, x: event.clientX, y: event.clientY,
     pressTimer: setTimeout(() => {
       if (cardPress === press) row.classList.add("pressing");
-    }, 20),
+    }, 120),
     timer: setTimeout(() => {
       if (cardPress !== press) return;
       cardPress = null;
       row.classList.remove("pressing");
       suppressRowClick = true;
-      openCardMenu(row);
-    }, 150)
+      openCardMenu(row, { id: press.id, x: press.x, y: press.y });
+    }, 380)
   };
 });
 window.addEventListener("pointermove", event => {
+  if (cardMenuState && !cardMenuState.originReleased && event.pointerId === cardMenuState.originPointerId) {
+    updateCardMenuHover(event.clientX, event.clientY);
+  }
   if (!cardPress || event.pointerId !== cardPress.id) return;
   if (Math.hypot(event.clientX - cardPress.x, event.clientY - cardPress.y) > 10) clearCardPress();
 });
-window.addEventListener("pointerup", event => {
+function handleCardPointerRelease(event) {
   if (cardPress && event.pointerId === cardPress.id) clearCardPress();
-});
-window.addEventListener("pointercancel", event => {
-  if (cardPress && event.pointerId === cardPress.id) clearCardPress();
-});
+  if (cardMenuState && !cardMenuState.originReleased && event.pointerId === cardMenuState.originPointerId) {
+    const isCancel = event.type === "pointercancel";
+    if (!isCancel) updateCardMenuHover(event.clientX, event.clientY);
+    const picked = !isCancel ? cardMenuState.hoveredAction : null;
+    const onAction = cardMenuState.onAction;
+    cardMenuState.originReleased = true;
+    cardMenuState.suppressOriginClickUntil = performance.now() + 350;
+    if (picked && onAction) {
+      setCardMenuHover(null);
+      closeCardMenu(() => onAction(picked));
+    }
+  }
+}
+window.addEventListener("pointerup", handleCardPointerRelease);
+window.addEventListener("pointercancel", handleCardPointerRelease);
 el("amount-groups").addEventListener("change", event => {
   const input = event.target.closest(".category-name-input");
   if (input) renameCategory(input.dataset.renameCategory, input.value, input);
