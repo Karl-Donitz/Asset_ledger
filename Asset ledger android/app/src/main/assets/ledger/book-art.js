@@ -226,7 +226,7 @@ const bookArt = (() => {
     const clamp = (value,min,max) => Math.min(max,Math.max(min,value));
     function configureLayout(cover, ratio) {
       isCover = Boolean(cover);
-      aspect = isCover ? clamp(Number(ratio) || 2.35, 1.8, 2.8) : 1;
+      aspect = isCover ? clamp(Number(ratio) || 2.35, 1.2, 4.5) : 1;
       stageW = 600;
       stageH = isCover ? 420 : 600;
       if (isCover) {
@@ -249,13 +249,15 @@ const bookArt = (() => {
       frame.style.right = frame.style.bottom = "auto";
       preview.classList.toggle("cover-mode", isCover);
       if (isCover) {
-        preview.width = 168;
-        preview.height = Math.max(48, Math.round(168 / aspect));
+        preview.height = 76;
+        preview.width = Math.max(96, Math.round(76 * aspect));
+        preview.style.aspectRatio = aspect.toFixed(4);
         preview.setAttribute("aria-label", "背景预览");
         acceptBtn.textContent = "使用背景";
       } else {
         preview.width = 96;
         preview.height = 96;
+        preview.style.aspectRatio = "";
         preview.setAttribute("aria-label", "图标预览");
         acceptBtn.textContent = "使用图标";
       }

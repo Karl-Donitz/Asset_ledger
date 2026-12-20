@@ -704,10 +704,19 @@ const bookkeeping = (() => {
     if (id === "book-banner") updateCoverTone(image);
   }
   let draftCover, draftSymbol, crop, imageRequest = 0;
+  function coverAspectRatio() {
+    const bannerBox = el("book-banner").getBoundingClientRect();
+    if (bannerBox.width && bannerBox.height) return bannerBox.width / bannerBox.height;
+    const sampleBox = el("book-sample").getBoundingClientRect();
+    if (sampleBox.width && sampleBox.height) return sampleBox.width / sampleBox.height;
+    return 2.35;
+  }
   function openCover() {
     imageRequest++;
+    const ratio = coverAspectRatio();
     pick(el("book-wallpaper"));
     draftCover = record().cashbook.cover;
+    el("book-sample").style.aspectRatio = ratio.toFixed(4);
     setCover("book-sample",draftCover);
     el("book-image-error").textContent = "";
     el("book-save-cover").disabled = false;
@@ -760,10 +769,8 @@ const bookkeeping = (() => {
         const image = await bookArt.readImage(file.files[0]);
         if (request !== imageRequest || el("book-overlay").hidden || picking !== (cover ? "cover" : "category")) return;
         if (cover) {
-          const sampleBox = el("book-sample").getBoundingClientRect();
-          const bannerBox = el("book-banner").getBoundingClientRect();
-          const box = sampleBox.width && sampleBox.height ? sampleBox : bannerBox;
-          const ratio = box.width && box.height ? box.width / box.height : 2.35;
+          const ratio = coverAspectRatio();
+          el("book-sample").style.aspectRatio = ratio.toFixed(4);
           crop.open(image, {
             mode:"cover",
             aspect:ratio,

@@ -1104,7 +1104,7 @@ body[data-page="assets"] .main { padding-bottom:calc(var(--asset-nav-offset, 74p
 .bk-crop-row span,#book-zoom { flex:1; min-width:0 }
 #book-zoom { accent-color:var(--green); height:32px; padding:0; margin:0 }
 #book-crop-preview { width:44px; height:44px; border-radius:14px; background:#f0f4ef }
-#book-crop-preview.cover-mode { width:84px; height:38px; border-radius:10px; object-fit:cover }
+#book-crop-preview.cover-mode { width:auto; height:38px; max-width:128px; border-radius:10px; object-fit:cover }
 #book-crop-reset { border:0; background:none; color:var(--green); padding:10px 2px; font-weight:650 }
 #book-scale { min-width:4em; text-align:right; font-variant-numeric:tabular-nums }
 #book-crop-error { color:var(--rust) }
@@ -4389,8 +4389,17 @@ function setCardMenuHover(nextAction) {
 
 function updateCardMenuHover(px, py) {
   if (!cardMenuState || cardMenuState.originReleased || !cardMenuState.actions?.length) return;
+  if (!cardMenuState.dragged) {
+    if (Math.hypot(px - cardMenuState.originX, py - cardMenuState.originY) < 14) return;
+    cardMenuState.dragged = true;
+  }
   const r = cardMenuState.cardRect;
   const insideCard = r && px >= r.left && px <= r.right && py >= r.top && py <= r.bottom;
+  // 卡片内部始终为安全取消区，未离开原卡片或拖回卡片内时取消选中
+  if (insideCard) {
+    setCardMenuHover(null);
+    return;
+  }
   let bestAction = null, bestDist = Infinity;
   for (const item of cardMenuState.actions) {
     const d = Math.hypot(px - item.cx, py - item.cy);
@@ -4398,11 +4407,6 @@ function updateCardMenuHover(px, py) {
       bestDist = d;
       bestAction = item.action;
     }
-  }
-  // 卡片内部与中心为安全取消区，未离开卡片时不触发按钮选中
-  if (insideCard && bestDist > 30) {
-    setCardMenuHover(null);
-    return;
   }
   // 仅在按钮周边有界区域内放大高亮并可松手触发，远离或越过按钮自动取消
   if (bestDist <= 56) {
@@ -4632,6 +4636,16 @@ function openFloatingCardMenu(row, specs, onAction, label = "快捷操作", orig
   void cardMenuStage.offsetWidth;
   const now = performance.now();
   const shieldMs = matchMedia("(prefers-reduced-motion: reduce)").matches ? 160 : 450;
+  const fullW = Math.max(rect.width, row.offsetWidth || rect.width);
+  const fullH = Math.max(rect.height, row.offsetHeight || rect.height);
+  const cardRect = {
+    left: Math.min(rect.left, cx - fullW / 2),
+    top: Math.min(rect.top, cy - fullH / 2),
+    right: Math.max(rect.right, cx + fullW / 2),
+    bottom: Math.max(rect.bottom, cy + fullH / 2),
+    cx,
+    cy
+  };
   cardMenuState = {
     row,
     id: row.dataset.openDetails || row.dataset.planId || "",
@@ -4640,10 +4654,11 @@ function openFloatingCardMenu(row, specs, onAction, label = "快捷操作", orig
     originPointerId,
     originX,
     originY,
-    cardRect: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, cx, cy },
+    cardRect,
     vw,
     vh,
     openBelow,
+    dragged: false,
     originReleased: originPointerId == null,
     hasNewPointerPress: originPointerId == null,
     suppressOriginClickUntil: 0,
@@ -4735,8 +4750,8 @@ function handleCardPointerRelease(event) {
   if (cardPress && event.pointerId === cardPress.id) clearCardPress();
   if (cardMenuState && !cardMenuState.originReleased && event.pointerId === cardMenuState.originPointerId) {
     const isCancel = event.type === "pointercancel";
-    if (!isCancel) updateCardMenuHover(event.clientX, event.clientY);
-    const picked = !isCancel ? cardMenuState.hoveredAction : null;
+    if (!isCancel && cardMenuState.dragged) updateCardMenuHover(event.clientX, event.clientY);
+    const picked = !isCancel && cardMenuState.dragged ? cardMenuState.hoveredAction : null;
     const onAction = cardMenuState.onAction;
     setCardMenuHover(null);
     cardMenuState.originReleased = true;
