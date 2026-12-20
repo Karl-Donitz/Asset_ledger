@@ -1506,7 +1506,7 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
       <li><button type="button" class="settings-row" id="import-ledger">导入备份</button></li>
       <li><button type="button" class="settings-row" id="export-ledger">导出备份</button></li>
       <li><button type="button" class="settings-row" id="offline-api-settings" hidden>联网请求密钥</button></li>
-      <li><button type="button" class="settings-row" id="open-changelog">更新日志<span class="settings-version">3.1.7</span></button></li>
+      <li><button type="button" class="settings-row" id="open-changelog">更新日志<span class="settings-version">3.1.8</span></button></li>
     </ul>
     <input type="file" id="ledger-backup-file" accept="application/json,.json" hidden>
   </section>
@@ -1516,6 +1516,15 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
       <h2 id="changelog-heading" tabindex="-1">更新日志</h2>
     </div>
     <ol class="changelog" reversed>
+      <li class="card">
+        <div class="release-head"><h3>3.1.8</h3><time datetime="2026-12-21">2026-12-21</time></div>
+        <ul class="release-items">
+          <li>月账单新增常驻「我的定投」管理页，支持查看关联账单、毛玻璃悬浮批量编辑与删除，以及停止、继续、到期续期、锁定重启与完整示例数据追溯。</li>
+          <li>定投卡片长按菜单新增第 2 位「暂停定投 / 开始定投」按钮，且资产分类与定投卡片均支持长按滑向按钮放大高亮、松手直达及首次三根毛玻璃引导箭头。</li>
+          <li>优化长按防误触延迟、快速松手防打断与弹出保护期触摸屏蔽，同步修复资产页底栏模糊层级、长按动账编辑后侧滑返回及总览与资产管理顶栏排布一致问题。</li>
+          <li>上传首页账单背景图片新增独立裁剪页，复用收支图标裁剪布局并按首页横幅实测比例对齐导出与样张预览。</li>
+        </ul>
+      </li>
       <li class="card">
         <div class="release-head"><h3>3.1.7</h3><time datetime="2026-12-20">2026-12-20</time></div>
         <ul class="release-items">
