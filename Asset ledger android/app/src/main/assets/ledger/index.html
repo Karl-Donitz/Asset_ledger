@@ -573,6 +573,10 @@ body[data-page="assets"] .main { padding-bottom:calc(var(--asset-nav-offset, 74p
 .card-menu-orb svg { width:24px; height:24px; fill:none; stroke:#fff; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; filter:drop-shadow(0 1px 2px rgba(10,26,21,.25)) }
 .card-menu-label { font-size:12px; font-weight:620; color:#fff; white-space:nowrap; text-shadow:0 1px 3px rgba(0,0,0,.35); transition:transform .18s cubic-bezier(.22,1.3,.36,1),text-shadow .16s ease }
 .card-menu-action.hovered .card-menu-label { transform:translateY(5px) scale(1.06); text-shadow:0 0 8px rgba(255,255,255,.55), 0 1px 3px rgba(0,0,0,.4) }
+.card-menu-action.compact .card-menu-orb { width:100%; height:44px; border-radius:15px; padding-bottom:15px; background:rgba(17,57,45,.72) }
+.card-menu-action.compact .card-menu-orb svg { width:19px; height:19px }
+.card-menu-action.compact .card-menu-label { position:absolute; bottom:2px; font-size:11px; transform:none }
+.card-menu-action.compact.hovered .card-menu-orb { transform:scale(1.08); background:var(--green) }
 /* 首次长按从卡片中心伸出的三根毛玻璃引导箭头 */
 .card-menu-arrow {
   position:fixed; height:22px; pointer-events:none;
@@ -1104,13 +1108,15 @@ body[data-page="assets"] .main { padding-bottom:calc(var(--asset-nav-offset, 74p
 .bk-crop-row span,#book-zoom { flex:1; min-width:0 }
 #book-zoom { accent-color:var(--green); height:32px; padding:0; margin:0 }
 #book-crop-preview { width:44px; height:44px; border-radius:14px; background:#f0f4ef }
-#book-crop-preview.cover-mode { width:auto; height:38px; max-width:128px; border-radius:10px; object-fit:cover }
+#book-crop-preview.cover-mode { width:auto; height:38px; max-width:128px; border-radius:10px; object-fit:contain }
 #book-crop-reset { border:0; background:none; color:var(--green); padding:10px 2px; font-weight:650 }
 #book-scale { min-width:4em; text-align:right; font-variant-numeric:tabular-nums }
 #book-crop-error { color:var(--rust) }
 #book-crop .bk-actions { margin:10px 0 0 }
 .bk-picture { background:#f0f4ef; overflow:hidden }
 .bk-picture img { width:100%; height:100%; object-fit:contain; pointer-events:none }
+#book-sample-frame { position:relative; overflow:hidden; margin-inline:auto }
+#book-sample { position:absolute; top:0; left:0; transform-origin:top left }
 #book-backdrop-editor p { margin:14px 0 0; color:var(--muted); font-size:13px; font-weight:500 }
 #book-wallpaper { display:grid; place-items:center; position:absolute; top:6px; right:8px; height:40px; width:40px; padding:0; border:none; background:none; color:#529477; box-shadow:none }
 #book-wallpaper svg { width:23px; height:23px; stroke-width:2.1 }
@@ -1435,10 +1441,10 @@ body[data-page="dashboard"][data-dash-scaled="true"] .hero-number { font-size:ca
 body[data-page="dashboard"][data-dash-scaled="true"] .hero-number.long { font-size:calc(27px * var(--dash-fit)) }
 body[data-page="dashboard"][data-dash-scaled="true"] .hero-note { font-size:calc(12px * var(--dash-fit) + .5px) }
 body[data-page="dashboard"][data-dash-scaled="true"] .hero-action { font-size:calc(13px * var(--dash-fit) + 1px) }
-body[data-page="dashboard"][data-dash-scaled="true"] #book-banner .bk-banner-head { font-size:calc(14px * var(--dash-fit) + 1px) }
-body[data-page="dashboard"][data-dash-scaled="true"] #book-banner .bk-stats { font-size:calc(11.5px * var(--dash-fit) + .5px) }
-body[data-page="dashboard"][data-dash-scaled="true"] #book-banner .bk-stats>span:first-child strong { font-size:calc(24px * var(--dash-fit)) }
-body[data-page="dashboard"][data-dash-scaled="true"] #book-banner .bk-stats strong { font-size:calc(14.5px * var(--dash-fit) + .5px) }
+body[data-page="dashboard"][data-dash-scaled="true"] :is(#book-banner,#book-sample) .bk-banner-head { font-size:calc(14px * var(--dash-fit) + 1px) }
+body[data-page="dashboard"][data-dash-scaled="true"] :is(#book-banner,#book-sample) .bk-stats { font-size:calc(11.5px * var(--dash-fit) + .5px) }
+body[data-page="dashboard"][data-dash-scaled="true"] :is(#book-banner,#book-sample) .bk-stats>span:first-child strong { font-size:calc(24px * var(--dash-fit)) }
+body[data-page="dashboard"][data-dash-scaled="true"] :is(#book-banner,#book-sample) .bk-stats strong { font-size:calc(14.5px * var(--dash-fit) + .5px) }
 body[data-page="dashboard"][data-dash-scaled="true"] .distribution h2 { font-size:calc(16px * var(--dash-fit) + 1px) }
 body[data-page="dashboard"][data-dash-scaled="true"] .segment button { font-size:calc(12px * var(--dash-fit) + .5px) }
 body[data-page="dashboard"][data-dash-scaled="true"] .legend-name,
@@ -2273,7 +2279,9 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
       </div>
     </div>
     <div id="book-backdrop-editor" hidden>
-      <div class="bk-cover" id="book-sample"><span class="bk-banner-head">本月收支统计</span><div class="bk-stats" id="book-sample-stats"></div></div>
+      <div id="book-sample-frame">
+        <div class="bk-cover" id="book-sample"><span class="bk-banner-head">本月收支统计</span><div class="bk-stats" id="book-sample-stats"></div></div>
+      </div>
       <p id="book-image-error" role="alert"></p>
       <div class="bk-actions"><button class="secondary" id="book-reset-cover">恢复默认</button>
         <button class="secondary" id="book-upload-cover">选择图片</button>
@@ -2531,11 +2539,11 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
 <script src="./deck-canvas.js?v=3.1.7"></script>
 <script src="./import-deck.js?v=3.1.7"></script>
 <script src="./screenshot-import.js?v=3.1.7"></script>
-<script src="./book-art.js?v=3.1.8"></script>
+<script src="./book-art.js?v=3.1.8-1"></script>
 <script src="./bill-file.js?v=3.1.7"></script>
 <script src="./bill-match.js?v=3.1.7"></script>
 <script src="./bill-import.js?v=3.1.7"></script>
-<script src="./bookkeeping.js?v=3.1.8"></script>
+<script src="./bookkeeping.js?v=3.1.8-1"></script>
 <script>
 "use strict";
 
@@ -4392,7 +4400,7 @@ function setCardMenuHover(nextAction) {
 }
 
 function updateCardMenuHover(px, py) {
-  if (!cardMenuState || cardMenuState.originReleased || !cardMenuState.actions?.length) return;
+  if (!cardMenuState || cardMenuState.tapOnly || cardMenuState.originReleased || !cardMenuState.actions?.length) return;
   if (!cardMenuState.dragged) {
     if (Math.hypot(px - cardMenuState.originX, py - cardMenuState.originY) < 14) return;
     cardMenuState.dragged = true;
@@ -4554,15 +4562,31 @@ function openFloatingCardMenu(row, specs, onAction, label = "快捷操作", orig
   const minEdge = specs.length <= 2 ? 96 : 118;
   const cx = Math.min(vw - minEdge, Math.max(minEdge, rect.left + rect.width / 2));
   const cy = rect.top + rect.height / 2;
-  const spaceAbove = rect.top;
-  const spaceBelow = vh - rect.bottom;
-  const openBelow = spaceAbove < 142 && (spaceBelow > 142 || spaceBelow > spaceAbove);
+  const fullW = Math.max(rect.width, row.offsetWidth || rect.width);
+  const fullH = Math.max(rect.height, row.offsetHeight || rect.height);
+  const cardRect = {
+    left: Math.min(rect.left, cx - fullW / 2),
+    top: Math.min(rect.top, cy - fullH / 2),
+    right: Math.max(rect.right, cx + fullW / 2),
+    bottom: Math.max(rect.bottom, cy + fullH / 2),
+    cx,
+    cy
+  };
+  const spaceAbove = cardRect.top;
+  const spaceBelow = vh - cardRect.bottom;
+  const openBelow = spaceAbove < 142 && spaceBelow > spaceAbove;
   const availSpace = openBelow ? spaceBelow : spaceAbove;
+  // Fit the label inside a 44px button when the normal 86px stack would
+  // overlap the card. Keep the original card as the safe drag-cancel area.
+  const compact = availSpace < 86;
+  const orbRadius = compact ? 22 : 28;
+  const compactInset = 4;
+  const tapOnly = compact && availSpace <= orbRadius + compactInset;
   const compactY = availSpace < 126 ? Math.max(0.55, availSpace / 126) : 1;
   const originPointerId = typeof originPress === "object" && originPress !== null ? originPress.id : originPress;
   const originX = typeof originPress === "object" && originPress !== null && Number.isFinite(originPress.x) ? originPress.x : cx;
   const originY = typeof originPress === "object" && originPress !== null && Number.isFinite(originPress.y) ? originPress.y : cy;
-  const showGuideArrows = consumeCardDragHint();
+  const showGuideArrows = !tapOnly && consumeCardDragHint();
 
   const clone = row.cloneNode(true);
   clone.classList.remove("pressing", "menu-origin");
@@ -4593,14 +4617,16 @@ function openFloatingCardMenu(row, specs, onAction, label = "快捷操作", orig
   for (const item of specs) {
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = "card-menu-action";
+    btn.className = compact ? "card-menu-action compact" : "card-menu-action";
     btn.dataset.cardAction = item.action;
     btn.style.width = orbW + "px";
     const targetLeft = Math.max(8, Math.min(vw - orbW - 8, cx + item.dx - orbW / 2));
     const rawOffset = openBelow ? Math.round(item.dyBelow * compactY) : Math.round(item.dyAbove * compactY);
-    const targetTop = Math.max(14, Math.min(vh - 86, (openBelow ? rect.bottom : rect.top) + rawOffset));
+    const targetTop = compact
+      ? (openBelow ? vh - 2 * orbRadius - compactInset : compactInset)
+      : Math.max(14, Math.min(vh - 86, (openBelow ? cardRect.bottom : cardRect.top) + rawOffset));
     const orbCx = targetLeft + orbW / 2;
-    const orbCy = targetTop + 28;
+    const orbCy = targetTop + orbRadius;
     btn.style.left = targetLeft + "px";
     btn.style.top = targetTop + "px";
     btn.style.setProperty("--from-x", Math.round(cx - orbCx) + "px");
@@ -4640,16 +4666,6 @@ function openFloatingCardMenu(row, specs, onAction, label = "快捷操作", orig
   void cardMenuStage.offsetWidth;
   const now = performance.now();
   const shieldMs = matchMedia("(prefers-reduced-motion: reduce)").matches ? 160 : 450;
-  const fullW = Math.max(rect.width, row.offsetWidth || rect.width);
-  const fullH = Math.max(rect.height, row.offsetHeight || rect.height);
-  const cardRect = {
-    left: Math.min(rect.left, cx - fullW / 2),
-    top: Math.min(rect.top, cy - fullH / 2),
-    right: Math.max(rect.right, cx + fullW / 2),
-    bottom: Math.max(rect.bottom, cy + fullH / 2),
-    cx,
-    cy
-  };
   cardMenuState = {
     row,
     id: row.dataset.openDetails || row.dataset.planId || "",
@@ -4662,6 +4678,7 @@ function openFloatingCardMenu(row, specs, onAction, label = "快捷操作", orig
     vw,
     vh,
     openBelow,
+    tapOnly,
     dragged: false,
     originReleased: originPointerId == null,
     hasNewPointerPress: originPointerId == null,

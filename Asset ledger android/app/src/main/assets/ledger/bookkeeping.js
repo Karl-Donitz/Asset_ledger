@@ -704,19 +704,26 @@ const bookkeeping = (() => {
     if (id === "book-banner") updateCoverTone(image);
   }
   let draftCover, draftSymbol, crop, imageRequest = 0;
-  function coverAspectRatio() {
-    const bannerBox = el("book-banner").getBoundingClientRect();
-    if (bannerBox.width && bannerBox.height) return bannerBox.width / bannerBox.height;
-    const sampleBox = el("book-sample").getBoundingClientRect();
-    if (sampleBox.width && sampleBox.height) return sampleBox.width / sampleBox.height;
-    return 2.35;
+  // Lay out the entire sample at the banner's size so fonts, wrapping and
+  // padding scale with the photo, even when the dialog is narrower.
+  function syncCoverLayout() {
+    if (picking !== "cover" || el("book-overlay").hidden) return;
+    const {width,height} = el("book-banner").getBoundingClientRect();
+    if (!width || !height) return;
+    const ratio = width / height;
+    const frame = el("book-sample-frame"), sample = el("book-sample");
+    frame.style.maxWidth = width + "px";
+    frame.style.aspectRatio = width + " / " + height;
+    sample.style.width = width + "px";
+    sample.style.height = height + "px";
+    crop.resizeCover(ratio);
+    return ratio;
   }
   function openCover() {
     imageRequest++;
-    const ratio = coverAspectRatio();
     pick(el("book-wallpaper"));
     draftCover = record().cashbook.cover;
-    el("book-sample").style.aspectRatio = ratio.toFixed(4);
+    syncCoverLayout();
     setCover("book-sample",draftCover);
     el("book-image-error").textContent = "";
     el("book-save-cover").disabled = false;
@@ -730,6 +737,12 @@ const bookkeeping = (() => {
   }
   function bindArt() {
     crop = bookArt.bindCrop(selectSymbol);
+    new ResizeObserver(syncCoverLayout).observe(el("book-banner"));
+    new ResizeObserver(([entry]) => {
+      const sample = el("book-sample");
+      const width = parseFloat(sample.style.width);
+      if (width && entry.contentRect.width) sample.style.transform = "scale(" + entry.contentRect.width / width + ")";
+    }).observe(el("book-sample-frame"));
     updateCoverTone = bookArt.bindCoverTone(el("book-banner"),el("book-wallpaper"));
     for (const id of ["book-banner","bill-cover","book-sample"]) {
       // Mask fragment identifiers must stay unique even when a page is hidden.
@@ -769,11 +782,9 @@ const bookkeeping = (() => {
         const image = await bookArt.readImage(file.files[0]);
         if (request !== imageRequest || el("book-overlay").hidden || picking !== (cover ? "cover" : "category")) return;
         if (cover) {
-          const ratio = coverAspectRatio();
-          el("book-sample").style.aspectRatio = ratio.toFixed(4);
           crop.open(image, {
             mode:"cover",
-            aspect:ratio,
+            aspect:syncCoverLayout(),
             returnPanel:el("book-backdrop-editor"),
             returnFocus:el("book-upload-cover"),
             onAccept:encoded => {

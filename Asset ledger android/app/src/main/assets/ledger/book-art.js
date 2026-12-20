@@ -226,7 +226,9 @@ const bookArt = (() => {
     const clamp = (value,min,max) => Math.min(max,Math.max(min,value));
     function configureLayout(cover, ratio) {
       isCover = Boolean(cover);
-      aspect = isCover ? clamp(Number(ratio) || 2.35, 1.2, 4.5) : 1;
+      // A short dashboard can be wider than 5:1. Bound the canvas sizes
+      // rather than changing the actual crop ratio.
+      aspect = isCover ? (Number(ratio) || 2.35) : 1;
       stageW = 600;
       stageH = isCover ? 420 : 600;
       if (isCover) {
@@ -249,8 +251,8 @@ const bookArt = (() => {
       frame.style.right = frame.style.bottom = "auto";
       preview.classList.toggle("cover-mode", isCover);
       if (isCover) {
-        preview.height = 76;
-        preview.width = Math.max(96, Math.round(76 * aspect));
+        preview.height = Math.max(1, Math.min(76, Math.round(stageW / aspect)));
+        preview.width = Math.max(1, Math.round(preview.height * aspect));
         preview.style.aspectRatio = aspect.toFixed(4);
         preview.setAttribute("aria-label", "背景预览");
         acceptBtn.textContent = "使用背景";
@@ -287,11 +289,8 @@ const bookArt = (() => {
       zoom.value = z;
       el("book-scale").value = Math.round(100 * z) + "%";
     }
-    function reset() {
-      if (!source) return;
+    function fitSource(z) {
       const sw = source.naturalWidth, sh = source.naturalHeight;
-      cx = sw / 2;
-      cy = sh / 2;
       if (sw / sh >= aspect) {
         baseH = sh;
         baseW = sh * aspect;
@@ -299,9 +298,23 @@ const bookArt = (() => {
         baseW = sw;
         baseH = sw / aspect;
       }
-      cropW = baseW;
-      cropH = baseH;
+      cropW = baseW / z;
+      cropH = baseH / z;
       draw();
+    }
+    function reset() {
+      if (!source) return;
+      cx = source.naturalWidth / 2;
+      cy = source.naturalHeight / 2;
+      fitSource(1);
+    }
+    function resizeCover(ratio) {
+      if (!source || !isCover || ratio === aspect) return;
+      const z = baseW / cropW;
+      pointers.clear();
+      configureLayout(true, ratio);
+      // Keep the source-pixel focal point. draw() only shifts it at the edges.
+      fitSource(z);
     }
     function open(image, options = {}) {
       const cover = options.mode === "cover";
@@ -330,8 +343,9 @@ const bookArt = (() => {
     function exportCropped() {
       if (!isCover) return encode(preview, false);
       const out = document.createElement("canvas");
-      const outW = Math.max(1, Math.min(1280, Math.round(cropW)));
-      const outH = Math.max(1, Math.round(outW / aspect));
+      const scale = Math.min(1, 1280 / Math.max(cropW, cropH));
+      const outW = Math.max(1, Math.round(cropW * scale));
+      const outH = Math.max(1, Math.round(cropH * scale));
       out.width = outW;
       out.height = outH;
       const ctx = out.getContext("2d");
@@ -402,7 +416,7 @@ const bookArt = (() => {
       e.preventDefault();
       draw();
     };
-    return {open,cancel};
+    return {open,cancel,resizeCover};
   }
   return {paths,libraries,tints,validImage,readImage,encode,bindCrop,bindCoverTone};
 })();
