@@ -427,11 +427,11 @@ const bookkeeping = (() => {
       const nextAt = Number.isSafeInteger(item.nextAt) && item.nextAt >= 0 ? item.nextAt : nextDcaTime(startAt,item.freq,item.day);
       const id = validPlanId(item.id) && !seen.has(item.id) ? item.id : newPlanId();
       seen.add(id);
-      const active = item.active !== false;
-      const inferredCompleted = !active && repeatMode === "custom" && totalCount !== null && doneCount >= totalCount;
+      const reachedLimit = repeatMode === "custom" && totalCount !== null && doneCount >= totalCount;
+      const active = reachedLimit ? false : item.active !== false;
       const stopReason = active ? null :
-        item.stopReason === "completed" || item.stopReason === "paused" ? item.stopReason :
-        (inferredCompleted ? "completed" : "paused");
+        reachedLimit ? "completed" :
+        item.stopReason === "completed" || item.stopReason === "paused" ? item.stopReason : "paused";
       let endedAt = Number.isSafeInteger(item.endedAt) && item.endedAt >= 0 ? item.endedAt : null;
       if (!active && stopReason === "completed" && endedAt === null) {
         let lastEntryAt = null;
@@ -459,6 +459,12 @@ const bookkeeping = (() => {
     const candidatesByPlan = new Map();
     const claimCount = new Map();
     const unlinkedTransfers = entriesList.filter(e => e.kind === "transfer" && !e.planId);
+    const slotTransfersCount = new Map();
+    const slotKeyOf = (fromId,toId,at) => fromId + "/" + toId + "/" + at;
+    for (const e of unlinkedTransfers) {
+      const k = slotKeyOf(e.account.id,e.to?.id || "",e.at);
+      slotTransfersCount.set(k,(slotTransfersCount.get(k) || 0) + 1);
+    }
     if (unlinkedTransfers.length && legacyPlanIds.size) {
       for (const plan of out) {
         if (!legacyPlanIds.has(plan.id)) continue;
@@ -485,12 +491,11 @@ const bookkeeping = (() => {
       for (const plan of out) {
         const matched = candidatesByPlan.get(plan.id);
         if (!matched) continue;
-        const atCount = new Map();
-        for (const e of matched) atCount.set(e.at,(atCount.get(e.at) || 0) + 1);
         let linkedCount = entriesList.filter(e => e.planId === plan.id).length;
         for (const e of matched) {
           if (linkedCount >= plan.doneCount) break;
-          if (claimCount.get(e.id) !== 1 || atCount.get(e.at) !== 1) continue;
+          const totalAtSlot = slotTransfersCount.get(slotKeyOf(plan.account.id,plan.to.id,e.at)) || 0;
+          if (claimCount.get(e.id) !== 1 || totalAtSlot !== 1) continue;
           e.planId = plan.id;
           e.planSlot = local(new Date(e.at)).slice(0,10);
           linkedCount++;
@@ -2568,21 +2573,29 @@ const bookkeeping = (() => {
           el("book-error").textContent = err.message;
           return;
         }
-        const timeStr = el("book-date")?.value?.slice(11,16) || livePlan.execTime || pad2(planExecHourMin(livePlan)[0]) + ":" + pad2(planExecHourMin(livePlan)[1]);
+        const inputVal = el("book-date")?.value || "";
+        const origStartDate = editingPlanSnap?.startDateStr || local(new Date(livePlan.startAt || livePlan.nextAt)).slice(0,10);
+        const newStartDate = inputVal.slice(0,10);
+        if (newStartDate && newStartDate !== origStartDate) {
+          el("book-error").textContent = "已修改起始日期，请点击「完成」确认并重建定投排期。";
+          notify("已修改起始日期，请点击「完成」保存");
+          return;
+        }
+        const timeStr = inputVal.slice(11,16) || livePlan.execTime || pad2(planExecHourMin(livePlan)[0]) + ":" + pad2(planExecHourMin(livePlan)[1]);
         const clampedDay = clampDcaDay(dcaFreq,dcaDay);
         const curCount = dcaRepeatMode === "custom" ? parseInt(el("book-repeat-count").value.trim(),10) : null;
-        if (status === "completed_grace") {
-          if (dcaRepeatMode === "custom" && (!Number.isInteger(curCount) || curCount <= livePlan.doneCount)) {
-            notify("若继续定投，请增加重复次数！");
-            return;
-          }
-        } else if (dcaRepeatMode === "custom") {
+        if (dcaRepeatMode === "custom") {
           if (!Number.isInteger(curCount) || curCount < 1 || curCount > 9999) {
             el("book-error").textContent = "请输入 1～9999 之间的整数作为重复次数。";
             return;
           }
           if (curCount < livePlan.doneCount) {
             el("book-error").textContent = "重复次数不能小于已执行次数（" + livePlan.doneCount + " 次）。";
+            return;
+          }
+          if (curCount <= livePlan.doneCount) {
+            el("book-error").textContent = "当前已执行 " + livePlan.doneCount + " 次，若继续定投请增加重复次数。";
+            notify("若继续定投，请增加重复次数！");
             return;
           }
         }
@@ -2661,7 +2674,16 @@ const bookkeeping = (() => {
     let guard = 0;
     while (guard < 24) {
       const plan = active.cashbook.plans.find(p => p.id === planId);
-      if (!plan || !plan.active || plan.nextAt > now) break;
+      if (!plan || !plan.active) break;
+      if (plan.repeatMode === "custom" && plan.totalCount !== null && plan.doneCount >= plan.totalCount) {
+        plan.active = false;
+        plan.stopReason = "completed";
+        plan.endedAt = plan.endedAt || plan.nextAt;
+        delete plan.lastError;
+        changed = true;
+        break;
+      }
+      if (plan.nextAt > now) break;
       guard++;
       if (plan.freq === "daily" && !isCnWorkday(new Date(plan.nextAt))) {
         plan.nextAt = nextDcaTime(plan.nextAt,plan.freq,plan.day);
