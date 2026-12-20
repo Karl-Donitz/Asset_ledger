@@ -357,7 +357,7 @@ h2 { font-size:17px; letter-spacing:.025em }
 .import-options button { min-height:44px }
 .primary:disabled { opacity:.5; cursor:default }
 .dialog-actions { margin-top:13px; display:flex; justify-content:flex-end; gap:7px; flex-wrap:wrap }
-.toast { position:fixed; z-index:9; bottom:calc(69px + env(safe-area-inset-bottom, 0px)); left:50%; transform:translateX(-50%); max-width:calc(100% - 24px); width:max-content; color:#fff; background:#194436; box-shadow:0 4px 14px #1c4b3a30; border-radius:10px; padding:9px 13px; font-size:13px }
+.toast { position:fixed; z-index:9; bottom:calc(74px + max(env(safe-area-inset-bottom, 0px), var(--safe-bottom, 0px))); left:50%; transform:translateX(-50%); max-width:calc(100% - 28px); width:max-content; color:#fff; background:#194436; box-shadow:0 6px 18px #1c4b3a38; border-radius:999px; padding:9px 18px; font-size:13px; font-weight:560 }
 @media (min-width:620px) {
   .overlay { align-items:center }
   .dialog { border-radius:23px }
@@ -784,6 +784,24 @@ body[data-page="assets"] .main { padding-bottom:calc(var(--asset-nav-offset, 74p
 .bk-dca-bar { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:14px; padding:13px 18px; border-radius:18px; background:var(--panel); border:1px solid var(--line); box-shadow:0 4px 16px rgba(17,45,35,.04) }
 .bk-dca-bar[hidden] { display:none }
 .bk-dca-bar+.bk-actions { margin-top:14px }
+.bk-dca-range { display:flex; align-items:center; justify-content:space-between; gap:8px; border-top:1px solid var(--line); min-height:50px; padding:10px 0; font-size:13.5px; color:var(--muted) }
+.bk-dca-range[hidden] { display:none }
+.bk-dca-range strong { color:var(--ink); font-weight:620; font-variant-numeric:tabular-nums; text-align:right }
+.bk-dca-stop-btn { width:100%; margin-top:12px; min-height:49px; border:none; border-radius:15px; background:var(--rust); color:#fff; font-size:16px; font-weight:680; cursor:pointer; box-shadow:0 4px 14px rgba(180,62,52,.22); transition:background .16s ease, transform .14s ease }
+.bk-dca-stop-btn:active { transform:scale(.985) }
+.bk-dca-stop-btn:focus,.bk-dca-stop-btn:focus-visible { outline:none }
+.bk-dca-stop-btn.resumed { background:#e2efe6; color:var(--forest); box-shadow:none }
+.bk-dca-stop-btn.restart { background:var(--forest); color:#fff; box-shadow:0 4px 14px rgba(17,60,48,.22) }
+.bk-dca-stop-btn[hidden] { display:none }
+.bk-form-card.dca-locked .bk-amount,
+.bk-form-card.dca-locked .bk-field,
+.bk-form-card.dca-locked .bk-time-row,
+.bk-form-card.dca-locked .bk-cycle-row,
+.bk-form-card.dca-locked #book-swap { opacity:.62 }
+.dca-page-tip { margin:-10px 3px 10px; font-size:12.5px; color:var(--muted) }
+.dca-section-title { font-size:13px; color:var(--muted); margin:18px 3px 8px; font-weight:600 }
+.dca-plan-card.stopped { opacity:.76 }
+.dca-plan-tag.stopped { background:#eef0ee; color:var(--muted) }
 .bk-dca-meta { display:flex; align-items:center; gap:9px; min-width:0 }
 .bk-dca-meta [data-bk-icon] { color:var(--green); display:grid; place-items:center }
 .bk-dca-meta strong { font-size:15px; font-weight:650; color:var(--ink) }
@@ -902,6 +920,66 @@ body[data-page="assets"] .main { padding-bottom:calc(var(--asset-nav-offset, 74p
 .bk-calendar input:focus-visible { opacity:1; outline:0; font-size:14px }
 #bill-cover { padding:19px 21px }
 .bk-day h3,#book-options h3 { font-size:13px; color:var(--muted); margin:19px 3px 9px }
+.bk-day-head { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:16px 3px 9px }
+.bk-day-head h3 { margin:0 }
+.bk-dca-entry-bar { display:flex; justify-content:flex-end; margin:14px 3px 10px }
+.bk-dca-entry-bar[hidden] { display:none }
+.bk-dca-pill { display:inline-flex; align-items:center; gap:5px; border:none; border-radius:999px; background:#e7ece8; color:var(--forest); padding:5px 12px; font-size:12.5px; font-weight:680; cursor:pointer; white-space:nowrap; transition:background .15s ease, transform .15s ease }
+.bk-dca-pill:active { background:#dbe4de; transform:scale(.97) }
+.bk-dca-pill:focus,.bk-dca-pill:focus-visible { outline:none }
+.bk-dca-pill svg { width:14px; height:14px; color:var(--forest) }
+.dca-plans-list { display:grid; gap:12px; margin-top:8px }
+.dca-plan-card {
+  width:100%; text-align:left; padding:15px 17px; cursor:pointer;
+  transition:transform .16s ease, box-shadow .16s ease;
+  user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; touch-action:pan-y;
+}
+.dca-plan-card.pressing { transform:scale(.955) }
+.dca-plan-card.menu-origin { visibility:hidden }
+.dca-plan-top { display:flex; align-items:baseline; justify-content:space-between; gap:10px }
+.dca-plan-route { font-size:15px; font-weight:680; color:var(--ink); min-width:0; overflow-wrap:anywhere }
+.dca-plan-amount { font-size:16px; font-weight:720; color:var(--forest); font-variant-numeric:tabular-nums; white-space:nowrap }
+.dca-plan-meta { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; margin-top:8px; font-size:12.5px; color:var(--muted) }
+.dca-plan-tag { display:inline-flex; align-items:center; gap:4px; padding:2px 9px; border-radius:999px; background:#edf3ee; color:var(--forest); font-weight:620 }
+.dca-plan-next { margin-top:7px; font-size:12.5px; color:var(--muted); display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap }
+.dca-plan-summary { padding:14px 17px; margin-bottom:12px }
+#dca-plan-bills-head { display:flex; align-items:center; gap:10px }
+#dca-plan-bills-head h2 { flex:1; margin:0 }
+#dca-bill-batch-btn { flex:none; min-width:40px; min-height:40px; border-radius:12px; display:grid; place-items:center; padding:0; background:rgba(255,255,255,.72); border:1px solid var(--line); color:var(--forest) }
+#dca-bill-batch-btn[aria-pressed="true"] { background:var(--forest); border-color:var(--forest); color:#fff }
+#dca-bill-batch-btn[hidden] { display:none }
+#dca-bill-batch-btn svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round }
+.dca-bill-batching #dca-plan-bills-list { padding-bottom:calc(88px + max(env(safe-area-inset-bottom, 0px), var(--safe-bottom, 0px))) }
+.dca-bill-check { display:none; flex:none; width:20px; height:20px; border-radius:50%; border:1.8px solid #b5c6bc; background:#fff; align-items:center; justify-content:center; color:#fff; transition:background .14s ease, border-color .14s ease }
+.dca-bill-check svg { width:12px; height:12px; fill:none; stroke:currentColor; stroke-width:2.5; stroke-linecap:round; stroke-linejoin:round; opacity:0 }
+.dca-bill-batching .dca-bill-check { display:inline-flex }
+.dca-bill-batching .bk-line.selected { background:#f3faf4; border-radius:12px; width:calc(100% + 16px); padding-inline:8px; margin-inline:-8px }
+.dca-bill-batching .bk-line.selected .dca-bill-check { background:var(--green); border-color:var(--green) }
+.dca-bill-batching .bk-line.selected .dca-bill-check svg { opacity:1 }
+.dca-batch-bar {
+  position:fixed; left:50%; transform:translateX(-50%) translateY(18px);
+  bottom:calc(16px + max(env(safe-area-inset-bottom, 0px), var(--safe-bottom, 0px)));
+  width:min(calc(100% - var(--ui-wrap-px, 22px) * 2 + 6px), 560px);
+  z-index:6; display:flex; align-items:center; gap:8px;
+  padding:8px 10px 8px 14px; border-radius:24px;
+  background:rgba(255,255,255,.54); border:1px solid rgba(212,224,216,.78);
+  box-shadow:0 8px 24px rgba(17,55,45,.11),0 1px 3px rgba(17,55,45,.05),inset 0 1px 0 rgba(255,255,255,.85);
+  -webkit-backdrop-filter:blur(12px) saturate(145%);
+  backdrop-filter:blur(12px) saturate(145%);
+  opacity:0; visibility:hidden; pointer-events:none;
+  transition:opacity .2s ease, transform .22s cubic-bezier(.22,1,.36,1), visibility .2s ease;
+}
+.dca-bill-batching .dca-batch-bar { opacity:1; visibility:visible; pointer-events:auto; transform:translateX(-50%) translateY(0) }
+.dca-batch-all { display:inline-flex; align-items:center; gap:6px; font-size:13px; font-weight:620; color:var(--ink); cursor:pointer; white-space:nowrap }
+.dca-batch-all input { margin:0; width:18px; height:18px; accent-color:var(--green); cursor:pointer }
+.dca-batch-bar output { margin-right:auto; font-size:12.5px; color:var(--muted); font-variant-numeric:tabular-nums; white-space:nowrap }
+.dca-batch-icon-btn { width:42px; height:42px; flex:none; border:none; border-radius:13px; display:grid; place-items:center; padding:0; cursor:pointer; transition:opacity .15s ease, transform .12s ease }
+.dca-batch-icon-btn:active:not(:disabled) { transform:scale(.94) }
+.dca-batch-icon-btn:disabled { opacity:.38; cursor:default }
+.dca-batch-icon-btn svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round }
+#dca-batch-edit { background:#e2efe6; color:var(--forest) }
+#dca-batch-delete { background:var(--rust); color:#fff }
+#dca-batch-cancel { border:none; background:transparent; color:var(--muted); font-size:13px; font-weight:620; padding:0 6px; min-height:38px; cursor:pointer; white-space:nowrap }
 .bk-day .card { padding:0 15px }
 .bk-line { width:100%; gap:12px; padding:15px 0; text-align:left }
 .bk-line+.bk-line { border-top:1px solid var(--line) }
@@ -1756,7 +1834,7 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
         </div>
         <div class="bk-cycle-row" id="book-cycle-row" hidden>
           <div class="bk-cycle-left">
-            <span data-bk-icon="repeat"></span>
+            <span data-bk-icon="dca"></span>
             <span>周期</span>
             <button type="button" class="bk-select-chip" id="book-cycle-btn" aria-haspopup="dialog" aria-label="选择定投周期"><span id="book-cycle-label">每周 周一</span><span class="bk-caret" aria-hidden="true"><svg viewBox="0 0 10 6"><path d="M1 1l4 4 4-4z" fill="currentColor"/></svg></span></button>
           </div>
@@ -1776,17 +1854,22 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
             </span>
           </div>
         </div>
-        <label class="bk-field"><span data-bk-icon="note"></span>备注<input id="book-note" placeholder="添加备注（选填）" maxlength="200" autocomplete="off"></label>
+        <div class="bk-dca-range" id="book-dca-range-row" hidden>
+          <span>起止日期</span>
+          <strong id="book-dca-range-text"></strong>
+        </div>
+        <label class="bk-field" id="book-note-row"><span data-bk-icon="note"></span>备注<input id="book-note" placeholder="添加备注（选填）" maxlength="200" autocomplete="off"></label>
       </div>
       <div class="bk-dca-bar" id="book-dca-bar" hidden>
         <div class="bk-dca-meta">
-          <span data-bk-icon="repeat"></span>
+          <span data-bk-icon="dca"></span>
           <strong>定投模式</strong>
         </div>
         <button type="button" class="bk-switch" id="book-dca-toggle" role="switch" aria-checked="false" aria-label="切换定投模式"></button>
       </div>
       <p id="book-error" role="alert"></p>
       <div class="bk-actions"><button type="submit" class="primary">完成</button><button type="submit" class="secondary" id="book-again">再记一笔</button></div>
+      <button type="button" class="bk-dca-stop-btn" id="book-dca-stop" hidden>停止定投</button>
     </form>
   </section>
   <section class="bk-page" id="bills-page" hidden>
@@ -1804,8 +1887,45 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
       <button data-filter-kind="">全部</button><button data-filter-kind="expense">支出</button>
       <button data-filter-kind="income">收入</button><button data-filter-kind="transfer">转账</button>
     </div>
+    <div class="bk-dca-entry-bar" id="bill-dca-entry-bar" hidden>
+      <button type="button" class="bk-dca-pill" data-open-dca-plans><span data-bk-icon="dca"></span><span>我的定投</span></button>
+    </div>
     <div id="bill-days"></div>
     <div class="bk-empty card" id="bill-empty"><span data-bk-icon="note"></span><p>这个月还没有符合条件的记录</p><button class="secondary" data-book-open>记一笔</button></div>
+  </section>
+  <section class="bk-page" id="dca-plans-page" hidden>
+    <div id="dca-plans-list-view">
+      <div class="bk-head">
+        <button type="button" id="dca-plans-back" data-bk-icon="back" aria-label="返回月账单"></button>
+        <h2>我的定投</h2>
+      </div>
+      <p class="dca-page-tip">长按可进行定投管理</p>
+      <div class="dca-plans-list" id="dca-plans-list"></div>
+      <div class="bk-empty card" id="dca-plans-empty" hidden><span data-bk-icon="dca"></span><p>暂无定投计划</p><button class="secondary" data-book-open>去记一笔</button></div>
+    </div>
+    <div id="dca-plan-bills-view" hidden>
+      <div class="bk-head" id="dca-plan-bills-head">
+        <button type="button" id="dca-plan-bills-back" data-bk-icon="back" aria-label="返回定投列表"></button>
+        <h2 id="dca-plan-bills-title">定投关联账单</h2>
+        <button type="button" id="dca-bill-batch-btn" aria-label="批量编辑账单" title="批量编辑" aria-pressed="false" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 5 1.5 1.5L7 3.8M10 5.3h11M3 12l1.5 1.5L7 10.8M10 12.3h11M3 19l1.5 1.5L7 17.8M10 19.3h11"/></svg>
+        </button>
+      </div>
+      <div class="card dca-plan-summary" id="dca-plan-summary"></div>
+      <div id="dca-plan-bills-list"></div>
+      <div class="bk-empty card" id="dca-plan-bills-empty" hidden><span data-bk-icon="note"></span><p id="dca-plan-bills-empty-text">尚未产生定投账单</p></div>
+      <div class="dca-batch-bar" id="dca-bill-batch-bar" role="group" aria-label="批量编辑定投账单" hidden>
+        <label class="dca-batch-all"><input type="checkbox" id="dca-batch-all"><span>全选</span></label>
+        <output id="dca-batch-count" aria-live="polite">已选 0 项</output>
+        <button type="button" class="dca-batch-icon-btn" id="dca-batch-edit" aria-label="批量编辑" title="编辑所选账单" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+        </button>
+        <button type="button" class="dca-batch-icon-btn" id="dca-batch-delete" aria-label="批量删除" title="删除所选账单" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6m4-6v6"/></svg>
+        </button>
+        <button type="button" id="dca-batch-cancel">取消</button>
+      </div>
+    </div>
   </section>
   <section class="bk-page" id="bill-import-page" hidden>
     <div class="bk-head">
@@ -2391,14 +2511,19 @@ const onlineProviders = {
   deepseek:{label:"DeepSeek",model:"DeepSeek V4.1 Flash",account:"DeepSeek 账户",secret:"DEEPSEEK API"}
 };
 // Fictional holdings with stable IDs. Amounts are in cents.
-function demoPosition(id,name,amount) {
-  return {id:"position-" + String(id).padStart(16,"0"),name,amount};
+function demoPosition(id,name,amount,archived = false) {
+  return {id:"position-" + String(id).padStart(16,"0"),name,amount:archived ? 0 : amount,...(archived ? {archived:true} : {})};
 }
-
-const demoRecord = {
-  amounts:{cash:5200000,longBond:3600000,shortBond:2400000,dividend:3200000,growth:2500000,lowVol:1600000,csi300:2200000,gold:1400000,other:1900000},
-  // Leave small unallocated balances in short bonds, growth and gold for the demo.
-  positions:{
+function demoBillId(n) {
+  return "bill-" + String(n).padStart(32,"0");
+}
+function demoPlanId(n) {
+  return "plan-" + String(n).padStart(32,"0");
+}
+function buildDemoRecord() {
+  const amounts = {cash:5200000,longBond:3600000,shortBond:2400000,dividend:3200000,growth:2500000,lowVol:1600000,csi300:2200000,gold:1400000,other:1900000};
+  // Leave small unallocated balances in short bonds (420), growth (680) and gold (260) for the demo.
+  const positions = {
     cash:[
       demoPosition(101,"棠湾银行日常活期",1_280_000),
       demoPosition(102,"青屿日日盈货币 A",2_327_546),
@@ -2438,17 +2563,174 @@ const demoRecord = {
     ],
     other:[
       demoPosition(901,"溪桥物流园仓储 REIT",1_178_350),
-      demoPosition(902,"青屿大宗商品指数 A",721_650)
+      demoPosition(902,"青屿大宗商品指数 A",721_650),
+      demoPosition(909,"松露溪旧版消费 REIT（已清仓）",0,true)
     ]
-  },
-  limits:{
+  };
+  const limits = {
     cash:{base:"total",rate:2500}, bond:{base:"total",rate:3000},
     longBond:{base:"bond",rate:5500}, shortBond:{base:"bond",rate:5000},
     securities:{base:"total",rate:6000}, dividend:{base:"securities",rate:3000},
     growth:{base:"securities",rate:2500}, reserve:{base:"securities",rate:4500},
     lowVol:{base:"reserve",rate:3500}, csi300:{base:"reserve",rate:4500}, gold:{base:"reserve",rate:2500}
+  };
+  const catMeta = new Map();
+  (function walk(list,parents) {
+    for (const node of list) {
+      catMeta.set(node.id,{name:node.name,parents});
+      if (node.children) walk(node.children,[node.id,...parents]);
+    }
+  })(defaultPortfolio,[]);
+  const posMeta = new Map();
+  for (const [catId,items] of Object.entries(positions)) {
+    const info = catMeta.get(catId);
+    const fullPath = [...info.parents].reverse().map(id => catMeta.get(id).name).concat(info.name).join(" / ");
+    for (const item of items) {
+      posMeta.set(item.id,{catId,catName:info.name,parents:info.parents,name:item.name,path:fullPath + " / " + item.name,amount:item.amount});
+    }
   }
-};
+  const now = new Date();
+  const y = now.getFullYear(), m = now.getMonth(), d = now.getDate();
+  const atDaysAgo = (days,h,mi) => new Date(y,m,d - days,h,mi,0,0).getTime();
+  const pastWorkday = (countBack,h,mi) => {
+    const dt = new Date(y,m,d,h,mi,0,0);
+    let left = countBack;
+    while (left > 0) {
+      dt.setDate(dt.getDate() - 1);
+      if (dt.getDay() !== 0 && dt.getDay() !== 6) left--;
+    }
+    return dt.getTime();
+  };
+  const nextFutureWorkday = (daysAhead,h,mi) => {
+    const dt = new Date(y,m,d + daysAhead,h,mi,0,0);
+    while (dt.getDay() === 0 || dt.getDay() === 6) dt.setDate(dt.getDate() + 1);
+    return dt.getTime();
+  };
+  const nextMonday = (h,mi) => {
+    const dt = new Date(y,m,d + 1,h,mi,0,0);
+    while (dt.getDay() !== 1) dt.setDate(dt.getDate() + 1);
+    return dt.getTime();
+  };
+  const snap = id => ({id,name:posMeta.get(id).path});
+  const P101 = "position-0000000000000101"; // 棠湾银行日常活期
+  const P102 = "position-0000000000000102"; // 青屿日日盈货币 A
+  const P103 = "position-0000000000000103"; // 松露溪现金管理货币 B
+  const P401 = "position-0000000000000401"; // 榆岸高股息精选 A
+  const P601 = "position-0000000000000601"; // 栖禾红利低波指数 A
+  const P701 = "position-0000000000000701"; // 鹭原沪深300 ETF
+  const P801 = "position-0000000000000801"; // 星岬黄金 ETF 联接 A
+  const P901 = "position-0000000000000901"; // 溪桥物流园仓储 REIT
+  const P909 = "position-0000000000000909"; // 已归档删除项目
+
+  const PLAN_ACTIVE_DAILY = demoPlanId(1);
+  const PLAN_ACTIVE_WEEKLY = demoPlanId(2);
+  const PLAN_PAUSED = demoPlanId(3);
+  const PLAN_GRACE = demoPlanId(4);
+  const PLAN_LOCKED = demoPlanId(5);
+
+  // Chronological demo bills (all traceable 1-to-1 with movements and DCA plans)
+  const rawEntries = [
+    // Locked plan (ended 3 days ago): 2 weekly transfers
+    {id:demoBillId(1),kind:"transfer",amount:80000,at:atDaysAgo(10,14,0),planId:PLAN_LOCKED,account:snap(P103),to:snap(P901),note:"REITs 阶段配置（定投）"},
+    {id:demoBillId(2),kind:"transfer",amount:80000,at:atDaysAgo(3,14,0),planId:PLAN_LOCKED,account:snap(P103),to:snap(P901),note:"REITs 阶段配置（定投）"},
+    // Paused plan: 1 monthly transfer
+    {id:demoBillId(3),kind:"transfer",amount:60000,at:atDaysAgo(6,10,0),planId:PLAN_PAUSED,account:snap(P101),to:snap(P801),note:"黄金定投（定投）"},
+    // Salary income & dividend income
+    {id:demoBillId(4),kind:"income",amount:1280000,at:atDaysAgo(5,9,15),categoryId:"salary",account:snap(P101),to:null,note:"本月工资发放"},
+    {id:demoBillId(5),kind:"income",amount:36850,at:atDaysAgo(4,15,30),categoryId:"dividend",account:snap(P102),to:null,note:"货币基金收益结转"},
+    // Active weekly plan: 1 transfer
+    {id:demoBillId(6),kind:"transfer",amount:150000,at:atDaysAgo(4,10,0),planId:PLAN_ACTIVE_WEEKLY,account:snap(P102),to:snap(P401),note:"红利高股息周投（定投）"},
+    // Grace-period plan (ended yesterday): 2 daily transfers
+    {id:demoBillId(7),kind:"transfer",amount:50000,at:atDaysAgo(2,9,30),planId:PLAN_GRACE,account:snap(P102),to:snap(P601),note:"红利低波短周期（定投）"},
+    {id:demoBillId(8),kind:"transfer",amount:50000,at:atDaysAgo(1,9,30),planId:PLAN_GRACE,account:snap(P102),to:snap(P601),note:"红利低波短周期（定投）"},
+    // Active daily plan: 2 workday transfers
+    {id:demoBillId(9),kind:"transfer",amount:100000,at:pastWorkday(2,9,30),planId:PLAN_ACTIVE_DAILY,account:snap(P101),to:snap(P701),note:"沪深300 日定投（定投）"},
+    {id:demoBillId(10),kind:"transfer",amount:100000,at:pastWorkday(1,9,30),planId:PLAN_ACTIVE_DAILY,account:snap(P101),to:snap(P701),note:"沪深300 日定投（定投）"},
+    // Regular expenses & manual transfer
+    {id:demoBillId(11),kind:"expense",amount:32000,at:atDaysAgo(2,19,20),categoryId:"utility",account:snap(P101),to:null,note:"水电物业费"},
+    {id:demoBillId(12),kind:"expense",amount:12800,at:atDaysAgo(1,12,35),categoryId:"meals",account:snap(P101),to:null,note:"工作日午餐与咖啡"},
+    {id:demoBillId(13),kind:"expense",amount:6650,at:atDaysAgo(0,10,15),categoryId:"snacks",account:snap(P102),to:null,note:"超市水果与坚果"},
+    {id:demoBillId(14),kind:"expense",amount:4500,at:atDaysAgo(0,8,45),categoryId:"transit",account:snap(P101),to:null,note:"地铁通勤充值"}
+  ].sort((a,b) => a.at - b.at);
+
+  const plans = [
+    {
+      id:PLAN_ACTIVE_DAILY,amount:100000,account:snap(P101),to:snap(P701),note:"沪深300 日定投",
+      freq:"daily",day:1,repeatMode:"custom",totalCount:12,doneCount:2,
+      startAt:pastWorkday(2,9,30),nextAt:nextFutureWorkday(1,9,30),active:true,stopReason:null,endedAt:null
+    },
+    {
+      id:PLAN_ACTIVE_WEEKLY,amount:150000,account:snap(P102),to:snap(P401),note:"红利高股息周投",
+      freq:"weekly",day:1,repeatMode:"forever",totalCount:null,doneCount:1,
+      startAt:atDaysAgo(4,10,0),nextAt:nextMonday(10,0),active:true,stopReason:null,endedAt:null
+    },
+    {
+      id:PLAN_PAUSED,amount:60000,account:snap(P101),to:snap(P801),note:"黄金定投",
+      freq:"monthly",day:15,repeatMode:"custom",totalCount:6,doneCount:1,
+      startAt:atDaysAgo(6,10,0),nextAt:nextFutureWorkday(5,10,0),active:false,stopReason:"paused",endedAt:null
+    },
+    {
+      id:PLAN_GRACE,amount:50000,account:snap(P102),to:snap(P601),note:"红利低波短周期",
+      freq:"daily",day:1,repeatMode:"custom",totalCount:2,doneCount:2,
+      startAt:atDaysAgo(2,9,30),nextAt:atDaysAgo(1,9,30),active:false,stopReason:"completed",endedAt:atDaysAgo(1,9,30)
+    },
+    {
+      id:PLAN_LOCKED,amount:80000,account:snap(P103),to:snap(P901),note:"REITs 阶段配置",
+      freq:"weekly",day:3,repeatMode:"custom",totalCount:2,doneCount:2,
+      startAt:atDaysAgo(10,14,0),nextAt:atDaysAgo(3,14,0),active:false,stopReason:"completed",endedAt:atDaysAgo(3,14,0)
+    }
+  ];
+
+  // Reverse-replay from final target balances so every movement links 1-to-1 with entries & ends at exact current balances
+  const runCat = {...amounts};
+  const runPos = new Map([...posMeta.entries()].map(([id,m]) => [id,m.amount]));
+  const movementsRev = [];
+  for (let i = rawEntries.length - 1; i >= 0; i--) {
+    const row = rawEntries[i];
+    const legList = row.to ?
+      [{id:row.to.id,delta:row.amount,kind:"bookIn"},{id:row.account.id,delta:-row.amount,kind:"bookOut"}] :
+      [{id:row.account.id,delta:row.kind === "income" ? row.amount : -row.amount,kind:row.kind === "income" ? "bookIncome" : "bookExpense"}];
+    for (const leg of legList) {
+      const pm = posMeta.get(leg.id);
+      const afterCat = runCat[pm.catId];
+      const beforeCat = afterCat - leg.delta;
+      const afterPos = runPos.get(leg.id);
+      const beforePos = afterPos - leg.delta;
+      runCat[pm.catId] = beforeCat;
+      runPos.set(leg.id,beforePos);
+      movementsRev.push({
+        category:pm.catId,categoryName:pm.catName,parents:pm.parents,
+        kind:leg.kind,at:row.at,before:beforeCat,after:afterCat,
+        item:leg.id,itemName:pm.name,itemBefore:beforePos,itemAfter:afterPos,
+        bookId:row.id
+      });
+    }
+  }
+  // Also add 1 traceable archived-position deletion record in `other` prior to the bill window
+  const delPm = posMeta.get(P909);
+  const otherAfterDel = runCat.other;
+  movementsRev.push({
+    category:"other",categoryName:delPm.catName,parents:delPm.parents,
+    kind:"delete",at:atDaysAgo(12,16,20),before:otherAfterDel + 500000,after:otherAfterDel,
+    item:P909,itemName:delPm.name,itemBefore:500000,itemAfter:0
+  });
+  const movements = movementsRev.reverse();
+
+  return {
+    amounts,
+    positions,
+    limits,
+    movements,
+    cashbook:{
+      pins:[P101,P102],
+      entries:rawEntries,
+      plans,
+      last:{from:P101,to:P701,categories:{expense:"meals",income:"salary"}}
+    }
+  };
+}
+
+const demoRecord = buildDemoRecord();
 const storageKey = "personal-asset-ledger.preview.v1";
 const number = new Intl.NumberFormat("zh-CN", {minimumFractionDigits:2,maximumFractionDigits:2});
 const decimals = new Intl.NumberFormat("zh-CN", {maximumFractionDigits:2});
@@ -2581,12 +2863,12 @@ function cleanRecord(record) {
 
 function cleanDemoRecord(source) {
   const demo = cleanRecord(source);
-  // Older installations saved the original demo even when only switching modes.
-  // Fill that exact allocation once, leaving customized books and history alone.
-  if (!demo.categories.added.length && !demo.categories.removed.length &&
-      !demo.movements.length && !Object.keys(demo.positions).length &&
-      [...defaultCategoryIds].every(id => (demo.amounts[id] || 0) === (demoRecord.amounts[id] || 0))) {
-    demo.positions = copy(demoRecord.positions);
+  // Older installations saved the original empty demo even when only switching modes.
+  // Upgrade untouched legacy demo ledgers once so new traceable bills/plans/movements appear.
+  const untouchedAmounts = !demo.categories.added.length && !demo.categories.removed.length &&
+    [...defaultCategoryIds].every(id => (demo.amounts[id] || 0) === (demoRecord.amounts[id] || 0));
+  if (untouchedAmounts && !demo.movements.length && !demo.cashbook.entries.length && !demo.cashbook.plans.length) {
+    return cleanRecord(copy(demoRecord));
   }
   return demo;
 }
@@ -3139,9 +3421,10 @@ function showPage(nextPage) {
   categoryMotion.finish();
   page = nextPage;
   syncDashboardPageAttr();
-  const singlePage = ["settings","changelog","details","history","book","bills","billImport"].includes(page);
+  const singlePage = ["settings","changelog","details","history","book","bills","billImport","dcaPlans"].includes(page);
   el("book-page").hidden = page !== "book";
   el("bills-page").hidden = page !== "bills";
+  el("dca-plans-page").hidden = page !== "dcaPlans";
   el("bill-import-page").hidden = page !== "billImport";
   el("dashboard").hidden = page !== "dashboard";
   el("asset-page").hidden = page !== "assets";
@@ -3924,9 +4207,8 @@ function closeCardMenu(afterClose) {
   else cardMenuClosing.timer = setTimeout(finishCardMenuClose, 185);
 }
 
-function openCardMenu(row) {
-  const id = row?.dataset.openDetails;
-  if (!id || managingCategories || page !== "assets") return;
+function openFloatingCardMenu(row, specs, onAction, label = "快捷操作") {
+  if (!row) return;
   ensureCardMenuDom();
   if (cardMenuClosing) finishCardMenuClose();
   if (cardMenuState) {
@@ -3936,18 +4218,21 @@ function openCardMenu(row) {
   const rect = row.getBoundingClientRect();
   const vw = window.innerWidth;
   const vh = window.innerHeight;
-  const cx = Math.min(vw - 118, Math.max(118, rect.left + rect.width / 2));
+  const minEdge = specs.length <= 2 ? 96 : 118;
+  const cx = Math.min(vw - minEdge, Math.max(minEdge, rect.left + rect.width / 2));
   const cy = rect.top + rect.height / 2;
   const openBelow = rect.top < 142 && (vh - rect.bottom) > 142;
-  const spread = Math.min(88, Math.max(70, (vw - 96) / 3));
 
   const clone = row.cloneNode(true);
   clone.classList.remove("pressing", "menu-origin");
   clone.classList.add("card-menu-clone");
-  const groupsStyle = getComputedStyle(el("amount-groups"));
+  const groupsEl = el("amount-groups");
+  if (groupsEl) {
+    const groupsStyle = getComputedStyle(groupsEl);
+    clone.style.setProperty("--inset", groupsStyle.getPropertyValue("--inset"));
+    clone.style.setProperty("--slot", groupsStyle.getPropertyValue("--slot"));
+  }
   const rowStyle = getComputedStyle(row);
-  clone.style.setProperty("--inset", groupsStyle.getPropertyValue("--inset"));
-  clone.style.setProperty("--slot", groupsStyle.getPropertyValue("--slot"));
   clone.style.borderRadius = rowStyle.borderRadius;
   clone.style.left = rect.left + "px";
   clone.style.top = rect.top + "px";
@@ -3955,21 +4240,7 @@ function openCardMenu(row) {
   clone.style.height = rect.height + "px";
   clone.addEventListener("click", () => closeCardMenu());
 
-  const specs = [
-    {
-      action: "history", label: "动账记录", dx: -spread, dy: openBelow ? 24 : -94, delay: 0,
-      svg: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5l3 1.6"/>'
-    },
-    {
-      action: "limit", label: "仓位管理", dx: 0, dy: openBelow ? 44 : -116, delay: 45,
-      svg: '<path d="M3 18a10 10 0 1 1 18 0H3Z M12 14l4-5 M6 12h1m5-6v1m5 5h1"/><circle cx="12" cy="14" r="1"/>'
-    },
-    {
-      action: "book", label: "记账", dx: spread, dy: openBelow ? 24 : -94, delay: 90,
-      svg: '<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M7 12h10m-5-5v10"/>'
-    }
-  ];
-
+  cardMenuStage.setAttribute("aria-label", label);
   cardMenuStage.replaceChildren(clone);
   const orbW = 64;
   for (const item of specs) {
@@ -3979,7 +4250,7 @@ function openCardMenu(row) {
     btn.dataset.cardAction = item.action;
     btn.style.width = orbW + "px";
     const targetLeft = cx + item.dx - orbW / 2;
-    const targetTop = (openBelow ? rect.bottom : rect.top) + item.dy;
+    const targetTop = (openBelow ? rect.bottom : rect.top) + (openBelow ? item.dyBelow : item.dyAbove);
     btn.style.left = targetLeft + "px";
     btn.style.top = targetTop + "px";
     btn.style.setProperty("--from-x", Math.round(cx - (targetLeft + orbW / 2)) + "px");
@@ -3989,12 +4260,7 @@ function openCardMenu(row) {
       item.svg + '</svg></span><span class="card-menu-label">' + item.label + '</span>';
     btn.addEventListener("click", event => {
       event.stopPropagation();
-      const trigger = row.querySelector(".amount-name-button") || row;
-      closeCardMenu(() => {
-        if (item.action === "history") openMovementHistory(id, null, trigger);
-        else if (item.action === "limit") openLimit(id, trigger);
-        else if (item.action === "book") bookkeeping.openFor(id);
-      });
+      closeCardMenu(() => onAction(item.action));
     });
     cardMenuStage.append(btn);
   }
@@ -4005,7 +4271,7 @@ function openCardMenu(row) {
   cardMenuStage.classList.remove("closing", "open");
   // Force style/layout commit so Android WebView paints the initial collapsed state before transitioning to .open
   void cardMenuStage.offsetWidth;
-  cardMenuState = {row, id, openedAt: performance.now()};
+  cardMenuState = {row, id: row.dataset.openDetails || row.dataset.planId || "", openedAt: performance.now()};
   navigator.vibrate?.(12);
   requestAnimationFrame(() => {
     if (!cardMenuState) return;
@@ -4017,8 +4283,37 @@ function openCardMenu(row) {
   });
 }
 
+function openCardMenu(row) {
+  const id = row?.dataset.openDetails;
+  if (!id || managingCategories || page !== "assets") return;
+  const vw = window.innerWidth;
+  const spread = Math.min(88, Math.max(70, (vw - 96) / 3));
+  const specs = [
+    {
+      action: "history", label: "动账记录", dx: -spread, dyAbove: -94, dyBelow: 24, delay: 0,
+      svg: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5l3 1.6"/>'
+    },
+    {
+      action: "limit", label: "仓位管理", dx: 0, dyAbove: -116, dyBelow: 44, delay: 45,
+      svg: '<path d="M3 18a10 10 0 1 1 18 0H3Z M12 14l4-5 M6 12h1m5-6v1m5 5h1"/><circle cx="12" cy="14" r="1"/>'
+    },
+    {
+      action: "book", label: "记账", dx: spread, dyAbove: -94, dyBelow: 24, delay: 90,
+      svg: '<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M7 12h10m-5-5v10"/>'
+    }
+  ];
+  const trigger = row.querySelector(".amount-name-button") || row;
+  openFloatingCardMenu(row, specs, action => {
+    if (action === "history") openMovementHistory(id, null, trigger);
+    else if (action === "limit") openLimit(id, trigger);
+    else if (action === "book") bookkeeping.openFor(id);
+  }, "分类快捷操作");
+}
+
 document.addEventListener("contextmenu", event => {
-  if (cardMenuState || (page === "assets" && !managingCategories && event.target.closest("#amount-groups .amount-row[data-open-details]"))) {
+  if (cardMenuState ||
+    (page === "assets" && !managingCategories && event.target.closest("#amount-groups .amount-row[data-open-details]")) ||
+    (page === "dcaPlans" && event.target.closest("#dca-plans-list .dca-plan-card"))) {
     event.preventDefault();
   }
 });
