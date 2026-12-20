@@ -1095,6 +1095,7 @@ body[data-page="assets"] .main { padding-bottom:calc(var(--asset-nav-offset, 74p
 #book-crop { display:flex; flex-direction:column; min-height:0 }
 .bk-crop-body { overflow:auto; overscroll-behavior:contain; padding:5px 3px }
 .bk-crop-stage { position:relative; margin:auto; width:min(100%,max(165px,42vh)); width:min(100%,max(165px,42dvh)); overflow:hidden; border-radius:16px; background:repeating-conic-gradient(#e0e8e3 0 25%,#f8faf8 0 50%) 0 0/22px 22px }
+.bk-crop-stage.cover-mode { width:min(100%,max(220px,54vh)); width:min(100%,max(220px,54dvh)) }
 #book-crop-image { display:block; width:100%; height:auto; cursor:grab; touch-action:none; user-select:none; -webkit-touch-callout:none }
 #book-crop-image:active { cursor:grabbing }
 #book-crop-image:focus-visible { outline-offset:-4px }
@@ -1103,6 +1104,7 @@ body[data-page="assets"] .main { padding-bottom:calc(var(--asset-nav-offset, 74p
 .bk-crop-row span,#book-zoom { flex:1; min-width:0 }
 #book-zoom { accent-color:var(--green); height:32px; padding:0; margin:0 }
 #book-crop-preview { width:44px; height:44px; border-radius:14px; background:#f0f4ef }
+#book-crop-preview.cover-mode { width:84px; height:38px; border-radius:10px; object-fit:cover }
 #book-crop-reset { border:0; background:none; color:var(--green); padding:10px 2px; font-weight:650 }
 #book-scale { min-width:4em; text-align:right; font-variant-numeric:tabular-nums }
 #book-crop-error { color:var(--rust) }
@@ -2525,7 +2527,7 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
 <script src="./deck-canvas.js?v=3.1.7"></script>
 <script src="./import-deck.js?v=3.1.7"></script>
 <script src="./screenshot-import.js?v=3.1.7"></script>
-<script src="./book-art.js?v=3.1.7"></script>
+<script src="./book-art.js?v=3.1.8"></script>
 <script src="./bill-file.js?v=3.1.7"></script>
 <script src="./bill-match.js?v=3.1.7"></script>
 <script src="./bill-import.js?v=3.1.7"></script>

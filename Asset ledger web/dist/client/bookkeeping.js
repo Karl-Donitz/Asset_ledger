@@ -705,10 +705,12 @@ const bookkeeping = (() => {
   }
   let draftCover, draftSymbol, crop, imageRequest = 0;
   function openCover() {
+    imageRequest++;
     pick(el("book-wallpaper"));
     draftCover = record().cashbook.cover;
     setCover("book-sample",draftCover);
     el("book-image-error").textContent = "";
+    el("book-save-cover").disabled = false;
     summary(el("book-sample-stats"),inMonth(thisMonth()));
   }
   function saveBook(patch) {
@@ -756,11 +758,30 @@ const bookkeeping = (() => {
       saveButton.disabled = true;
       try {
         const image = await bookArt.readImage(file.files[0]);
-        if (request !== imageRequest || el("book-overlay").hidden) return;
+        if (request !== imageRequest || el("book-overlay").hidden || picking !== (cover ? "cover" : "category")) return;
         if (cover) {
-          draftCover = bookArt.encode(image,true);
-          setCover("book-sample",draftCover);
-        } else crop.open(image);
+          const sampleBox = el("book-sample").getBoundingClientRect();
+          const bannerBox = el("book-banner").getBoundingClientRect();
+          const box = sampleBox.width && sampleBox.height ? sampleBox : bannerBox;
+          const ratio = box.width && box.height ? box.width / box.height : 2.35;
+          crop.open(image, {
+            mode:"cover",
+            aspect:ratio,
+            returnPanel:el("book-backdrop-editor"),
+            returnFocus:el("book-upload-cover"),
+            onAccept:encoded => {
+              draftCover = encoded;
+              setCover("book-sample",draftCover);
+              el("book-image-error").textContent = "";
+              el("book-save-cover").disabled = false;
+            }
+          });
+        } else crop.open(image, {
+          mode:"icon",
+          returnPanel:el("book-category-editor"),
+          returnFocus:el("book-upload-icon"),
+          onAccept:selectSymbol
+        });
         error.textContent = "";
       } catch (err) {
         if (request === imageRequest) error.textContent = err.message;

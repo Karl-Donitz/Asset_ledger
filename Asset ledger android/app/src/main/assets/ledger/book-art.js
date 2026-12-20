@@ -215,39 +215,102 @@ const bookArt = (() => {
 
   function bindCrop(onAccept) {
     const panel = el("book-crop"), stage = el("book-crop-image"), preview = el("book-crop-preview");
-    const editor = el("book-category-editor"), title = el("book-picker-title"), zoom = el("book-zoom");
+    const stageBox = stage.parentElement, frame = stageBox.querySelector(".bk-crop-frame");
+    const title = el("book-picker-title"), zoom = el("book-zoom"), acceptBtn = el("book-crop-accept");
     const pointers = new Map();
-    // Coordinates are source pixels. The frame covers the central 80% of the
-    // canvas so panning, pinching and export agree at any device pixel ratio.
-    let source, oldTitle, cx, cy, side, base;
+    // Coordinates are source pixels. The crop frame sits centered inside the
+    // stage so panning, pinching, keyboard nudge and export agree at any DPR.
+    let source, oldTitle, returnPanel, returnFocus, activeAccept, isCover = false;
+    let aspect = 1, stageW = 600, stageH = 600, frameW = 480, frameH = 480;
+    let cx = 0, cy = 0, cropW = 1, cropH = 1, baseW = 1, baseH = 1;
     const clamp = (value,min,max) => Math.min(max,Math.max(min,value));
+    function configureLayout(cover, ratio) {
+      isCover = Boolean(cover);
+      aspect = isCover ? clamp(Number(ratio) || 2.35, 1.8, 2.8) : 1;
+      stageW = 600;
+      stageH = isCover ? 420 : 600;
+      if (isCover) {
+        frameW = Math.round(stageW * .88);
+        frameH = Math.round(frameW / aspect);
+        if (frameH > Math.round(stageH * .8)) {
+          frameH = Math.round(stageH * .8);
+          frameW = Math.round(frameH * aspect);
+        }
+      } else {
+        frameW = frameH = Math.round(stageW * .8);
+      }
+      stage.width = stageW;
+      stage.height = stageH;
+      stageBox.classList.toggle("cover-mode", isCover);
+      frame.style.left = ((stageW - frameW) / 2 / stageW * 100).toFixed(4) + "%";
+      frame.style.top = ((stageH - frameH) / 2 / stageH * 100).toFixed(4) + "%";
+      frame.style.width = (frameW / stageW * 100).toFixed(4) + "%";
+      frame.style.height = (frameH / stageH * 100).toFixed(4) + "%";
+      frame.style.right = frame.style.bottom = "auto";
+      preview.classList.toggle("cover-mode", isCover);
+      if (isCover) {
+        preview.width = 168;
+        preview.height = Math.max(48, Math.round(168 / aspect));
+        preview.setAttribute("aria-label", "背景预览");
+        acceptBtn.textContent = "使用背景";
+      } else {
+        preview.width = 96;
+        preview.height = 96;
+        preview.setAttribute("aria-label", "图标预览");
+        acceptBtn.textContent = "使用图标";
+      }
+    }
     function draw() {
-      const half = side/2;
-      cx = clamp(cx,half,source.naturalWidth-half);
-      cy = clamp(cy,half,source.naturalHeight-half);
-      const size = stage.width;
-      const scale = size*.8/side;
+      if (!source) return;
+      const halfW = cropW / 2, halfH = cropH / 2;
+      cx = clamp(cx, halfW, source.naturalWidth - halfW);
+      cy = clamp(cy, halfH, source.naturalHeight - halfH);
+      const scale = frameW / cropW;
       const ctx = stage.getContext("2d");
-      ctx.clearRect(0,0,size,size);
-      ctx.drawImage(source,size/2-cx*scale,size/2-cy*scale,source.naturalWidth*scale,source.naturalHeight*scale);
+      ctx.clearRect(0, 0, stageW, stageH);
+      if (isCover) {
+        ctx.fillStyle = "#e0efe6";
+        ctx.fillRect(0, 0, stageW, stageH);
+      }
+      ctx.drawImage(source, stageW / 2 - cx * scale, stageH / 2 - cy * scale, source.naturalWidth * scale, source.naturalHeight * scale);
       const thumb = preview.getContext("2d");
-      thumb.clearRect(0,0,preview.width,preview.height);
+      thumb.clearRect(0, 0, preview.width, preview.height);
+      if (isCover) {
+        thumb.fillStyle = "#e0efe6";
+        thumb.fillRect(0, 0, preview.width, preview.height);
+      }
       thumb.imageSmoothingQuality = "high";
-      thumb.drawImage(source,cx-half,cy-half,side,side,0,0,preview.width,preview.height);
-      zoom.value = base/side;
-      el("book-scale").value = Math.round(100*base/side) + "%";
+      thumb.drawImage(source, cx - halfW, cy - halfH, cropW, cropH, 0, 0, preview.width, preview.height);
+      const z = baseW / cropW;
+      zoom.value = z;
+      el("book-scale").value = Math.round(100 * z) + "%";
     }
     function reset() {
-      cx = source.naturalWidth/2;
-      cy = source.naturalHeight/2;
-      side = base = Math.min(source.naturalWidth,source.naturalHeight);
+      if (!source) return;
+      const sw = source.naturalWidth, sh = source.naturalHeight;
+      cx = sw / 2;
+      cy = sh / 2;
+      if (sw / sh >= aspect) {
+        baseH = sh;
+        baseW = sh * aspect;
+      } else {
+        baseW = sw;
+        baseH = sw / aspect;
+      }
+      cropW = baseW;
+      cropH = baseH;
       draw();
     }
-    function open(image) {
+    function open(image, options = {}) {
+      const cover = options.mode === "cover";
       source = image;
       oldTitle = title.textContent;
-      title.textContent = "裁剪分类图标";
-      editor.hidden = true;
+      returnPanel = options.returnPanel || el(cover ? "book-backdrop-editor" : "book-category-editor");
+      returnFocus = options.returnFocus || el(cover ? "book-upload-cover" : "book-upload-icon");
+      activeAccept = options.onAccept || onAccept;
+      configureLayout(cover, options.aspect);
+      title.textContent = cover ? "裁剪账单背景" : "裁剪分类图标";
+      if (returnPanel) returnPanel.hidden = true;
       panel.hidden = false;
       el("book-crop-error").textContent = "";
       reset();
@@ -256,24 +319,44 @@ const bookArt = (() => {
     function cancel() {
       pointers.clear();
       source = null;
-      for (const canvas of [stage,preview]) canvas.getContext("2d").clearRect(0,0,canvas.width,canvas.height);
+      for (const canvas of [stage, preview]) canvas.getContext("2d").clearRect(0, 0, canvas.width, canvas.height);
       panel.hidden = true;
-      editor.hidden = false;
-      title.textContent = oldTitle;
-      el("book-upload-icon").focus({preventScroll:true});
+      if (returnPanel) returnPanel.hidden = false;
+      if (oldTitle != null) title.textContent = oldTitle;
+      returnFocus?.focus?.({preventScroll:true});
+    }
+    function exportCropped() {
+      if (!isCover) return encode(preview, false);
+      const out = document.createElement("canvas");
+      const outW = Math.max(1, Math.min(1280, Math.round(cropW)));
+      const outH = Math.max(1, Math.round(outW / aspect));
+      out.width = outW;
+      out.height = outH;
+      const ctx = out.getContext("2d");
+      ctx.fillStyle = "#e0efe6";
+      ctx.fillRect(0, 0, outW, outH);
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(source, cx - cropW / 2, cy - cropH / 2, cropW, cropH, 0, 0, outW, outH);
+      return encode(out, true);
     }
     el("book-crop-reset").onclick = reset;
     el("book-crop-cancel").onclick = cancel;
-    el("book-crop-accept").onclick = () => {
+    acceptBtn.onclick = () => {
+      if (!source) return;
       try {
-        onAccept(encode(preview,false));
+        const result = exportCropped();
+        const cb = activeAccept;
         cancel();
+        cb?.(result);
       } catch (error) {
         el("book-crop-error").textContent = error.message;
       }
     };
     zoom.oninput = () => {
-      side = base/Number(zoom.value);
+      if (!source) return;
+      const z = Math.max(1, Number(zoom.value) || 1);
+      cropW = baseW / z;
+      cropH = baseH / z;
       draw();
     };
     function gesture() {
@@ -282,30 +365,37 @@ const bookArt = (() => {
       return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,distance:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y))};
     }
     stage.onpointerdown = e => {
-      if (e.button || pointers.size >= 2) return;
+      if (e.button || pointers.size >= 2 || !source) return;
       stage.setPointerCapture(e.pointerId);
       pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
     };
     stage.onpointermove = e => {
-      if (!pointers.has(e.pointerId)) return;
+      if (!pointers.has(e.pointerId) || !source) return;
       const before = gesture();
       pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
       const after = gesture();
       const rect = stage.getBoundingClientRect();
-      const newSide = clamp(side*before.distance/after.distance,base/Number(zoom.max),base);
-      const dx = rect.left+rect.width/2, dy = rect.top+rect.height/2;
-      cx += ((before.x-dx)*side-(after.x-dx)*newSide)/(rect.width*.8);
-      cy += ((before.y-dy)*side-(after.y-dy)*newSide)/(rect.height*.8);
-      side = newSide;
+      if (!rect.width || !rect.height) return;
+      const newW = clamp(cropW * before.distance / after.distance, baseW / Number(zoom.max), baseW);
+      const newH = newW / aspect;
+      const dx = rect.left + rect.width / 2, dy = rect.top + rect.height / 2;
+      const frameCssW = rect.width * (frameW / stageW);
+      const frameCssH = rect.height * (frameH / stageH);
+      cx += ((before.x - dx) * cropW - (after.x - dx) * newW) / frameCssW;
+      cy += ((before.y - dy) * cropH - (after.y - dy) * newH) / frameCssH;
+      cropW = newW;
+      cropH = newH;
       draw();
     };
     stage.onpointerup = stage.onpointercancel = stage.onlostpointercapture = e => pointers.delete(e.pointerId);
     stage.onkeydown = e => {
-      const step = side/(e.shiftKey ? 10 : 100);
-      if (e.key === "ArrowLeft") cx += step;
-      else if (e.key === "ArrowRight") cx -= step;
-      else if (e.key === "ArrowUp") cy += step;
-      else if (e.key === "ArrowDown") cy -= step;
+      if (!source) return;
+      const stepX = cropW / (e.shiftKey ? 10 : 100);
+      const stepY = cropH / (e.shiftKey ? 10 : 100);
+      if (e.key === "ArrowLeft") cx += stepX;
+      else if (e.key === "ArrowRight") cx -= stepX;
+      else if (e.key === "ArrowUp") cy += stepY;
+      else if (e.key === "ArrowDown") cy -= stepY;
       else return;
       e.preventDefault();
       draw();
