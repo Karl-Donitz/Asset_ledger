@@ -757,7 +757,7 @@ body[data-page="assets"] .main { padding-bottom:calc(var(--asset-nav-offset, 74p
 .bk-head h2 { flex:1; font-size:20px; outline:none }
 .bk-head button,.bk-month button,#book-swap,.bk-field,.bk-account button,.bk-line,.bk-tabs button,.bk-categories button { border:none; background:none; padding:0 }
 .bk-head button,.bk-month button,#book-swap { justify-content:center; gap:4px; min-width:40px; min-height:40px; background:#e5eee6; border-radius:12px; font-weight:650 }
-.bk-head [data-book-open],#book-delete { padding-inline:12px }
+.bk-head [data-book-open],#book-delete,#dca-plans-add { padding-inline:12px }
 #book-delete,#book-error,#book-delete-error { color:var(--rust) }
 #book-delete { background:#fae7e1 }
 #book-error,#book-delete-error { margin:12px 4px; overflow-wrap:anywhere }
@@ -1898,10 +1898,11 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
       <div class="bk-head">
         <button type="button" id="dca-plans-back" data-bk-icon="back" aria-label="返回月账单"></button>
         <h2>我的定投</h2>
+        <button type="button" id="dca-plans-add"><span data-bk-icon="plus"></span>新增定投</button>
       </div>
       <p class="dca-page-tip">长按可进行定投管理</p>
       <div class="dca-plans-list" id="dca-plans-list"></div>
-      <div class="bk-empty card" id="dca-plans-empty" hidden><span data-bk-icon="dca"></span><p>暂无定投计划</p><button class="secondary" data-book-open>去记一笔</button></div>
+      <div class="bk-empty card" id="dca-plans-empty" hidden><span data-bk-icon="dca"></span><p>暂无定投计划</p><button type="button" class="secondary" id="dca-plans-empty-add">新增定投</button></div>
     </div>
     <div id="dca-plan-bills-view" hidden>
       <div class="bk-head" id="dca-plan-bills-head">
@@ -2591,24 +2592,50 @@ function buildDemoRecord() {
   }
   const now = new Date();
   const y = now.getFullYear(), m = now.getMonth(), d = now.getDate();
+  const pad2 = n => String(n).padStart(2,"0");
+  const demoHolidays = new Set([
+    "2025-01-01","2025-01-28","2025-01-29","2025-01-30","2025-01-31","2025-02-01","2025-02-02","2025-02-03","2025-02-04",
+    "2025-04-04","2025-04-05","2025-04-06","2025-05-01","2025-05-02","2025-05-03","2025-05-04","2025-05-05",
+    "2025-05-31","2025-06-01","2025-06-02","2025-10-01","2025-10-02","2025-10-03","2025-10-04","2025-10-05","2025-10-06","2025-10-07","2025-10-08",
+    "2026-01-01","2026-01-02","2026-01-03","2026-02-15","2026-02-16","2026-02-17","2026-02-18","2026-02-19","2026-02-20","2026-02-21","2026-02-22","2026-02-23",
+    "2026-04-04","2026-04-05","2026-04-06","2026-05-01","2026-05-02","2026-05-03","2026-05-04","2026-05-05",
+    "2026-06-19","2026-06-20","2026-06-21","2026-09-25","2026-09-26","2026-09-27",
+    "2026-10-01","2026-10-02","2026-10-03","2026-10-04","2026-10-05","2026-10-06","2026-10-07",
+    "2027-01-01","2027-01-02","2027-01-03","2027-02-05","2027-02-06","2027-02-07","2027-02-08","2027-02-09","2027-02-10","2027-02-11",
+    "2027-04-03","2027-04-04","2027-04-05","2027-05-01","2027-05-02","2027-05-03","2027-05-04","2027-05-05",
+    "2027-06-09","2027-06-10","2027-06-11","2027-09-15","2027-09-16","2027-09-17",
+    "2027-10-01","2027-10-02","2027-10-03","2027-10-04","2027-10-05","2027-10-06","2027-10-07"
+  ]);
+  const isDemoWorkday = dt => dt.getDay() !== 0 && dt.getDay() !== 6 &&
+    !demoHolidays.has(dt.getFullYear() + "-" + pad2(dt.getMonth() + 1) + "-" + pad2(dt.getDate()));
+  const slotOf = ms => {
+    const dt = new Date(ms);
+    return dt.getFullYear() + "-" + pad2(dt.getMonth() + 1) + "-" + pad2(dt.getDate());
+  };
   const atDaysAgo = (days,h,mi) => new Date(y,m,d - days,h,mi,0,0).getTime();
   const pastWorkday = (countBack,h,mi) => {
     const dt = new Date(y,m,d,h,mi,0,0);
     let left = countBack;
     while (left > 0) {
       dt.setDate(dt.getDate() - 1);
-      if (dt.getDay() !== 0 && dt.getDay() !== 6) left--;
+      if (isDemoWorkday(dt)) left--;
     }
     return dt.getTime();
   };
   const nextFutureWorkday = (daysAhead,h,mi) => {
     const dt = new Date(y,m,d + daysAhead,h,mi,0,0);
-    while (dt.getDay() === 0 || dt.getDay() === 6) dt.setDate(dt.getDate() + 1);
+    while (!isDemoWorkday(dt)) dt.setDate(dt.getDate() + 1);
     return dt.getTime();
   };
   const nextMonday = (h,mi) => {
     const dt = new Date(y,m,d + 1,h,mi,0,0);
     while (dt.getDay() !== 1) dt.setDate(dt.getDate() + 1);
+    return dt.getTime();
+  };
+  const nextMonthDay = (targetDay,h,mi) => {
+    const make = (yy,mm) => new Date(yy,mm,Math.min(targetDay,new Date(yy,mm + 1,0).getDate()),h,mi,0,0);
+    let dt = make(y,m);
+    if (dt.getTime() <= now.getTime()) dt = make(y,m + 1);
     return dt.getTime();
   };
   const snap = id => ({id,name:posMeta.get(id).path});
@@ -2628,24 +2655,30 @@ function buildDemoRecord() {
   const PLAN_GRACE = demoPlanId(4);
   const PLAN_LOCKED = demoPlanId(5);
 
+  const locked1 = atDaysAgo(10,14,0), locked2 = atDaysAgo(3,14,0);
+  const paused1 = atDaysAgo(6,10,0);
+  const weekly1 = atDaysAgo(4,10,0);
+  const grace1 = atDaysAgo(2,9,30), grace2 = atDaysAgo(1,9,30);
+  const daily1 = pastWorkday(2,9,30), daily2 = pastWorkday(1,9,30);
+
   // Chronological demo bills (all traceable 1-to-1 with movements and DCA plans)
   const rawEntries = [
     // Locked plan (ended 3 days ago): 2 weekly transfers
-    {id:demoBillId(1),kind:"transfer",amount:80000,at:atDaysAgo(10,14,0),planId:PLAN_LOCKED,account:snap(P103),to:snap(P901),note:"REITs 阶段配置（定投）"},
-    {id:demoBillId(2),kind:"transfer",amount:80000,at:atDaysAgo(3,14,0),planId:PLAN_LOCKED,account:snap(P103),to:snap(P901),note:"REITs 阶段配置（定投）"},
+    {id:demoBillId(1),kind:"transfer",amount:80000,at:locked1,planId:PLAN_LOCKED,planSlot:slotOf(locked1),account:snap(P103),to:snap(P901),note:"REITs 阶段配置（定投）"},
+    {id:demoBillId(2),kind:"transfer",amount:80000,at:locked2,planId:PLAN_LOCKED,planSlot:slotOf(locked2),account:snap(P103),to:snap(P901),note:"REITs 阶段配置（定投）"},
     // Paused plan: 1 monthly transfer
-    {id:demoBillId(3),kind:"transfer",amount:60000,at:atDaysAgo(6,10,0),planId:PLAN_PAUSED,account:snap(P101),to:snap(P801),note:"黄金定投（定投）"},
+    {id:demoBillId(3),kind:"transfer",amount:60000,at:paused1,planId:PLAN_PAUSED,planSlot:slotOf(paused1),account:snap(P101),to:snap(P801),note:"黄金定投（定投）"},
     // Salary income & dividend income
     {id:demoBillId(4),kind:"income",amount:1280000,at:atDaysAgo(5,9,15),categoryId:"salary",account:snap(P101),to:null,note:"本月工资发放"},
     {id:demoBillId(5),kind:"income",amount:36850,at:atDaysAgo(4,15,30),categoryId:"dividend",account:snap(P102),to:null,note:"货币基金收益结转"},
     // Active weekly plan: 1 transfer
-    {id:demoBillId(6),kind:"transfer",amount:150000,at:atDaysAgo(4,10,0),planId:PLAN_ACTIVE_WEEKLY,account:snap(P102),to:snap(P401),note:"红利高股息周投（定投）"},
+    {id:demoBillId(6),kind:"transfer",amount:150000,at:weekly1,planId:PLAN_ACTIVE_WEEKLY,planSlot:slotOf(weekly1),account:snap(P102),to:snap(P401),note:"红利高股息周投（定投）"},
     // Grace-period plan (ended yesterday): 2 daily transfers
-    {id:demoBillId(7),kind:"transfer",amount:50000,at:atDaysAgo(2,9,30),planId:PLAN_GRACE,account:snap(P102),to:snap(P601),note:"红利低波短周期（定投）"},
-    {id:demoBillId(8),kind:"transfer",amount:50000,at:atDaysAgo(1,9,30),planId:PLAN_GRACE,account:snap(P102),to:snap(P601),note:"红利低波短周期（定投）"},
+    {id:demoBillId(7),kind:"transfer",amount:50000,at:grace1,planId:PLAN_GRACE,planSlot:slotOf(grace1),account:snap(P102),to:snap(P601),note:"红利低波短周期（定投）"},
+    {id:demoBillId(8),kind:"transfer",amount:50000,at:grace2,planId:PLAN_GRACE,planSlot:slotOf(grace2),account:snap(P102),to:snap(P601),note:"红利低波短周期（定投）"},
     // Active daily plan: 2 workday transfers
-    {id:demoBillId(9),kind:"transfer",amount:100000,at:pastWorkday(2,9,30),planId:PLAN_ACTIVE_DAILY,account:snap(P101),to:snap(P701),note:"沪深300 日定投（定投）"},
-    {id:demoBillId(10),kind:"transfer",amount:100000,at:pastWorkday(1,9,30),planId:PLAN_ACTIVE_DAILY,account:snap(P101),to:snap(P701),note:"沪深300 日定投（定投）"},
+    {id:demoBillId(9),kind:"transfer",amount:100000,at:daily1,planId:PLAN_ACTIVE_DAILY,planSlot:slotOf(daily1),account:snap(P101),to:snap(P701),note:"沪深300 日定投（定投）"},
+    {id:demoBillId(10),kind:"transfer",amount:100000,at:daily2,planId:PLAN_ACTIVE_DAILY,planSlot:slotOf(daily2),account:snap(P101),to:snap(P701),note:"沪深300 日定投（定投）"},
     // Regular expenses & manual transfer
     {id:demoBillId(11),kind:"expense",amount:32000,at:atDaysAgo(2,19,20),categoryId:"utility",account:snap(P101),to:null,note:"水电物业费"},
     {id:demoBillId(12),kind:"expense",amount:12800,at:atDaysAgo(1,12,35),categoryId:"meals",account:snap(P101),to:null,note:"工作日午餐与咖啡"},
@@ -2657,27 +2690,27 @@ function buildDemoRecord() {
     {
       id:PLAN_ACTIVE_DAILY,amount:100000,account:snap(P101),to:snap(P701),note:"沪深300 日定投",
       freq:"daily",day:1,repeatMode:"custom",totalCount:12,doneCount:2,
-      startAt:pastWorkday(2,9,30),nextAt:nextFutureWorkday(1,9,30),active:true,stopReason:null,endedAt:null
+      startAt:daily1,nextAt:nextFutureWorkday(1,9,30),execTime:"09:30",active:true,stopReason:null,endedAt:null
     },
     {
       id:PLAN_ACTIVE_WEEKLY,amount:150000,account:snap(P102),to:snap(P401),note:"红利高股息周投",
       freq:"weekly",day:1,repeatMode:"forever",totalCount:null,doneCount:1,
-      startAt:atDaysAgo(4,10,0),nextAt:nextMonday(10,0),active:true,stopReason:null,endedAt:null
+      startAt:weekly1,nextAt:nextMonday(10,0),execTime:"10:00",active:true,stopReason:null,endedAt:null
     },
     {
       id:PLAN_PAUSED,amount:60000,account:snap(P101),to:snap(P801),note:"黄金定投",
       freq:"monthly",day:15,repeatMode:"custom",totalCount:6,doneCount:1,
-      startAt:atDaysAgo(6,10,0),nextAt:nextFutureWorkday(5,10,0),active:false,stopReason:"paused",endedAt:null
+      startAt:paused1,nextAt:nextMonthDay(15,10,0),execTime:"10:00",active:false,stopReason:"paused",endedAt:null
     },
     {
       id:PLAN_GRACE,amount:50000,account:snap(P102),to:snap(P601),note:"红利低波短周期",
       freq:"daily",day:1,repeatMode:"custom",totalCount:2,doneCount:2,
-      startAt:atDaysAgo(2,9,30),nextAt:atDaysAgo(1,9,30),active:false,stopReason:"completed",endedAt:atDaysAgo(1,9,30)
+      startAt:grace1,nextAt:grace2,execTime:"09:30",active:false,stopReason:"completed",endedAt:grace2
     },
     {
       id:PLAN_LOCKED,amount:80000,account:snap(P103),to:snap(P901),note:"REITs 阶段配置",
       freq:"weekly",day:3,repeatMode:"custom",totalCount:2,doneCount:2,
-      startAt:atDaysAgo(10,14,0),nextAt:atDaysAgo(3,14,0),active:false,stopReason:"completed",endedAt:atDaysAgo(3,14,0)
+      startAt:locked1,nextAt:locked2,execTime:"14:00",active:false,stopReason:"completed",endedAt:locked2
     }
   ];
 
@@ -2861,13 +2894,40 @@ function cleanRecord(record) {
   return {amounts,limits,categories,cashbook,...details};
 }
 
+function isUntouchedLegacyDemo(demo) {
+  if (demo.categories.added.length || demo.categories.removed.length || Object.keys(demo.categories.renamed || {}).length) return false;
+  if (demo.movements.length || demo.cashbook.entries.length || demo.cashbook.plans.length) return false;
+  if (demo.cashbook.cover || demo.cashbook.pins.length) return false;
+  if (Object.keys(demo.cashbook.categories?.expense || {}).length || Object.keys(demo.cashbook.categories?.income || {}).length) return false;
+  if (![...defaultCategoryIds].every(id => (demo.amounts[id] || 0) === (demoRecord.amounts[id] || 0))) return false;
+  const limKeys = Object.keys(demo.limits);
+  const defLimKeys = Object.keys(demoRecord.limits);
+  if (limKeys.length !== defLimKeys.length) return false;
+  for (const id of defLimKeys) {
+    const a = demo.limits[id], b = demoRecord.limits[id];
+    if (!a || a.base !== b.base || a.rate !== b.rate || (a.baseType || "") !== (b.baseType || "")) return false;
+  }
+  const posKeys = Object.keys(demo.positions);
+  if (posKeys.length === 0) return true;
+  const defPosKeys = Object.keys(demoRecord.positions);
+  if (posKeys.length !== defPosKeys.length) return false;
+  for (const id of defPosKeys) {
+    const actual = demo.positions[id] || [];
+    const expected = (demoRecord.positions[id] || []).filter(item => !item.archived);
+    if (actual.length !== expected.length) return false;
+    for (let i = 0; i < expected.length; i++) {
+      if (actual[i].id !== expected[i].id || actual[i].name !== expected[i].name ||
+          actual[i].amount !== expected[i].amount || Boolean(actual[i].archived)) return false;
+    }
+  }
+  return true;
+}
+
 function cleanDemoRecord(source) {
   const demo = cleanRecord(source);
-  // Older installations saved the original empty demo even when only switching modes.
-  // Upgrade untouched legacy demo ledgers once so new traceable bills/plans/movements appear.
-  const untouchedAmounts = !demo.categories.added.length && !demo.categories.removed.length &&
-    [...defaultCategoryIds].every(id => (demo.amounts[id] || 0) === (demoRecord.amounts[id] || 0));
-  if (untouchedAmounts && !demo.movements.length && !demo.cashbook.entries.length && !demo.cashbook.plans.length) {
+  // Older installations saved the exact untouched legacy demo even when only switching modes.
+  // Upgrade only when every field (positions, limits, pins, categories, cover) matches the old template.
+  if (isUntouchedLegacyDemo(demo)) {
     return cleanRecord(copy(demoRecord));
   }
   return demo;
@@ -4088,6 +4148,7 @@ el("switch-mode").addEventListener("click", () => {
   resetAmountEdits();
   selectedSlice = null;
   const saved = save(next);
+  bookkeeping.runDuePlans();
   assetFilter = "all";
   folded.legend = new Set(groupedCategoryIds());
   renderMode();
