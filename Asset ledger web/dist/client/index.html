@@ -1529,7 +1529,7 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/></svg>
       </button></li>
       <li><button type="button" class="settings-row" id="offline-api-settings" hidden>联网请求密钥</button></li>
-      <li><button type="button" class="settings-row" id="open-changelog">更新日志<span class="settings-version">3.1.8.2</span></button></li>
+      <li><button type="button" class="settings-row" id="open-changelog">更新日志<span class="settings-version">3.1.8.3</span></button></li>
     </ul>
     <input type="file" id="ledger-backup-file" accept="application/json,.json" hidden>
   </section>
@@ -1539,6 +1539,13 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
       <h2 id="changelog-heading" tabindex="-1">更新日志</h2>
     </div>
     <ol class="changelog" reversed>
+      <li class="card">
+        <div class="release-head"><h3>3.1.8.3</h3><time datetime="2026-12-21">2026-12-21</time></div>
+        <ul class="release-items">
+          <li>资产管理底栏新增「全部展开」和「全部折叠」图标，可一键展开或收起当前列表的多级分类。</li>
+          <li>优化分类开合动画，修复手动折叠顶层分类后，在全部展开途中反向收起时卡片跳动的问题。</li>
+        </ul>
+      </li>
       <li class="card">
         <div class="release-head"><h3>3.1.8.2</h3><time datetime="2026-12-21">2026-12-21</time></div>
         <ul class="release-items">
@@ -2593,7 +2600,7 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
 
 <script src="./asset-details.js?v=3.1.7"></script>
 <script src="./movement-history.js?v=3.1.8"></script>
-<script src="./category-motion.js?v=3.1.8.2-tree2"></script>
+<script src="./category-motion.js?v=3.1.8.3"></script>
 <script src="./amount-edits.js?v=3.1.8"></script>
 <script src="./position-transfer.js?v=3.1.7"></script>
 <script src="./detail-actions.js?v=3.1.7"></script>
