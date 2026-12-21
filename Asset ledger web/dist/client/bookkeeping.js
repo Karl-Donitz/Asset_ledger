@@ -13,7 +13,7 @@ const bookkeeping = (() => {
       学习成长:[["books","书籍资料","学习"],["tuition","教育培训","培训"],["school","学杂费","学费"]],
       医疗健康:[["medical","看病就医","医疗"],["medicine","药品保健","药品"],["insurance","保险","保障"]],
       人情往来:[["gifts","礼金红包","红包"],["social","聚会请客","聚餐"],["family","孝敬家人","人情"],["charity","公益捐赠","捐赠"]],
-      其他支出:[["fees","手续费","手续费"],["tax","税费","税费"],["otherExpense","其他支出","wallet"]]
+      其他支出:[["fees","手续费","手续费"],["interestExpense","利息支出","利息"],["tax","税费","税费"],["otherExpense","其他支出","wallet"]]
     },
     income:{
       职业收入:[["salary","工资收入","薪金"],["overtime","加班收入","加班"],["bonus","奖金收入","奖杯"],["parttime","兼职收入","兼职"],["business","经营所得","经营"]],
@@ -143,7 +143,9 @@ const bookkeeping = (() => {
     }
     for (const event of movements) {
       if (!event.kind.startsWith("book")) continue;
-      const signature = key(event.kind,event.item || event.category,event.after-event.before,event.at);
+      const delta = event.after - event.before;
+      if (event.bookId && event.item && event.itemAfter - event.itemBefore !== delta) throw Error("账户动账与分类不一致");
+      const signature = key(event.kind,event.item || event.category,delta,event.at);
       if (event.bookId) {
         const ref = event.bookId + "/" + event.kind;
         if (pending.get(ref) !== signature) delete event.bookId;
@@ -157,10 +159,17 @@ const bookkeeping = (() => {
     }
   }
   function movementTitle(event,bill) {
+    if (bill?.debtAction === "repay") return event.kind === "bookIn" ? "归还本金" : "还本转出";
     if (bill && !bill.to) return categoryInfo(bill.kind,bill.categoryId).name;
     return movementLabels[event.kind];
   }
-  function clean(source,movements = []) {
+  function clean(source,movements = [],positions = {},tree) {
+    const info = new Map();
+    for (const node of tree?.nodes ?? []) {
+      const flags = {isLiability:node.isLiability,isCash:node.id === "cash" || node.parents.includes("cash")};
+      info.set(node.id,flags);
+      for (const item of positions[node.id] ?? []) info.set(item.id,flags);
+    }
     const seen = new Set();
     const legacyIds = new Set();
     const pins = Array.isArray(source?.pins) ? [...new Set(source.pins.filter(validPositionId))] : [];
@@ -168,27 +177,51 @@ const bookkeeping = (() => {
     const entries = [];
     function snapshot(data) {
       const name = text(data?.name,180);
-      return name && validHistoricalAccount(data.id) ? {id:data.id,name} : null;
+      if (!name || !validHistoricalAccount(data.id)) return null;
+      const flags = info.get(data.id);
+      if (flags && data.isLiability !== undefined && flags.isLiability !== data.isLiability) throw Error("账户属性冲突");
+      const isLiability = flags?.isLiability ?? data.isLiability === true;
+      const isCash = !isLiability && (typeof data.isCash === "boolean" ? data.isCash : !!flags?.isCash);
+      return {id:data.id,name,isLiability,isCash};
     }
-    for (const row of Array.isArray(source?.entries) ? source.entries : []) {
+    const sourceRows = Array.isArray(source?.entries) ? source.entries : [];
+    for (const row of sourceRows) {
       if (!row || !Object.hasOwn(kinds,row.kind) || typeof row.kind !== "string" ||
           !Number.isSafeInteger(row.amount) || row.amount <= 0 || row.amount > maxAmount ||
           !Number.isSafeInteger(row.at) || row.at < 0 || row.at >= 253402214400000) continue;
       const account = snapshot(row.account);
       const to = row.kind === "transfer" ? snapshot(row.to) : null;
-      if (!account || (row.kind === "transfer" && (!to || to.id === account.id))) continue;
+      if (!account || (row.kind === "transfer" && (!to || to.id === account.id))) throw Error("无效的账单账户");
+      const mode = row.debtAction === "repay" ? "repay" : row.kind;
+      const debtAction = validateDirection(mode,{...row,account,to});
+      if ((row.debtAction !== undefined && row.debtAction !== debtAction) ||
+          (row.repaymentId && (!validBillId(row.id) || seen.has(row.id)))) throw Error("账单属性冲突");
       const id = validBillId(row.id) && !seen.has(row.id) ? row.id : newBillId();
       if (!row.id) legacyIds.add(id);
       seen.add(id);
-      entries.push({kind:row.kind,amount:row.amount,at:row.at,...(to ? {} : {categoryId:readCategory(row,categories)}),
+      entries.push({kind:row.kind,debtAction,...(row.repaymentId ? {repaymentId:row.repaymentId} : {}),amount:row.amount,at:row.at,...(to ? {} : {categoryId:readCategory(row,categories)}),
         ...(validPlanId(row.planId) ? {planId:row.planId} : {}),
         ...(validPlanId(row.planId) && typeof row.planSlot === "string" && /^\d{4}-\d{2}-\d{2}$/.test(row.planSlot) ? {planSlot:row.planSlot} : {}),
         note:text(row.note,200),account,to,id,source:billMatch.cleanSource(row.source)});
     }
+    if (entries.length !== sourceRows.length) throw Error("账单数据不完整");
+    validateGroups(entries);
+    const linked = movements.filter(e => e.bookId);
     linkHistory(movements,entries,legacyIds);
+    if (linked.some(e => !e.bookId)) throw Error("动账与账单不一致");
     const layout = cleanLayout(source?.layout,categories);
     const cover = bookArt.validImage(source?.cover,true) ? source.cover : "";
+    for (const plan of Array.isArray(source?.plans) ? source.plans : []) {
+      if (plan?.account && plan.to && (snapshot(plan.account)?.isLiability || snapshot(plan.to)?.isLiability)) {
+        throw Error("定投仅支持资产账户");
+      }
+    }
     const plans = cleanPlans(source?.plans,entries);
+    for (const plan of plans) {
+      plan.account = snapshot(plan.account);
+      plan.to = snapshot(plan.to);
+      validateDirection("transfer",{...plan,kind:"transfer",planId:plan.id});
+    }
     const rawLast = source?.last && typeof source.last === "object" ? source.last : null;
     const last = rawLast ? {
       from:validPositionId(rawLast.from) ? rawLast.from : null,
@@ -351,7 +384,7 @@ const bookkeeping = (() => {
       const list = accounts(record());
       const src = list.get(plan.account.id);
       const dst = list.get(plan.to.id);
-      if (!src || !dst) return "原账户已失效，无法自动扣款（待补记）";
+      if (!src || !dst || src.isLiability || dst.isLiability) return "原账户已失效，无法自动扣款（待补记）";
       if (src.balance < plan.amount) return "转出账户余额不足（当前可用 " + money(src.balance) + "），自动记账失败";
       if (plan.lastError) return "自动记账异常：" + plan.lastError;
       return "存在到期未记账期次（待补记）";
@@ -470,134 +503,242 @@ const bookkeeping = (() => {
     return out;
   }
 
+  function accountSnapshot(account) {
+    const {id,path:name,isLiability,isCash} = account;
+    return {id,name,isLiability,isCash};
+  }
+
   function accounts(active) {
     const result = new Map();
     for (const node of nodes) {
       const path = [...node.parents].reverse().map(id => byId[id].name).concat(node.name).join(" / ");
       for (const item of activePositions(node.id,active.positions)) {
-        result.set(item.id,{node,item,name:item.name,group:path,path:path + " / " + item.name,balance:item.amount});
+        result.set(item.id,{id:item.id,isLiability:node.isLiability,isCash:node.id === "cash" || node.parents.includes("cash"),node,item,name:item.name,group:path,path:path + " / " + item.name,balance:item.amount});
       }
     }
     return result;
   }
 
-  // Replace posted legs in place. Carry the difference through later snapshots
-  // so that editing a bill never leaves a second, uneditable correction row.
-  function reviseHistory(active,previous,entry,list) {
-    const remaining = new Map(legs(entry).map(leg => [leg.id,leg]));
-    if (previous) {
-      const offsets = new Map();
-      const oldAccounts = new Set(legs(previous).map(leg => leg.id));
-      active.movements = active.movements.filter(event => {
-        const id = event.item || event.category;
-        const categoryShift = offsets.get(event.category) || 0;
-        const itemShift = event.item ? offsets.get(event.item) || 0 : 0;
-        const matched = event.bookId === previous.id;
-        if (!matched && !categoryShift && !itemShift) return true;
-        let change = 0;
-        if (matched) {
-          const leg = remaining.get(id);
-          change = (leg?.delta || 0) - (event.after - event.before);
-          offsets.set(event.category,categoryShift + change);
-          if (event.item) offsets.set(event.item,itemShift + change);
-          if (!leg) return false;
-          remaining.delete(id);
-          event.kind = leg.kind;
-          event.at = entry.at;
-        } else if (itemShift && isTransferMovement(event)) {
-          // The asset itself subsequently moved to another category.
-          change = event.kind === "transferOut" ? -itemShift : itemShift;
-          offsets.set(event.category,categoryShift + change);
-        }
-        event.before += categoryShift;
-        event.after += categoryShift + change;
-        if (event.item) {
-          event.itemBefore += itemShift;
-          event.itemAfter += itemShift + (matched ? change : 0);
-          if (!validHistoryAmount(event.itemBefore) || !validHistoryAmount(event.itemAfter)) {
-            throw Error("修改后有项目的历史余额不足或超出上限，请先核对后续动账。");
-          }
-        }
-        if (!validHistoryAmount(event.before,true) || !validHistoryAmount(event.after,true)) {
-          throw Error("修改后有分类的历史余额超出可录入范围。");
-        }
-        return true;
-      });
-      // Never recreate a leg expressly removed using “清空动账记录”.
-      for (const id of oldAccounts) remaining.delete(id);
+  // Account permissions are shared by the form, import, posting and restoration.
+  function allowed(mode,role,account,otherId,plan = false) {
+    if (!account || account.id === otherId) return false;
+    if (role === "to") return mode === "repay" ? account.isLiability : mode === "transfer" && !account.isLiability;
+    if (mode === "income" || mode === "repay" || plan) return !account.isLiability;
+    return mode === "expense" || mode === "transfer";
+  }
+  function validateDirection(mode,row) {
+    const send = mode === "transfer" || mode === "repay";
+    if (!allowed(mode,"from",row.account,row.to?.id,!!row.planId) ||
+        (send ? !allowed(mode,"to",row.to,row.account.id) : row.to) ||
+        (row.planId && mode !== "transfer") || row.kind !== (send ? "transfer" : mode)) {
+      throw Error("账户方向无效，请重新选择付款和收款账户。");
     }
-
-    // New legs use the final balances. Work backwards for transfers between
-    // two accounts belonging to the same asset category.
-    const balances = new Map();
-    const appended = [];
-    for (const {id,kind,delta} of [...remaining.values()].reverse()) {
-      const {node,item} = list.get(id);
-      const category = node.id;
-      const after = balances.get(category) ?? active.amounts[category];
-      const before = after - delta;
-      const event = {category,categoryName:node.name,parents:node.parents,kind,at:entry.at,before,after};
-      if (item) Object.assign(event,{item:id,itemName:item.name,itemBefore:item.amount-delta,itemAfter:item.amount});
-      event.bookId = entry.id;
-      balances.set(category,before);
-      appended.unshift(event);
+    return mode === "repay" ? "repay" : row.account.isLiability ? "borrow" : "none";
+  }
+  function validateGroups(rows) {
+    const groups = new Map();
+    for (const row of rows) {
+      if (!row.repaymentId) {
+        if (row.debtAction === "repay") throw Error("还款缺少关联");
+        continue;
+      }
+      if (!validBillId(row.repaymentId) || row.planId) throw Error("还款关联无效");
+      if (!groups.has(row.repaymentId)) groups.set(row.repaymentId,[]);
+      groups.get(row.repaymentId).push(row);
     }
-    active.movements.push(...appended);
+    for (const group of groups.values()) {
+      const principal = group.find(r => r.debtAction === "repay");
+      const fee = group.find(r => r !== principal);
+      if (!principal || group.length > 2 || (fee && (fee.kind !== "expense" || fee.categoryId !== "interestExpense" ||
+          fee.account.id !== principal.account.id || fee.note !== principal.note || fee.at !== principal.at ||
+          fee.amount + principal.amount > maxAmount))) throw Error("还款本息关联无效");
+    }
+  }
+  function groupFor(rows,row) {
+    if (!row) return [];
+    return rows.filter(r => row.repaymentId ? r.repaymentId === row.repaymentId : r.id === row.id);
+  }
+  function conflict(name,at,debt) {
+    return Error("「" + name + "」在 " + movementDate.format(at) + (debt ? " 还本超过欠款或负债超限。" : " 余额不足或超限。"));
   }
 
-  // Combine the reversal of an edited entry with its replacement before checking
-  // balances. No intermediate state, including a single transfer leg, is saved.
-  function applyPost(active,previous,entry,touched) {
-    let prevRow = null;
-    let index = active.cashbook.entries.length;
-    if (previous) {
-      const prevId = typeof previous === "string" ? previous : previous.id;
-      index = active.cashbook.entries.findIndex(r => r.id === prevId);
-      if (index < 0) throw Error("账单已更新，请重新打开。");
-      prevRow = active.cashbook.entries[index];
+  // Work backwards from closing balances. A category move carries the
+  // then-current amount, not the balance on the day a correction was entered.
+  function reviseHistory(active,oldRows,newRows,list,ids) {
+    const removed = new Set(oldRows.map(r => r.id));
+    const oldLegs = new Map();
+    const timeline = active.movements.map((event,index) => {
+      if (!removed.has(event.bookId)) return event;
+      oldLegs.set(event.bookId + "/" + event.item,{event,index});
+      return null;
+    });
+    for (const row of newRows) {
+      for (const {id,kind,delta} of legs(row)) {
+        const key = row.id + "/" + id;
+        const old = oldLegs.get(key)?.event;
+        if (!old && oldRows.some(r => r.id === row.id && legs(r).some(l => l.id === id))) continue;
+        const {node,item} = list.get(id);
+        const event = {category:node.id,categoryName:node.name,parents:node.parents,kind,at:row.at,
+          before:0,after:delta,item:id,itemName:old?.itemName ?? item.name,itemBefore:0,itemAfter:delta,bookId:row.id};
+        // Retain posting order for edits at an unchanged timestamp.
+        if (old && old.at === row.at) timeline[oldLegs.get(key).index] = event;
+        else timeline.push(event);
+      }
     }
+    // Cleared history stays cleared. Include missing bill legs in the balance
+    // check only, so clearing the view cannot authorize a backdated overpayment.
+    const visible = timeline.filter(Boolean);
+    const keys = new Set(visible.filter(e => e.bookId).map(e => e.bookId + "/" + (e.item || e.category)));
+    const hidden = new Set();
+    const affected = new Set(ids);
+    for (const row of [...active.cashbook.entries.filter(r => !removed.has(r.id)),...newRows]) {
+      for (const {id,kind,delta} of legs(row)) {
+        if (!affected.has(id) || keys.has(row.id + "/" + id) || !list.has(id)) continue;
+        const {node,item} = list.get(id);
+        hidden.add({category:node.id,kind,at:row.at,before:0,after:delta,item:id,itemName:item.name,
+          itemBefore:0,itemAfter:delta,bookId:row.id});
+      }
+    }
+    const ordered = [...visible,...hidden].sort((a,b) => a.at - b.at);
+    const categories = new Set();
+    const items = new Map();
+    const locations = new Map();
+    for (const id of affected) {
+      const account = list.get(id);
+      const node = account?.node ?? byId[id];
+      categories.add(node.id);
+      if (account) {
+        items.set(id,account.item.amount);
+        locations.set(id,node);
+      }
+    }
+    for (const event of ordered) if (items.has(event.item)) categories.add(event.category);
+    const balances = {...active.amounts};
+    for (let i = ordered.length-1; i >= 0; i--) {
+      const event = ordered[i];
+      let change = event.after - event.before;
+      if (items.has(event.item)) {
+        const after = items.get(event.item);
+        const before = after - (event.itemAfter - event.itemBefore);
+        if (isTransferMovement(event)) {
+          change = event.kind === "transferOut" ? -after : after;
+          if (event.kind === "transferOut") locations.set(event.item,byId[event.category] ?? {
+            id:event.category,name:event.categoryName,parents:event.parents
+          });
+        } else if (event.bookId) {
+          const node = locations.get(event.item);
+          Object.assign(event,{category:node.id,categoryName:node.name,parents:node.parents});
+        }
+        event.itemBefore = before;
+        event.itemAfter = after;
+        items.set(event.item,before);
+      }
+      if (categories.has(event.category) && byId[event.category]) {
+        event.after = balances[event.category] ?? 0;
+        event.before = event.after - change;
+        balances[event.category] = event.before;
+      }
+    }
+    for (const e of ordered) {
+      if (items.has(e.item)) {
+        const debt = list.get(e.item).isLiability;
+        if (!validBalance(e.itemBefore,debt) || !validBalance(e.itemAfter,debt)) throw conflict(e.itemName,e.at,debt);
+      }
+      const node = byId[e.category];
+      if (node && categories.has(node.id) && (!validBalance(e.before,node.isLiability) ||
+          !validBalance(e.after,node.isLiability))) throw conflict(node.name,e.at,node.isLiability);
+    }
+    active.movements = ordered.filter(e => !hidden.has(e));
+  }
+
+  function replaceRows(active,oldRows,newRows,touched) {
     const list = accounts(active);
     const changes = new Map();
-    if (legs(entry).some(leg => !validPositionId(leg.id))) throw Error("请选择具体资产作为记账账户。");
-    if (entry) entry.id = prevRow?.id || newBillId();
-    for (const leg of legs(prevRow)) changes.set(leg.id,-leg.delta);
-    for (const leg of legs(entry)) changes.set(leg.id,(changes.get(leg.id) || 0) + leg.delta);
+    for (const [rows,sign] of [[oldRows,-1],[newRows,1]]) {
+      for (const row of rows) for (const leg of legs(row)) {
+        changes.set(leg.id,(changes.get(leg.id) || 0) + sign * leg.delta);
+      }
+    }
     for (const [id,delta] of changes) {
-      if (!delta) continue;
-      // A legacy category may only be reversed, never used for a new posting.
       const account = list.get(id);
-      const node = account?.node || (prevRow && isCategoryId(id) ? byId[id] : null);
+      const node = account?.node ?? byId[id];
       if (!node) throw Error("原账户已删除，无法调整这笔账的余额。");
       const category = node.id;
-      const balance = account ? account.balance : (active.amounts[id] || 0) - positionTotal(id,active.positions);
-      if (categoryDraftAmount(category) !== (record().amounts[category] || 0) || pendingMovements.some(event => event.category === category) ||
+      if (categoryDraftAmount(category) !== (record().amounts[category] || 0) || pendingMovements.some(e => e.category === category) ||
           (positionsDraft && JSON.stringify(positionsDraft[category] || []) !== JSON.stringify(record().positions[category] || []))) {
         throw Error("「" + node.name + "」有未保存的修改，请先到「资产管理」保存修改。");
       }
-      if (!account && delta < 0 && balance + delta < 0) {
-        throw Error("「" + node.name + "」的未分配金额不足以撤销旧账，请先核对分类余额。");
-      }
-      if (account && balance + delta < 0) throw Error("「" + account.name + "」余额不足，当前可用 " + money(balance) + "。");
-      if (Math.abs(balance + delta) > maxAmount) throw Error("「" + (account?.name || node.name) + "」余额超出可录入范围。");
       if (account) account.item.amount += delta;
       active.amounts[category] = (active.amounts[category] || 0) + delta;
       touched.add(category);
     }
-    for (const id of touched) {
-      if (Math.abs(active.amounts[id]) > maxAmount || positionTotal(id,active.positions) > maxAmount) {
-        throw Error("「" + byId[id].name + "」金额超出可录入范围。");
-      }
+    reviseHistory(active,oldRows,newRows,list,changes.keys());
+    const at = (newRows[0] ?? oldRows[0]).at;
+    for (const id of changes.keys()) {
+      const account = list.get(id);
+      if (account && !validBalance(account.item.amount,account.isLiability)) throw conflict(account.name,at,account.isLiability);
     }
-    reviseHistory(active,prevRow,entry,list);
-    billMatch.rememberEdit(active.cashbook,prevRow,entry);
-    if (entry) active.cashbook.entries[index] = entry;
-    else active.cashbook.entries.splice(index,1);
+    for (const id of touched) {
+      const node = byId[id];
+      if (!validBalance(active.amounts[id],node.isLiability) ||
+          !validBalance(active.amounts[id]-positionTotal(id,active.positions),node.isLiability)) throw conflict(node.name,at,node.isLiability);
+    }
+    const rows = active.cashbook.entries;
+    if (!oldRows.length) rows.push(...newRows);
+    else {
+      const index = rows.indexOf(oldRows[0]);
+      active.cashbook.entries = rows.filter(row => !oldRows.includes(row));
+      active.cashbook.entries.splice(index,0,...newRows);
+    }
   }
-  function post(previous,entry) {
-    const next = copy(state), touched = new Set();
-    applyPost(next[state.mode],previous,entry,touched);
-    commitBooks(next,touched);
+
+  function applyPost(active,previous,entry,touched,mode = entry?.kind,interest = 0) {
+    const oldRows = groupFor(active.cashbook.entries,previous);
+    if (previous && !oldRows.some(row => row.id === previous.id)) throw Error("账单已更新，请重新打开。");
+    const prior = oldRows.find(r => r.kind === "transfer") ?? oldRows[0];
+    const nextRows = [];
+    if (entry) {
+      if (!validBalance(entry.amount,false) || !entry.amount || !validBalance(interest,false) ||
+          entry.amount + interest > maxAmount || (interest && mode !== "repay")) throw Error("请核对本金、利息和合计金额。");
+      const list = accounts(active);
+      if (!Number.isSafeInteger(entry.at) || entry.at < 0 || entry.at >= 253402214400000) throw Error("记账时间无效");
+      for (const snap of [entry.account,entry.to].filter(Boolean)) {
+        const account = list.get(snap.id);
+        if (!account) throw Error("请选择有效的具体账户。");
+        snap.isLiability = account.isLiability;
+        snap.isCash = [prior?.account,prior?.to].find(old => old?.id === snap.id)?.isCash ?? account.isCash;
+      }
+      if (mode === "repay" && prior?.planId) throw Error("定投账单不能改为还款。");
+      entry.id = prior?.id || newBillId();
+      entry.debtAction = validateDirection(mode,entry);
+      nextRows.push(entry);
+      if (mode === "repay") {
+        entry.repaymentId = prior?.repaymentId || newBillId();
+        if (interest) nextRows.push({
+          id:oldRows.find(r => r.kind === "expense" && r.repaymentId)?.id || newBillId(),
+          repaymentId:entry.repaymentId,kind:"expense",debtAction:"none",categoryId:"interestExpense",
+          amount:interest,at:entry.at,note:entry.note,account:{...entry.account},to:null
+        });
+      }
+      validateGroups(nextRows);
+    }
+    replaceRows(active,oldRows,nextRows,touched);
+    billMatch.rememberEdit(active.cashbook,prior,entry);
+    if (oldRows.some(r => r.repaymentId) || entry?.repaymentId) {
+      touched.repayment = {before:oldRows,after:nextRows};
+    }
   }
+
+  function replayRepayment(change,undo) {
+    const next = copy(state), active = next[state.mode], touched = new Set();
+    const [expected,desired] = undo ? [change.after,change.before] : [change.before,change.after];
+    const rows = groupFor(active.cashbook.entries,expected[0] ?? desired[0]);
+    if (JSON.stringify(rows) !== JSON.stringify(expected)) throw Error("还款已变更，无法恢复。");
+    replaceRows(active,rows,copy(desired),touched);
+    if (!save(next,true)) throw Error("保存失败，余额未变动。");
+    resetCategoryDrafts(touched);
+  }
+
   function postImport(rows,rules) {
     // Run every leg against one isolated draft. Nothing is saved on a partial failure.
     const next = copy(state), active = next[state.mode], touched = new Set();
@@ -605,9 +746,10 @@ const bookkeeping = (() => {
     const list = accounts(active);
     const ids = {income:new Set(catalog("income").map(i=>i.id)),expense:new Set(catalog("expense").map(i=>i.id))};
     function snapshot(id) {
-      if (!list.has(id)) throw Error("请选择可用的具体资产。");
-      return {id,name:list.get(id).path};
+      if (!list.has(id)) throw Error("请选择可用的具体账户。");
+      return accountSnapshot(list.get(id));
     }
+    const batch = [];
     for (const row of [...rows].sort((a,b)=>a.at-b.at)) {
       try {
         const keys = row.source.members || [row.source.key];
@@ -618,12 +760,16 @@ const bookkeeping = (() => {
         const account = snapshot(row.from), to = kind==="transfer" ? snapshot(row.to) : null;
         if (to?.id===account.id) throw Error("转出与转入账户不能相同。");
         const note = [row.party,row.product].filter((s,i,all)=>s && s!=="/" && s!=="-" && all.indexOf(s)===i).join(" · ").slice(0,200);
-        applyPost(active,null,{kind,amount,at,account,to,note,source,...(to ? {} : {categoryId})},touched);
+        if (!Number.isSafeInteger(at) || at < 0 || at >= 253402214400000) throw Error("记账时间无效");
+        const entry = {id:newBillId(),kind,amount,at,account,to,note,source,...(to ? {} : {categoryId})};
+        entry.debtAction = validateDirection(kind,entry);
+        batch.push(entry);
         for (const key of keys) known.add(key);
       } catch (error) {
         throw Error("第 " + row.number + " 笔：" + error.message + " 本次未导入任何流水。");
       }
     }
+    if (batch.length) replaceRows(active,[],batch,touched);
     Object.assign(active.cashbook.rules,rules);
     commitBooks(next,touched);
     if (rows.length) {
@@ -636,6 +782,9 @@ const bookkeeping = (() => {
     if (touched.size) {
       resetCategoryDrafts(touched);
       pruneAmountEdits(touched);
+      redoAmountEdits.length = 0;
+      if (touched.repayment) undoAmountEdits.push({repayment:copy(touched.repayment),categories:[...touched]});
+      renderAmountEditButtons();
     }
   }
 
@@ -819,6 +968,23 @@ const bookkeeping = (() => {
   let focusGroup = null;
   const entries = () => record().cashbook.entries;
   const inMonth = key => entries().filter(row => local(new Date(row.at)).slice(0,7) === key);
+  function monthly(key,accountId = null) {
+    const result = {income:0,expense:0,borrowExpense:0,borrowFinance:0,repaid:0,cashFlow:0};
+    const seen = new Set();
+    for (const row of inMonth(key)) {
+      if (seen.has(row.id) || (accountId && row.account.id !== accountId && row.to?.id !== accountId)) continue;
+      seen.add(row.id);
+      if (row.kind !== "transfer") result[row.kind] += row.amount;
+      if (row.debtAction === "borrow") result[row.to ? "borrowFinance" : "borrowExpense"] += row.amount;
+      if (row.debtAction === "repay") result.repaid += row.amount;
+      for (const leg of legs(row)) {
+        const snap = leg.id === row.account.id ? row.account : row.to;
+        if (snap.isCash && (!accountId || leg.id === accountId)) result.cashFlow += leg.delta;
+      }
+    }
+    result.netBorrow = result.borrowExpense + result.borrowFinance - result.repaid;
+    return result;
+  }
   function summary(container,rows) {
     let income = 0, expense = 0;
     for (const row of rows) {
@@ -869,7 +1035,7 @@ const bookkeeping = (() => {
         const amount = row.to ? money(row.amount) : signedMoney(row.kind === "expense" ? -row.amount : row.amount);
         const path = row.account.name + (row.to ? " → " + row.to.name : "");
         html += '<button class="bk-line" data-bill="' + indexes.get(row) + '">' + badge(row.categoryId,row.kind) +
-          '<span><strong>' + escapeHtml(categoryInfo(row.kind,row.categoryId).name) + '</strong><b class="bk-' + row.kind + '">' + amount + '</b>' +
+          '<span><strong>' + escapeHtml(row.debtAction === "repay" ? "还本" : categoryInfo(row.kind,row.categoryId).name) + '</strong><b class="bk-' + row.kind + '">' + amount + '</b>' +
           '<small>' + local(new Date(row.at)).slice(11) + ' · ' + escapeHtml(path) + '</small>' +
           (row.note ? '<small>' + escapeHtml(row.note) + '</small>' : '') + '</span></button>';
       }
@@ -879,18 +1045,35 @@ const bookkeeping = (() => {
     el("bill-empty").hidden = dates.size > 0;
   }
 
+  function setInterest(on,value = "") {
+    el("interest-toggle").setAttribute("aria-checked",String(on));
+    el("book-interest").hidden = !on;
+    el("book-interest").value = on ? value : "";
+  }
+  function isPlanForm() {
+    return !!(editingPlanId || batchEditingBills || hasLivePlan(previous) || (kind === "transfer" && dcaEnabled));
+  }
   function renderForm() {
-    const transfer = kind === "transfer";
+    const repay = kind === "repay";
+    const transfer = kind === "transfer" || repay;
+    const list = accounts(record());
+    if (!allowed(kind,"from",list.get(from),null,isPlanForm())) from = null;
+    if (!allowed(kind,"to",list.get(to),from)) to = null;
+    el("book-accounts").classList.toggle("repay",repay);
+    el("book-amount-label").textContent = repay ? "还本：" : "金额：";
+    el("book-amount").setAttribute("aria-label",repay ? "还本（元）" : "金额（元）");
+    el("interest-row").hidden = !repay;
+    el("book-copy").hidden = !previous?.repaymentId;
+    el("book-to-label").textContent = repay ? "收款负债" : "转入账户";
     el("book-kinds").querySelectorAll("button").forEach(button =>
       button.setAttribute("aria-pressed",button.dataset.kind === kind));
     el("book-category-row").hidden = transfer;
     el("book-category").innerHTML = transfer ? "" : category ?
       badge(category,kind) + escapeHtml(categoryInfo(kind,category).name) : "请选择" + kinds[kind] + "分类";
-    el("book-from-label").textContent = transfer ? "转出账户" : "账户";
+    el("book-from-label").textContent = repay ? "付款资产" : transfer ? "转出账户" : "账户";
     el("book-to-row").hidden = !transfer;
-    el("book-swap").hidden = !transfer;
+    el("book-swap").hidden = !transfer || repay || !!list.get(from)?.isLiability;
     renderDcaControls();
-    const list = accounts(record());
     for (const [id,key] of [[from,"from"],[to,"to"]]) {
       const account = list.get(id);
       const field = el("book-" + key);
@@ -1174,6 +1357,10 @@ const bookkeeping = (() => {
     el("book-amount").focus({preventScroll:true});
   }
   function openEntry(row = null,again = false,preset = null,group = null) {
+    const pair = groupFor(entries(),row);
+    if (row?.repaymentId) row = pair.find(r => r.debtAction === "repay");
+    const fee = pair.find(r => r.repaymentId && r.kind === "expense");
+    setInterest(!!fee,fee ? (fee.amount / 100).toFixed(2) : "");
     el("toast").hidden = true;
     if (page !== "book") { origin = page; originScroll = window.scrollY; }
     previous = row;
@@ -1186,7 +1373,7 @@ const bookkeeping = (() => {
     el("book-time-row").hidden = false;
     el("book-note-row").hidden = false;
     if (!again) {
-      kind = row?.kind || "expense";
+      kind = row?.repaymentId ? "repay" : row?.kind || "expense";
       const defaults = row ? null : lastUsedDefaults(record());
       from = validPositionId(row?.account.id) ? row.account.id : (preset || defaults?.from || null);
       selectedCategories = row ? {} : {...(defaults?.categories || {})};
@@ -1233,6 +1420,7 @@ const bookkeeping = (() => {
     window.scrollTo(0,originScroll);
   }
   function submit(action) {
+    if (page !== "book" || (action === "delete" && !previous)) return;
     try {
       if (action === "delete") {
         const deletedPlanId = previous?.planId || null;
@@ -1271,7 +1459,7 @@ const bookkeeping = (() => {
         const list = accounts(record());
         const snapPick = (id,label) => {
           if (!validPositionId(id) || !list.has(id)) throw Error("请选择有效的" + label + "。");
-          return {id,name:list.get(id).path};
+          return accountSnapshot(list.get(id));
         };
         const newFrom = fromChanged ? snapPick(from,"转出账户") : null;
         const newTo = toChanged ? snapPick(to,"转入账户") : null;
@@ -1280,7 +1468,7 @@ const bookkeeping = (() => {
         for (const id of ids) {
           const live = active.cashbook.entries.find(r => r.id === id);
           if (!live) continue;
-          if (live.kind !== "transfer") throw Error("所选记录包含非转账账单，无法按转账批量编辑。");
+          if (live.kind !== "transfer" || live.repaymentId || !live.planId) throw Error("所选记录包含非转账账单，无法按转账批量编辑。");
           const rowFrom = newFrom || live.account;
           const rowTo = newTo || live.to;
           if (!rowFrom || !rowTo || rowFrom.id === rowTo.id) throw Error("转入和转出账户不能相同。");
@@ -1302,21 +1490,29 @@ const bookkeeping = (() => {
       }
       const amount = parseFixed(el("book-amount").value,maxAmount,true);
       if (!amount) throw Error("请输入大于零的金额，最多两位小数。");
-      if (kind !== "transfer" && !category) throw Error("请选择" + kinds[kind] + "分类。");
+      const repay = kind === "repay";
+      const transfer = repay || kind === "transfer";
+      const interest = repay && !el("book-interest").hidden ? parseFixed(el("book-interest").value,maxAmount,true) : 0;
+      if (interest === null || interest + amount > maxAmount) throw Error("请填写有效利息，最多两位小数，本息合计不能超限。");
+      if (!transfer && !category) throw Error("请选择" + kinds[kind] + "分类。");
       const list = accounts(record());
       function snapshot(id,old) {
-        if (!validPositionId(id)) throw Error(kind === "transfer" ? "请为转出和转入账户分别选择具体资产。" : "请选择具体资产作为记账账户。");
-        if (old && old.id === id) return old;
+        if (!validPositionId(id)) throw Error(transfer ? "请为转出和转入账户分别选择具体资产。" : "请选择具体资产作为记账账户。");
+        if (old && old.id === id && list.has(id)) return {...old};
         if (!list.has(id)) throw Error("请选择" + (kind === "transfer" ? "转出和转入" : "") + "账户。");
-        return {id,name:list.get(id).path};
+        return accountSnapshot(list.get(id));
       }
       const account = snapshot(from,previous?.account);
-      const target = kind === "transfer" ? snapshot(to,previous?.to) : null;
+      const target = transfer ? snapshot(to,previous?.to) : null;
       if (target?.id === account.id) throw Error("转入和转出账户不能相同。");
       const input = el("book-date").value;
-      const at = previous && input === local(new Date(previous.at)) ? previous.at : new Date(input).getTime();
+      // The picker shows minutes. Keep seconds on unchanged edits and ensure
+      // a new bill follows any account created earlier in the same minute.
+      const at = previous && input === local(new Date(previous.at)) ? previous.at :
+        !isPlanForm() && input === local(new Date()) ? Date.now() : new Date(input).getTime();
       if (!Number.isFinite(at) || at < 0 || at >= 253402214400000 || local(new Date(at)) !== input) throw Error("请选择有效的记账时间。");
       const useDca = kind === "transfer" && !previous && (dcaEnabled || Boolean(editingPlanId));
+      if ((useDca || hasLivePlan(previous)) && (list.get(from)?.isLiability || list.get(to)?.isLiability)) throw Error("定投仅支持资产账户。");
       let totalCount = null;
       if (useDca && dcaRepeatMode === "custom") {
         const rawCount = Number(el("book-repeat-count").value.trim());
@@ -1508,12 +1704,12 @@ const bookkeeping = (() => {
       const linkedPlanId = newDcaId || (keepPlanLink ? previous.planId : null);
       const billAt = useDca ? effectiveFirstAt : at;
       const planSlot = useDca ? local(new Date(effectiveFirstAt)).slice(0,10) : (keepPlanLink ? previous?.planSlot : undefined);
-      const row = {kind,amount,at:billAt,...(target ? {} : {categoryId:category}),
+      const row = {kind:repay ? "transfer" : kind,amount,at:billAt,...(target ? {} : {categoryId:category}),
         ...(linkedPlanId ? {planId:linkedPlanId} : {}),
         ...(linkedPlanId && planSlot ? {planSlot} : {}),
         account,to:target,note:userNote};
       const next = copy(state), active = next[state.mode], touched = new Set();
-      if (!deferFirstBill) applyPost(active,previous,row,touched);
+      if (!deferFirstBill) applyPost(active,previous,row,touched,kind,interest);
       if (!previous) {
         const prevLast = active.cashbook.last || {};
         const prevCats = prevLast.categories || {};
@@ -1566,7 +1762,7 @@ const bookkeeping = (() => {
         const repeatText = dcaRepeatMode === "forever" ? "永久" : "共 " + totalCount + " 次";
         notify("已开启定投（" + dcaCycleLabel(dcaFreq,dcaDay) + " · " + repeatText + "），首笔 " + money(amount) + " 已记账");
       } else {
-        notify("已记录" + kinds[kind] + " " + money(amount));
+        notify("已记录" + (repay ? "还本" : kinds[kind]) + " " + money(amount) + (interest ? "，利息 " + money(interest) : ""));
       }
     } catch (error) {
       el(action === "delete" ? "book-delete-error" : "book-error").textContent = error.message;
@@ -1576,6 +1772,10 @@ const bookkeeping = (() => {
   function renderAccounts() {
     const list = accounts(record());
     const selected = picking === "from" ? from : to;
+    const other = picking === "from" ? to : from;
+    for (const [id,account] of list) {
+      if (!allowed(kind,picking,account,other,isPlanForm())) list.delete(id);
+    }
     const pins = record().cashbook.pins.filter(id => list.has(id));
     const counts = new Map();
     for (const {node} of list.values()) {
@@ -1604,7 +1804,7 @@ const bookkeeping = (() => {
         ' 项</small>' + icon("arrow") + '</button>';
       if (open) {
         if (!count && node.id === focusGroup) html += '<p class="bk-no-match">该分类下还没有具体资产</p>';
-        for (const item of activePositions(node.id,record().positions)) html += row(item.id,depth);
+        for (const item of activePositions(node.id,record().positions)) if (list.has(item.id)) html += row(item.id,depth);
         for (const child of node.children || []) html += tree(child);
       }
       return html;
@@ -1879,7 +2079,7 @@ const bookkeeping = (() => {
     let scrollTarget;
     const scopedNode = picking === "from" && focusGroup && byId[focusGroup] ? byId[focusGroup] : null;
     el("book-picker-title").textContent = scopedNode ? "选择「" + scopedNode.name + "」下的资产" :
-      account ? "选择" + (kind !== "transfer" ? "" : picking === "from" ? "转出" : "转入") +
+      account ? "选择" + (kind !== "transfer" && kind !== "repay" ? "" : picking === "from" ? "转出" : "转入") +
       "账户" : picking === "delete" ? "删除这笔账？" : "选择" + kinds[kind] + "分类";
     el("book-hint").hidden = !account;
     if (picking === "cover") {
@@ -1901,7 +2101,8 @@ const bookkeeping = (() => {
       el("book-search").value = "";
       categoryList();
     } else {
-      options.innerHTML = '<p>将同时撤销这笔' + kinds[previous.kind] + '对账户余额的影响。</p>' +
+      options.innerHTML = (previous.repaymentId ? '<p>将同时删除还本、关联利息和动账，并恢复账户余额。</p>' :
+        '<p>将同时撤销这笔' + kinds[previous.kind] + '对账户余额的影响。</p>') +
         '<p role="alert" id="book-delete-error"></p><div class="bk-actions"><button class="secondary" data-cancel>取消</button>' +
         '<button class="danger" data-confirm>确认删除</button></div>';
     }
@@ -2009,6 +2210,21 @@ const bookkeeping = (() => {
     return true;
   }
   function bind() {
+    el("interest-toggle").onclick = () => {
+      const on = el("book-interest").hidden;
+      setInterest(on);
+      if (on) el("book-interest").focus({preventScroll:true});
+    };
+    el("book-copy").onclick = () => {
+      if (!previous?.repaymentId) return;
+      previous = null;
+      el("book-title").textContent = "复制还款";
+      el("book-delete").hidden = true;
+      el("book-again").hidden = false;
+      el("book-date").value = local(new Date());
+      displayDate();
+      renderForm();
+    };
     el("book-date").oninput = displayDate;
     el("book-icon-filter").onchange = el("book-icon-search").oninput = renderLibrary;
     el("book-parent").onchange = () => {
@@ -2034,7 +2250,7 @@ const bookkeeping = (() => {
     el("book-category-cancel").onclick = categoryList;
     document.querySelectorAll("[data-bk-icon]").forEach(node => node.innerHTML = icon(node.dataset.bkIcon));
     bindArt();
-    billImport.bind({accounts,catalog,foldersFor,postImport,renderBills,local});
+    billImport.bind({accounts,allowed,catalog,foldersFor,postImport,renderBills,local});
     document.querySelectorAll("[data-book-open]").forEach(button => button.onclick = () => openEntry());
     document.querySelectorAll("[data-book-back]").forEach(button => button.onclick = back);
     document.querySelectorAll("#book-page [data-pick]").forEach(button => button.onclick = () => {
@@ -2073,8 +2289,12 @@ const bookkeeping = (() => {
       if (hasLivePlan(previous)) return;
       const next = event.target.closest("button")?.dataset.kind;
       if (next && next !== kind) {
-        if (kind !== "transfer") selectedCategories[kind] = category;
+        if (kind === "expense" || kind === "income") selectedCategories[kind] = category;
+        if (kind === "repay") setInterest(false);
         kind = next;
+        focusGroup = null;
+        dcaEnabled = false;
+        if (!to && !previous && (kind === "transfer" || kind === "repay")) to = lastUsedDefaults(record()).to;
         category = selectedCategories[kind] || null;
         renderForm();
       }
@@ -2500,7 +2720,7 @@ const bookkeeping = (() => {
     if (!toggle || !cycleBtn || !repeatSelect || !overlay) return;
     toggle.onclick = () => {
       dcaEnabled = !dcaEnabled;
-      renderDcaControls();
+      renderForm();
     };
     cycleBtn.onclick = () => {
       if (isEditingLocked()) { notify("定投已结束！"); return; }
@@ -2560,10 +2780,11 @@ const bookkeeping = (() => {
           const list = accounts(record());
           const pickSnap = (id,old) => {
             if (!validPositionId(id)) throw Error("请为转出和转入账户分别选择具体资产。");
-            if (old && old.id === id) return old;
+            if (old && old.id === id && list.has(id)) return {...old};
             if (!list.has(id)) throw Error("请选择转出和转入账户。");
-            return {id,name:list.get(id).path};
+            return accountSnapshot(list.get(id));
           };
+          if (list.get(from)?.isLiability || list.get(to)?.isLiability) throw Error("定投仅支持资产账户。");
           account = pickSnap(from,livePlan.account);
           target = pickSnap(to,livePlan.to);
           if (target.id === account.id) throw Error("转入和转出账户不能相同。");
@@ -2709,7 +2930,7 @@ const bookkeeping = (() => {
       const list = accounts(active);
       const src = list.get(plan.account.id);
       const dst = list.get(plan.to.id);
-      if (!src || !dst) {
+      if (!src || !dst || src.isLiability || dst.isLiability || src.id === dst.id) {
         const msg = "原账户已失效";
         if (plan.lastError !== msg) { plan.lastError = msg; changed = true; }
         break;
@@ -2846,7 +3067,7 @@ const bookkeeping = (() => {
               html += '<button class="bk-line' + (selected ? " selected" : "") + '" data-bill="' + indexes.get(row) + '" data-bill-id="' + row.id + '">' +
                 '<span class="dca-bill-check" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-6.5"/></svg></span>' +
                 badge(row.categoryId,row.kind) +
-                '<span><strong>' + escapeHtml(categoryInfo(row.kind,row.categoryId).name) + '</strong><b class="bk-' + row.kind + '">' + money(row.amount) + '</b>' +
+                '<span><strong>' + escapeHtml(row.debtAction === "repay" ? "还本" : categoryInfo(row.kind,row.categoryId).name) + '</strong><b class="bk-' + row.kind + '">' + money(row.amount) + '</b>' +
                 '<small>' + local(new Date(row.at)).slice(11) + ' · ' + escapeHtml(path) + '</small>' +
                 (row.note ? '<small>' + escapeHtml(row.note) + '</small>' : '') + '</span></button>';
             }
@@ -3345,7 +3566,7 @@ const bookkeeping = (() => {
       renderDtCalendar();
     });
   }
-  return {clean,bind,renderSummary,runDuePlans,back,openFor,validBillId,movementTitle,
+  return {clean,bind,monthly,replayRepayment,renderSummary,runDuePlans,back,openFor,validBillId,movementTitle,
     editBill:row => openEntry(row),deleteBill:row => {
       const pid = row?.planId || null;
       const next = copy(state), active = next[state.mode], touched = new Set();

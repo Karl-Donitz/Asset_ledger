@@ -157,7 +157,7 @@ function openMovementAction(row, button) {
   el("movement-context").textContent = [event.categoryName,event.itemName,bookkeeping.movementTitle(event,bill)].filter(Boolean).join(" · ");
   el("movement-value-field").hidden = deleting;
   el("movement-delete-copy").hidden = !deleting;
-  el("movement-delete-copy").textContent = bill ?
+  el("movement-delete-copy").textContent = bill?.repaymentId ? "确认删除整笔还款？将同时删除关联本金、利息和动账，并恢复余额。" : bill ?
     (bill.to ? "确定删除这笔转账？将同时删除转出、转入记录和月账单中的这笔转账，并还原双方余额。" :
       "确定删除这笔" + (bill.kind === "income" ? "收入" : "支出") + " " + money(bill.amount) + "？将同步删除月账单中的这笔记录并还原余额。") :
     isTransferMovement(event) ?
@@ -183,14 +183,15 @@ function validHistoryAmount(amount,signed = false) {
 
 function shiftMovement(event, category, item, categoryChange, itemChange, shiftBefore) {
   if (event.category !== category) return;
+  const debt = byId[category]?.isLiability ?? event.parents.includes(liabilityRoot.id);
   event.before += shiftBefore ? categoryChange : 0;
   event.after += categoryChange;
   if (item && event.item === item) {
     event.itemBefore += shiftBefore ? itemChange : 0;
     event.itemAfter += itemChange;
-    if (!validHistoryAmount(event.itemBefore) || !validHistoryAmount(event.itemAfter)) throw Error("调整后有项目的历史余额超出有效范围。");
+    if (!validBalance(event.itemBefore,debt) || !validBalance(event.itemAfter,debt)) throw Error(event.itemName + " 在 " + movementDate.format(event.at) + " 的余额无效。");
   }
-  if (!validHistoryAmount(event.before,true) || !validHistoryAmount(event.after,true)) throw Error("调整后有分类的历史余额超出有效范围。");
+  if (!validBalance(event.before,debt) || !validBalance(event.after,debt)) throw Error("调整后有分类的历史余额超出有效范围。");
 }
 
 function shiftPosition(positions, category, item, change) {
@@ -199,8 +200,8 @@ function shiftPosition(positions, category, item, change) {
   const position = entries.find(entry => entry.id === item);
   if (!position) return;
   const amount = position.amount + change;
-  if (!validHistoryAmount(amount)) throw Error("调整后项目余额超出有效范围。");
-  if (position.archived && amount > 0) {
+  if (!validBalance(amount,position.isLiability)) throw Error("调整后项目余额超出有效范围。");
+  if (position.archived && amount !== 0) {
     if (entries.some(entry => !entry.archived && positionKey(entry.name) === positionKey(position.name))) {
       throw Error("此操作会恢复已删除项目，请先处理分类下的同名资产。");
     }
@@ -230,8 +231,9 @@ function updateMovement(index, delta, deleting) {
   const previousDelta = after - before;
   const previousCategoryDelta = event.after - event.before;
   // A new item can have used money that was already counted in its category.
-  const previousAllocation = item ? Math.max(0,previousDelta - previousCategoryDelta) : 0;
-  const allocation = Math.min(previousAllocation,Math.max(0,delta));
+  const sign = byId[category]?.isLiability ? -1 : 1;
+  const previousAllocation = item ? Math.max(0,sign * (previousDelta - previousCategoryDelta)) : 0;
+  const allocation = sign * Math.min(previousAllocation,Math.max(0,sign * delta));
   const itemChange = item ? delta - previousDelta : 0;
   const categoryChange = delta - allocation - previousCategoryDelta;
   if (itemChange && (Object.entries(active.positions).some(([id,entries]) => id !== category && entries.some(entry => entry.id === item)) ||
@@ -255,8 +257,8 @@ function updateMovement(index, delta, deleting) {
   if (byId[category]) {
     const newAmount = (active.amounts[category] || 0) + categoryChange;
     shiftPosition(active.positions,category,item,itemChange);
-    const floor = Math.min(0,(record().amounts[category] || 0) - positionTotal(category,record().positions));
-    if (!validHistoryAmount(newAmount,true) || newAmount - positionTotal(category,active.positions) < floor || positionTotal(category,active.positions) > maxAmount) {
+    const debt = byId[category].isLiability;
+    if (!validBalance(newAmount,debt) || !validBalance(newAmount - positionTotal(category,active.positions),debt)) {
       throw Error("调整后分类金额不足以覆盖具体资产，或超过可录入上限。");
     }
     active.amounts[category] = newAmount;
@@ -269,7 +271,7 @@ function updateMovement(index, delta, deleting) {
       const draftAmount = raw === undefined ? newAmount :
         (raw.trim() ? signedCents(raw) : 0);
       const adjusted = draftAmount === null ? null : draftAmount + (raw === undefined ? 0 : categoryChange);
-      if (!validHistoryAmount(adjusted,true) || adjusted - positionTotal(category,correctedPositionsDraft ?? active.positions) < floor) {
+      if (!validBalance(adjusted,debt) || !validBalance(adjusted - positionTotal(category,correctedPositionsDraft ?? active.positions),debt)) {
         throw Error("该分类的未保存金额与这次调整冲突。请先修正草稿。");
       }
       if (raw !== undefined && categoryChange) correctedAmountDraft = {...amountDraft,[category]:(adjusted / 100).toFixed(2)};
@@ -321,9 +323,10 @@ function movementCsv(entries) {
   const rows = entries.map(({event,bill}) => {
     const [before,after] = movementAmounts(event);
     return [...[movementDate.format(event.at),event.categoryName,event.itemName ?? "",bookkeeping.movementTitle(event,bill)].map(csvText),
-      ...[after - before,before,after,event.after - event.before,event.before,event.after].map(fixed)].join(",");
+      ...[after - before,before,after,event.after - event.before,event.before,event.after].map(fixed),
+      ...[event.bookId ?? "",bill?.debtAction ?? "",bill?.repaymentId ?? "",bill?.note ?? ""].map(csvText)].join(",");
   });
-  return "\ufeff时间,分类,资产名称,操作,变动金额（元）,变动前（元）,变动后（元）,分类变动（元）,分类变动前（元）,分类变动后（元）\r\n" +
+  return "\ufeff时间,分类,资产名称,操作,变动金额（元）,变动前（元）,变动后（元）,分类变动（元）,分类变动前（元）,分类变动后（元）,账单ID,债务行为,还款ID,备注\r\n" +
     rows.join("\r\n") + "\r\n";
 }
 

@@ -21,6 +21,23 @@ after(async () => browser?.close());
 async function snapshot(page) {
   return page.evaluate(() => {
     const r = record();
+    // Compare the legacy fixture with the exact 3.2 defaults it should acquire.
+    // The old build had neither debt actions nor account flags.
+    const old = typeof bookkeeping.monthly !== "function";
+    if (old) {
+      const cashIds = new Set(r.positions.cash.map(item => item.id));
+      const upgraded = structuredClone(r);
+      for (const items of Object.values(upgraded.positions)) for (const item of items) item.isLiability = false;
+      for (const row of upgraded.cashbook.entries) {
+        row.debtAction = "none";
+        for (const a of [row.account,row.to].filter(Boolean)) {
+          a.isLiability = false;
+          a.isCash = cashIds.has(a.id);
+        }
+      }
+      return JSON.parse(JSON.stringify({entries:upgraded.cashbook.entries,movements:upgraded.movements,
+        positions:upgraded.positions,amounts:upgraded.amounts}));
+    }
     return JSON.parse(JSON.stringify({
       entries:r.cashbook.entries, movements:r.movements, positions:r.positions, amounts:r.amounts
     }));

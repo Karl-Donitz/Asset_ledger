@@ -40,6 +40,10 @@ function pruneAmountEdits(ids) {
   for (const stack of [undoAmountEdits,redoAmountEdits]) {
     for (let i = stack.length - 1; i >= 0; i--) {
       const snapshot = stack[i];
+      if (snapshot.repayment) {
+        if (!ids.repayment && snapshot.categories.some(id => ids.has(id))) stack.splice(i,1);
+        continue;
+      }
       if (snapshot.transfer) {
         if (snapshot.transfer.some(move => ids.has(move.source) || ids.has(move.target))) stack.splice(i,1);
         continue;
@@ -143,6 +147,17 @@ function replayAmountEdit(undo) {
   const to = undo ? redoAmountEdits : undoAmountEdits;
   const snapshot = from.at(-1);
   if (!snapshot) return;
+  if (snapshot.repayment) {
+    try { bookkeeping.replayRepayment(snapshot.repayment,undo); }
+    catch (error) { notify(error.message); return; }
+    from.pop();
+    to.push(snapshot);
+    if (page === "assets") renderAmounts();
+    if (page === "details") renderAssetDetails();
+    renderAmountEditButtons();
+    notify(undo ? "已撤销整笔还款" : "已重做整笔还款");
+    return;
+  }
   if (snapshot.transfer) {
     const moves = undo ? snapshot.transfer.map(move => ({...move,source:move.target,target:move.source})) : snapshot.transfer;
     try {

@@ -31,10 +31,16 @@ function newPositionId() {
     value => value.toString(16).padStart(2,"0")).join("");
 }
 
+function validBalance(amount,isLiability) {
+  return Number.isSafeInteger(amount) && Math.abs(amount) <= maxAmount && (isLiability ? amount <= 0 : amount >= 0);
+}
+
 function cleanAssetDetails(source, catalog, amounts) {
   const positions = {};
   const ids = new Set();
-  const validCents = value => Number.isSafeInteger(value) && value >= 0 && value <= maxAmount;
+  for (const [id,items] of Object.entries(source?.positions || {})) {
+    if (!catalog.byId[id] && Array.isArray(items) && items.some(item => item?.isLiability || item?.amount < 0)) throw Error("负债分类缺失");
+  }
   for (const node of catalog.nodes) {
     const entries = source?.positions?.[node.id];
     if (!Array.isArray(entries)) continue;
@@ -43,22 +49,22 @@ function cleanAssetDetails(source, catalog, amounts) {
     const names = new Set();
     for (const entry of entries) {
       const name = positionName(entry?.name);
-      if (!validPositionId(entry?.id) || ids.has(entry.id) || !name || name.length > 64 || !validCents(entry.amount)) continue;
+      if (!validPositionId(entry?.id) || ids.has(entry.id) || !name || name.length > 64) continue;
+      if ((entry.isLiability !== undefined && entry.isLiability !== node.isLiability) ||
+          !validBalance(entry.amount,node.isLiability)) throw Error("账户属性或余额无效");
       const archived = entry.archived === true;
-      if (!archived && (names.has(positionKey(name)) || total + entry.amount > maxAmount)) continue;
+      if (!archived && (names.has(positionKey(name)) || Math.abs(total + entry.amount) > maxAmount)) throw Error("项目重复或超限");
       ids.add(entry.id);
       if (!archived) {
         names.add(positionKey(name));
         total += entry.amount;
       }
-      clean.push({id:entry.id,name,amount:archived ? 0 : entry.amount,...(archived ? {archived:true} : {})});
+      clean.push({id:entry.id,name,isLiability:node.isLiability,amount:archived ? 0 : entry.amount,...(archived ? {archived:true} : {})});
     }
     if (!clean.length) continue;
     positions[node.id] = clean;
-    // Older ledgers never allowed negative unallocated balances.
-    if (!Array.isArray(source.cashbook?.entries) || !Object.hasOwn(amounts,node.id) || amounts[node.id] - total < -maxAmount) {
-      amounts[node.id] = Math.max(amounts[node.id] || 0,total);
-    }
+    if (!Object.hasOwn(amounts,node.id)) amounts[node.id] = total;
+    if (!validBalance(amounts[node.id] - total,node.isLiability)) throw Error("未分配余额无效");
   }
   const movements = [];
   if (Array.isArray(source?.movements)) {
@@ -69,6 +75,8 @@ function cleanAssetDetails(source, catalog, amounts) {
           !Number.isSafeInteger(entry.at) || entry.at < 0 || entry.at > 8640000000000000 ||
           !validHistoryAmount(entry.before,true) || !validHistoryAmount(entry.after,true)) continue;
       const node = catalog.byId[id];
+      const debt = node?.isLiability ?? (id === liabilityRoot.id || entry.parents?.includes?.(liabilityRoot.id));
+      if (!validBalance(entry.before,debt) || !validBalance(entry.after,debt)) throw Error("历史余额无效");
       const categoryName = positionName(entry.categoryName).slice(0,24) || node?.name;
       if (!categoryName) continue;
       const movement = {
@@ -76,7 +84,8 @@ function cleanAssetDetails(source, catalog, amounts) {
           [...new Set(entry.parents.filter(isCategoryId))] : []),
         kind:entry.kind,at:entry.at,before:entry.before,after:entry.after
       };
-      if (validPositionId(entry.item) && validCents(entry.itemBefore) && validCents(entry.itemAfter)) {
+      if (validPositionId(entry.item)) {
+        if (!validBalance(entry.itemBefore,debt) || !validBalance(entry.itemAfter,debt)) throw Error("项目历史余额无效");
         const name = positionName(entry.itemName);
         if (name && name.length <= 64) Object.assign(movement,{
           item:entry.item,itemName:name,itemBefore:entry.itemBefore,itemAfter:entry.itemAfter
@@ -101,15 +110,12 @@ function positionTotal(category, positions = draftPositions()) {
   return activePositions(category,positions).reduce((sum,item) => sum + item.amount,0);
 }
 
-function categoryDraftAmount(id,restoring = false) {
+function categoryDraftAmount(id) {
   const raw = amountDraft?.[id];
   if (raw === undefined) return record().amounts[id] || 0;
   const amount = raw.trim() ? signedCents(raw) : 0;
-  const savedRemainder = (record().amounts[id] || 0) - positionTotal(id,record().positions);
-  const undoing = pendingMovements.some(entry => entry.category === id && entry.after === amount &&
-    (entry.kind === "undo" || entry.kind === "redo"));
-  const minimum = restoring || undoing ? -maxAmount : Math.min(0,savedRemainder);
-  return amount !== null && amount - positionTotal(id) >= minimum ? amount : null;
+  const debt = byId[id]?.isLiability;
+  return validBalance(amount,debt) && validBalance(amount - positionTotal(id),debt) ? amount : null;
 }
 
 function setCategoryAmountDraft(id, amount) {
@@ -199,16 +205,17 @@ function renderAssetDetails() {
   const archived = entries.filter(({item}) => item.archived);
   const allocated = active.reduce((sum,{item}) => sum + item.amount,0);
   el("detail-heading").textContent = node.name;
+  el("detail-import").disabled = node.isLiability || batching;
   el("detail-total").textContent = complete ? money(total) : "—";
   el("detail-clear").disabled = !categories.some(category =>
-    categoryDraftAmount(category.id) !== 0 || positionTotal(category.id) > 0 || (record().amounts[category.id] || 0) !== 0);
+    categoryDraftAmount(category.id) !== 0 || positionTotal(category.id) !== 0 || (record().amounts[category.id] || 0) !== 0);
   el("detail-batch").disabled = !active.length;
   el("remainder-edit").disabled = !complete;
-  el("remainder-transfer").disabled = !complete || !categories.some(node => categoryDraftAmount(node.id) > positionTotal(node.id));
-  el("detail-count").textContent = "具体资产 " + active.length + " 项";
+  el("remainder-transfer").disabled = !complete || !categories.some(node => categoryDraftAmount(node.id) !== positionTotal(node.id));
+  el("detail-count").textContent = (node.isLiability ? "负债项目 " : "具体资产 ") + active.length + " 项";
   el("detail-remainder").textContent = complete ? money(total - allocated) : "—";
   el("detail-items").innerHTML = active.map(({category,item}) => {
-    const share = complete && total > 0 ? percent(item.amount / total * 100) : "—";
+    const share = complete && total !== 0 ? percent(item.amount / total * 100) : "—";
     return '<article class="card position-card" data-position="' + item.id + '" data-position-category="' + category.id +
       '"><label class="batch-choice"><input type="checkbox" aria-label="选择' + escapeHtml(category.name + " · " + item.name) +
       '"></label><div class="position-head"><div><h3>' + escapeHtml(item.name) + '</h3>' +
@@ -262,17 +269,17 @@ function openPositionDialog(kind, category, id, trigger) {
   const isCreate = kind === "create";
   const isEdit = kind === "edit";
   const isDelete = kind === "delete";
-  el("position-title").textContent = isCreate ? "新增资产项目" : movementLabels[kind] + " · " + item.name;
+  el("position-title").textContent = isCreate ? (byId[category].isLiability ? "新增负债项目" : "新增资产项目") : movementLabels[kind] + " · " + item.name;
   el("position-category-field").hidden = !isCreate || entries.length < 2;
   el("position-category").replaceChildren(...entries.map(node => new Option(node.name,node.id)));
   el("position-category").value = category;
   el("position-name-field").hidden = !isCreate && !isEdit;
   el("position-name").value = item?.name ?? "";
   el("position-value-field").hidden = isDelete;
-  el("position-value-label").textContent = "金额（元）";
-  el("position-value").value = isEdit ? (item.amount / 100).toFixed(2) : "";
+  el("position-value-label").textContent = byId[category].isLiability ? "欠款金额（元，输入正数，余额记为负）" : "金额（元）";
+  el("position-value").value = isEdit ? (Math.abs(item.amount) / 100).toFixed(2) : "";
   el("position-delete-copy").hidden = !isDelete;
-  if (isDelete) el("position-delete-copy").textContent = "确认删除「" + item.name + "」？分类金额将减少 " + money(item.amount) + "，该项目的动账记录仍可查阅。";
+  if (isDelete) el("position-delete-copy").textContent = "确认删除「" + item.name + "」？分类金额将变动 " + signedMoney(-item.amount) + "，该项目的动账记录仍可查阅。";
   el("position-error").hidden = true;
   el("position-submit").textContent = isDelete ? "确认删除" : "应用修改";
   el("position-submit").className = isDelete ? "danger" : "primary";
@@ -284,7 +291,7 @@ function openPositionDialog(kind, category, id, trigger) {
 function updateAllocationChoice() {
   const id = el("position-category").value;
   const remainder = (categoryDraftAmount(id) ?? 0) - positionTotal(id);
-  const available = positionAction.kind === "create" && remainder > 0;
+  const available = positionAction.kind === "create" && remainder !== 0;
   el("position-allocate-field").hidden = !available;
   el("position-allocate").checked = available;
   el("position-allocate-copy").textContent = "优先从未分配金额划入（可用 " + money(remainder) + "）";
@@ -304,9 +311,11 @@ function applyPositionDialog() {
   const oldAmount = item?.amount ?? 0;
   const deleting = kind === "delete";
   const name = kind === "create" || kind === "edit" ? positionName(el("position-name").value) : item.name;
-  const amount = deleting ? 0 : parseFixed(el("position-value").value,maxAmount,true);
+  const debt = byId[category].isLiability;
+  const magnitude = deleting ? 0 : parseFixed(el("position-value").value,maxAmount,true);
+  const amount = debt && magnitude ? -magnitude : magnitude;
   const allocation = kind === "create" && el("position-allocate").checked ?
-    Math.min(amount,Math.max(0,(current ?? 0) - positionTotal(category))) : 0;
+    (debt ? -1 : 1) * Math.min(magnitude,Math.abs((current ?? 0) - positionTotal(category))) : 0;
   const nextTotal = (current ?? 0) + amount - oldAmount - allocation;
   let message = "";
   if (current === null) message = "请先回到「资产管理」撤销无效修改。";
@@ -314,7 +323,7 @@ function applyPositionDialog() {
   else if (activePositions(category).some(entry => entry.id !== item?.id && positionKey(entry.name) === positionKey(name))) {
     message = "这个分类下已有同名资产。";
   } else if (amount === null) message = "请输入有效金额，最多两位小数。";
-  else if (nextTotal > maxAmount || positionTotal(category) + amount - oldAmount > maxAmount) message = "该分类的金额超过可录入上限。";
+  else if (!validBalance(nextTotal,debt) || Math.abs(positionTotal(category) + amount - oldAmount) > maxAmount) message = "该分类的金额超过可录入上限。";
   if (message) {
     el("position-error").textContent = message;
     el("position-error").hidden = false;
@@ -324,7 +333,7 @@ function applyPositionDialog() {
     closeDetailOverlay();
     return;
   }
-  const updated = {id:item?.id ?? newPositionId(),name,amount,...(deleting ? {archived:true} : {})};
+  const updated = {id:item?.id ?? newPositionId(),name,amount,isLiability:debt,...(deleting ? {archived:true} : {})};
   recordAmountEdit();
   const movement = allocation ? "allocate" : kind === "edit" && oldAmount === amount ? "rename" : kind;
   updatePositionDraft(category,current,nextTotal,movement,updated,item);
@@ -490,7 +499,7 @@ function bindAssetDetails() {
 
 function importCategories() {
   const entries = page === "details" ? detailCategories() : nodes;
-  return entries.map(node => node.carryover ?
+  return entries.filter(node => !node.isLiability).map(node => node.carryover ?
     {...node,ocrParent:byId[node.parents[0]]} : node);
 }
 
@@ -574,6 +583,7 @@ function planAssetImport(rows, add) {
   const positions = copy(draftPositions());
   const groups = new Map();
   for (const row of rows) {
+    if (!byId[row.category] || byId[row.category].isLiability || !validBalance(row.cents,false)) return {invalid:row.category};
     if (!groups.has(row.category)) groups.set(row.category,[]);
     groups.get(row.category).push(row);
   }
@@ -605,7 +615,7 @@ function planAssetImport(rows, add) {
       // Existing matches keep their own balance. Only new positions draw on the unassigned balance.
       const allocation = !add && !old ? Math.min(amount,Math.max(0,unassigned)) : 0;
       unassigned -= allocation;
-      const item = {id:old?.id ?? newPositionId(),name,amount};
+      const item = {id:old?.id ?? newPositionId(),name,amount,isLiability:false};
       all[old ? all.findIndex(entry => entry.id === old.id) : all.length] = item;
       actions.push({change:amount - oldAmount - allocation,item,oldAmount});
     }
