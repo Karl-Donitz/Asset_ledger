@@ -46,21 +46,24 @@ const categoryMotion = (() => {
 
   function finish() {
     if (!active) return;
-    const {list,expand,animations,canvas,frame,targetBottom} = active;
+    const {lists,expand,animations,canvases,frame,targetBottom} = active;
     active = null;
     cancelAnimationFrame(frame);
-    list.hidden = !expand;
-    list.inert = !expand;
-    canvas?.remove();
+    for (const list of lists) {
+      list.hidden = !expand;
+      list.inert = !expand;
+    }
+    for (const canvas of canvases) canvas.remove();
     for (const animation of animations) animation.cancel();
     if (!expand && targetBottom !== null && scrollY > targetBottom) {
       window.scrollTo(0, Math.max(0, targetBottom));
     }
+    requestAnimationFrame(syncAssetToolbar);
   }
 
   function play(state,expand) {
     state.expand = expand;
-    state.list.inert = !expand;
+    for (const list of state.lists) list.inert = !expand;
     state.targetBottom = null;
     const clock = state.animations[0];
     for (const animation of state.animations) {
@@ -89,35 +92,31 @@ const categoryMotion = (() => {
     }
   }
 
-  function toggle(list,expand) {
-    const motion = list.animate && !matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (motion && active?.list === list) {
+  function toggle(lists,expand) {
+    const motion = lists[0]?.animate && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (motion && active?.reversible && active.lists.length === lists.length &&
+        lists.every((list,i) => list === active.lists[i])) {
       play(active,expand);
       return;
     }
     finish();
-    const savedScrollY = scrollY;
-    list.hidden = !expand && !motion;
-    list.inert = !expand;
-    if (expand && scrollY !== savedScrollY) window.scrollTo(0, savedScrollY);
-    if (!motion) return;
-    const bounds = list.getBoundingClientRect();
-    if (!bounds.height) { list.hidden = !expand; return; }
-    const gap = parseFloat(getComputedStyle(list).rowGap) || 0;
-    const distance = bounds.height + gap;
-    const rows = Array.from(list.children);
-    const following = [];
-    // Include siblings of each ancestor, even for a third- or fourth-level toggle.
-    for (let node=list; node && node.id!=="amount-form"; node=node.parentElement) {
-      for (let next=node.nextElementSibling; next; next=next.nextElementSibling) {
-        if (next.hidden) continue;
-        if (next.getBoundingClientRect().top-distance > innerHeight+120) break;
-        following.push(next);
-      }
+    // Measure each changing subtree once. Nested branches opening with their
+    // parent are already included in its height, even if previously hidden.
+    const targets = new Set(lists);
+    const moving = motion ? lists.filter(list => {
+      if (list.hidden !== expand) return false;
+      const parent = list.parentElement.closest(".amounts-children");
+      return !parent || (!parent.hidden && (expand || !targets.has(parent)));
+    }) : [];
+    const reversible = lists.every(list => list.hidden === expand);
+    for (const list of lists) {
+      if (expand || !moving.length) list.hidden = !expand;
+      list.inert = !expand;
     }
+    if (!moving.length) return;
     const duration = 620;
     const easing = "cubic-bezier(.27,.15,.43,.96)";
-    const state = active = {list,expand,distance,animations:[],canvas:null,frame:0,targetBottom:null};
+    const state = active = {lists,expand,reversible,distance:0,animations:[],canvases:[],frame:0,targetBottom:null};
     function move(element,frames,curve=easing) {
       const animation = element.animate(frames,{duration,easing:curve,fill:"both"});
       animation.currentTime = expand ? 0 : duration;
@@ -125,21 +124,51 @@ const categoryMotion = (() => {
       return animation;
     }
     try {
-      const canvas = state.canvas = drawLinks(list,rows,bounds,gap);
-      if (canvas) list.prepend(canvas);
-      const clock = move(list,[
-        {clipPath:"inset(-"+gap+"px 0 calc(100% + "+gap+"px) 0)"},
-        {clipPath:"inset(-"+gap+"px 0 0% 0)"}
-      ]);
-      for (const next of following) {
-        move(next,[{transform:"translateY(-"+distance+"px)"},{transform:"translateY(0)"}]);
+      // Accumulate height changes through each ancestor. Move each following
+      // sibling once by the sum of the preceding changes at its own level.
+      const changes = new Map();
+      const parents = new Set();
+      const parts = [];
+      for (const list of moving) {
+        const bounds = list.getBoundingClientRect();
+        if (!bounds.height) continue;
+        const gap = parseFloat(getComputedStyle(list).rowGap) || 0;
+        const distance = bounds.height + gap;
+        state.distance += distance;
+        for (let node = list; node && node.id !== "amount-form"; node = node.parentElement) {
+          changes.set(node,(changes.get(node) || 0) + distance);
+          parents.add(node.parentElement);
+        }
+        const rows = Array.from(list.children);
+        parts.push({list,gap,rows,canvas:drawLinks(list,rows,bounds,gap)});
       }
-      rows.forEach((row,index) => {
-        const delay = Math.min(index,4)*.08;
-        const away = {opacity:0,transform:"translateX(-24px)"};
-        move(row,[away,{...away,offset:delay,easing:"cubic-bezier(.24,.18,.24,1)"},
-          {opacity:1,transform:"translateX(0)"}],"linear");
-      });
+      if (!parts.length) return finish();
+      for (const parent of parents) {
+        let offset = 0;
+        for (const node of parent.children) {
+          if (offset && !node.hidden) {
+            move(node,[{transform:"translateY(-"+offset+"px)"},{transform:"translateY(0)"}]);
+          }
+          offset += changes.get(node) || 0;
+        }
+      }
+      for (const {list,gap,rows,canvas} of parts) {
+        if (canvas) {
+          state.canvases.push(canvas);
+          list.prepend(canvas);
+        }
+        move(list,[
+          {clipPath:"inset(-"+gap+"px 0 calc(100% + "+gap+"px) 0)"},
+          {clipPath:"inset(-"+gap+"px 0 0% 0)"}
+        ]);
+        rows.forEach((row,index) => {
+          const delay = Math.min(index,4)*.08;
+          const away = {opacity:0,transform:"translateX(-24px)"};
+          move(row,[away,{...away,offset:delay,easing:"cubic-bezier(.24,.18,.24,1)"},
+            {opacity:1,transform:"translateX(0)"}],"linear");
+        });
+      }
+      const clock = state.animations[0];
       clock.onfinish = () => {
         if (active === state && clock.playState === "finished") finish();
       };

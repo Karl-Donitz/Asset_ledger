@@ -405,7 +405,6 @@ h2 { font-size:17px; letter-spacing:.025em }
   .form-head-actions button { padding-left:7px; padding-right:7px }
 }
 .amount-edit-history { display:flex; justify-content:flex-end; gap:6px }
-.form-head-actions .amount-edit-history { margin-right:auto }
 body[data-page="assets"] .main { padding-bottom:calc(var(--asset-nav-offset, 74px) + max(env(safe-area-inset-bottom, 0px), var(--safe-bottom, 0px))) }
 #asset-toolbar {
   position:fixed;
@@ -415,7 +414,9 @@ body[data-page="assets"] .main { padding-bottom:calc(var(--asset-nav-offset, 74p
   width:min(calc(100% - var(--ui-wrap-px, 22px) * 2), 972px);
   z-index:3;
   align-items:center;
-  flex-wrap:nowrap;
+  display:grid;
+  grid-template-columns:minmax(0,4fr) repeat(2,minmax(0,1.65fr));
+  gap:clamp(4px, 2.5vw - 3px, 12px);
   max-width:none;
   margin:0;
   padding:8px 0;
@@ -437,25 +438,36 @@ body[data-page="assets"] .main { padding-bottom:calc(var(--asset-nav-offset, 74p
   -webkit-backdrop-filter:blur(12px) saturate(145%);
   backdrop-filter:blur(12px) saturate(145%);
 }
-#asset-toolbar .amount-edit-history { gap:calc(8px - var(--ui-compact, 0) * 3px) }
-#asset-toolbar .amount-edit-history button {
-  width:calc(42px - var(--ui-compact, 0) * 5px);
+#asset-toolbar .asset-icons { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:inherit }
+#asset-toolbar .icon-button {
+  width:100%;
+  padding:0;
   height:calc(42px - var(--ui-compact, 0) * 5px);
   border-radius:calc(13px - var(--ui-compact, 0) * 2px);
 }
 #asset-toolbar > button {
-  flex:0 1 auto;
-  min-height:calc(42px - var(--ui-compact, 0) * 5px);
-  padding-inline:calc(14px - var(--ui-compact, 0) * 5px);
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  min-width:0;
+  padding:0;
+  height:calc(42px - var(--ui-compact, 0) * 5px);
+  min-height:0;
   border-radius:calc(14px - var(--ui-compact, 0) * 2px);
 }
+#asset-toolbar > button span { flex:none; line-height:1.25 }
+@media (max-width:619px) {
+  #asset-toolbar > button { min-height:40px }
+}
+@media (prefers-reduced-motion:no-preference) {
+  #asset-toolbar .icon-button { transition:opacity .16s ease }
+}
+#manage-categories[aria-pressed=true] { grid-column:span 2 }
 #asset-toolbar-end { height:72px; pointer-events:none }
 @media (max-width:350px) {
   #asset-toolbar { gap:4px }
   #asset-toolbar.floating { padding:7px 8px }
-  #asset-toolbar .amount-edit-history { gap:5px }
-  #asset-toolbar .amount-edit-history button { width:37px; height:37px; border-radius:11px }
-  #asset-toolbar > button { min-height:37px; padding-inline:8px; font-size:12px }
+  #asset-toolbar .icon-button { border-radius:11px }
   #asset-toolbar-end { height:64px }
 }
 .amount-form:not(.managing) .amount-face { grid-template-columns:minmax(0,1fr) auto }
@@ -667,7 +679,6 @@ body[data-page="assets"] .main { padding-bottom:calc(var(--asset-nav-offset, 74p
   .card-menu-arrow-inner { animation:none }
   .amount-form.mode-anim .amount-row,.amount-form.managing.mode-anim .amount-row-tools,.amount-form:not(.managing).mode-anim .position-meter { animation:none }
 }
-.form-head-actions .amount-edit-history button { padding:0 }
 [data-edit-undo] { background:#af302c; color:#fff }
 [data-edit-redo] { background:#21704c; color:#fff }
 .settings-head .amount-edit-history { margin-left:auto }
@@ -2135,16 +2146,22 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
       <button type="button" class="secondary add-root-category" id="add-root-category" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 12h8m-4-4v8"/></svg>新增分类</button>
     </form>
     <div class="form-head-actions" id="asset-toolbar">
-      <div class="amount-edit-history" role="group" aria-label="金额编辑历史">
+      <div class="asset-icons" role="group" aria-label="金额编辑与分类显示">
         <button type="button" class="icon-button" id="undo-amount" data-edit-undo aria-label="撤销" title="撤销" disabled>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 4-5 5 5 5M4 9h10a5 5 0 0 1 0 10h-2"/></svg>
         </button>
         <button type="button" class="icon-button" id="redo-amount" data-edit-redo aria-label="重做" title="重做" disabled>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 4 5 5-5 5m5-5H10a5 5 0 0 0 0 10h2"/></svg>
         </button>
+        <button type="button" class="icon-button" id="expand-all" aria-label="全部展开" aria-controls="amount-groups" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 9 5-5 5 5M7 15l5 5 5-5"/></svg>
+        </button>
+        <button type="button" class="icon-button" id="collapse-all" aria-label="全部折叠" aria-controls="amount-groups" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 4 5 5 5-5M7 20l5-5 5 5"/></svg>
+        </button>
       </div>
-      <button type="button" class="secondary" id="manage-categories" aria-pressed="false">管理分类</button>
-      <button type="submit" form="amount-form" class="primary" id="save-top">保存修改</button>
+      <button type="button" class="secondary" id="manage-categories" aria-pressed="false"><span>管理分类</span></button>
+      <button type="submit" form="amount-form" class="primary" id="save-top"><span>保存修改</span></button>
     </div>
     <div id="asset-toolbar-end" aria-hidden="true"></div>
   </section>
@@ -2576,7 +2593,7 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
 
 <script src="./asset-details.js?v=3.1.7"></script>
 <script src="./movement-history.js?v=3.1.8"></script>
-<script src="./category-motion.js?v=3.1.7"></script>
+<script src="./category-motion.js?v=3.1.8.2-tree"></script>
 <script src="./amount-edits.js?v=3.1.8"></script>
 <script src="./position-transfer.js?v=3.1.7"></script>
 <script src="./detail-actions.js?v=3.1.7"></script>
@@ -3294,19 +3311,32 @@ function categoryTree(node, view, renderRow) {
     (expanded ? "" : " hidden") + '>' + children + '</div>';
 }
 
-function toggleCategory(button, view) {
-  const id = button.dataset.fold;
-  const expanded = folded[view].has(id);
-  if (expanded) folded[view].delete(id);
-  else folded[view].add(id);
-  button.setAttribute("aria-expanded", String(expanded));
-  const children = el(button.getAttribute("aria-controls"));
-  if (view === "amounts") {
-    categoryMotion.toggle(children,expanded);
-    requestAnimationFrame(syncAssetToolbar);
-    setTimeout(syncAssetToolbar, 650);
+function syncFoldButtons() {
+  const groups = el("amount-groups");
+  el("expand-all").disabled = !groups.querySelector('[data-fold][aria-expanded="false"]');
+  // A folded parent may remember an expanded child that is no longer visible.
+  el("collapse-all").disabled = !groups.querySelector('.amount-group > .amount-row [data-fold][aria-expanded="true"]');
+}
+
+function setBranches(buttons, view, expanded) {
+  const lists = buttons.map(button => {
+    const id = button.dataset.fold;
+    if (expanded) folded[view].delete(id);
+    else folded[view].add(id);
+    button.setAttribute("aria-expanded", String(expanded));
+    return el(button.getAttribute("aria-controls"));
+  });
+  if (view !== "amounts") {
+    for (const list of lists) list.hidden = !expanded;
+    return;
   }
-  else children.hidden = !expanded;
+  syncFoldButtons();
+  categoryMotion.toggle(lists,expanded);
+  requestAnimationFrame(syncAssetToolbar);
+}
+
+function toggleCategory(button, view) {
+  setBranches([button],view,folded[view].has(button.dataset.fold));
 }
 
 function renderChart(sum) {
@@ -3622,7 +3652,7 @@ function renderAmounts() {
   const sum = totals(entry.amounts);
   el("amount-form").classList.toggle("managing", managingCategories);
   el("manage-categories").setAttribute("aria-pressed", String(managingCategories));
-  el("manage-categories").textContent = managingCategories ? "完成管理" : "管理分类";
+  el("manage-categories").querySelector("span").textContent = managingCategories ? "完成管理" : "管理分类";
   el("add-root-category").hidden = !managingCategories;
   el("save-top").hidden = managingCategories;
   if (managingCategories || !portfolio.some(node=>node.id===assetFilter)) assetFilter = "all";
@@ -3637,6 +3667,7 @@ function renderAmounts() {
     categoryTree(node, "amounts", (row, toggle) => amountRow(row, sum, toggle)) + '</div>').join("");
   el("amount-error").hidden = !entry.invalid.length;
   if (entry.invalid.length) el("amount-error").textContent = "部分修改无效，相关分类暂按已保存的金额汇总。请撤销后重新操作。";
+  syncFoldButtons();
   syncAssetToolbar();
 }
 
@@ -3649,6 +3680,22 @@ function readAmounts() {
     amounts[node.id] = cents ?? record().amounts[node.id] ?? 0;
   });
   return {amounts, invalid};
+}
+
+// WebView text zoom can double the width of the two existing labels. Fit
+// their natural bounds without shrinking the six touch targets or the icons.
+const toolbarLabels = document.querySelectorAll("#asset-toolbar > button span");
+const toolbarLabelObserver = new ResizeObserver(() => {
+  for (const label of toolbarLabels) {
+    const button = label.parentElement;
+    if (!button.clientWidth) continue;
+    const scale = Math.min(1,(button.clientWidth-8)/label.offsetWidth,(button.clientHeight-6)/label.offsetHeight);
+    label.style.transform = scale < 1 ? "scale(" + scale + ")" : "";
+  }
+});
+for (const label of toolbarLabels) {
+  toolbarLabelObserver.observe(label);
+  toolbarLabelObserver.observe(label.parentElement);
 }
 
 function syncAssetToolbar() {
@@ -4426,6 +4473,11 @@ el("filters").addEventListener("click", event => {
   renderAmounts();
   el("filters").querySelector('[data-filter="' + assetFilter + '"]').focus({preventScroll:true});
 });
+for (const [id,expanded] of [["expand-all",true],["collapse-all",false]]) {
+  el(id).addEventListener("click", () => {
+    setBranches(Array.from(el("amount-groups").querySelectorAll("[data-fold]")),"amounts",expanded);
+  });
+}
 let manageAnimTimer = 0;
 el("manage-categories").addEventListener("click", () => {
   managingCategories = !managingCategories;
