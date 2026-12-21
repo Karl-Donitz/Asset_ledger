@@ -31,6 +31,7 @@ async function demo(t,width,height) {
 async function resize(page,width,height) {
   await page.setViewportSize({width,height});
   // Wait for dashboard fitting and ResizeObserver delivery before reading geometry.
+  await page.waitForTimeout(80);
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() =>
     requestAnimationFrame(() => requestAnimationFrame(() => resolve())))));
 }
@@ -164,4 +165,104 @@ test("矮屏定投卡原地松手与拖回不启动，拖到图标中心只启�
   await page.waitForFunction(id => record().cashbook.plans.find(p => p.id === id).active,id);
   await page.reload();
   assert.deepEqual(await state(),[true,1,1]);
+});
+
+test("正常动效下资产与定投卡片屏蔽蓝框高亮，且长按弹出与点击外部返回无变形", async t => {
+  const page = await browser.newPage({
+    viewport:{width:390,height:844}, hasTouch:true, isMobile:true, timezoneId:"Asia/Shanghai"
+  });
+  t.after(() => page.close());
+  page.setDefaultTimeout(10000);
+  await page.route("**/*",route => {
+    const url = new URL(route.request().url());
+    if (url.host !== "ledger.test" || !/^\/[\w.-]+\.(js|mjs|html)$/.test(url.pathname)) return route.abort();
+    return route.fulfill({
+      body:readFileSync(join(__dirname,"../Asset ledger web/dist/client",url.pathname)),
+      contentType:url.pathname.endsWith(".html") ? "text/html; charset=utf-8" : "text/javascript"
+    });
+  });
+  await page.goto("https://ledger.test/index.html");
+  await page.waitForTimeout(200);
+
+  async function verifyCard(selector, childSelector) {
+    const res = await page.evaluate(async ({selector, childSelector}) => {
+      const card = document.querySelector(selector);
+      const child = card.querySelector(childSelector);
+      const csCard = getComputedStyle(card);
+      const csChild = getComputedStyle(child);
+      const orig = card.getBoundingClientRect();
+      card.dispatchEvent(new PointerEvent("pointerdown", {
+        bubbles:true, isPrimary:true, pointerId:17, pointerType:"touch",
+        clientX:orig.left + orig.width / 2, clientY:orig.top + orig.height / 2
+      }));
+      await new Promise(r => setTimeout(r, 430));
+      const clone = document.querySelector(".card-menu-clone");
+      const cloneInline = {
+        left:parseFloat(clone.style.left),
+        top:parseFloat(clone.style.top),
+        width:parseFloat(clone.style.width),
+        height:parseFloat(clone.style.height)
+      };
+      const cloneDuration = getComputedStyle(clone).transitionDuration;
+      await new Promise(r => setTimeout(r, 420));
+      window.dispatchEvent(new PointerEvent("pointerup", {
+        bubbles:true, isPrimary:true, pointerId:17, pointerType:"touch",
+        clientX:orig.left + orig.width / 2, clientY:orig.top + orig.height / 2
+      }));
+      await new Promise(r => setTimeout(r, 100));
+      let beforeSwap = null;
+      clone.addEventListener("transitionend", ev => {
+        if (ev.target === clone && ev.propertyName === "transform" && !beforeSwap) {
+          const r = clone.getBoundingClientRect();
+          beforeSwap = {left:r.left, top:r.top, width:r.width, height:r.height};
+        }
+      }, true);
+      closeCardMenu();
+      await new Promise(r => setTimeout(r, 260));
+      if (!beforeSwap) {
+        const r = (clone.isConnected ? clone : card).getBoundingClientRect();
+        beforeSwap = {left:r.left, top:r.top, width:r.width, height:r.height};
+      }
+      const afterSwap = card.getBoundingClientRect();
+      return {
+        tapCard:csCard.webkitTapHighlightColor,
+        tapChild:csChild.webkitTapHighlightColor,
+        selectCard:csCard.userSelect,
+        selectChild:csChild.userSelect,
+        cloneDuration,
+        orig:{left:orig.left, top:orig.top, width:orig.width, height:orig.height},
+        cloneInline,
+        beforeSwap,
+        afterSwap:{left:afterSwap.left, top:afterSwap.top, width:afterSwap.width, height:afterSwap.height}
+      };
+    }, {selector, childSelector});
+    assert.equal(res.tapCard, "rgba(0, 0, 0, 0)");
+    assert.equal(res.tapChild, "rgba(0, 0, 0, 0)");
+    assert.equal(res.selectCard, "none");
+    assert.equal(res.selectChild, "none");
+    assert.ok(res.cloneDuration.includes("0.32s"), `expected spring 0.32s transition, got ${res.cloneDuration}`);
+    for (const k of ["left","top","width","height"]) {
+      assert.ok(Math.abs(res.cloneInline[k] - res.orig[k]) <= 0.5, `cloneInline.${k} drift: ${res.cloneInline[k]} vs ${res.orig[k]}`);
+      assert.ok(Math.abs(res.beforeSwap[k] - res.orig[k]) <= 0.5, `beforeSwap.${k} drift: ${res.beforeSwap[k]} vs ${res.orig[k]}`);
+      assert.ok(Math.abs(res.afterSwap[k] - res.orig[k]) <= 0.5, `afterSwap.${k} drift: ${res.afterSwap[k]} vs ${res.orig[k]}`);
+    }
+  }
+
+  const settle = () => page.evaluate(async () => {
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const anims = document.getAnimations ? document.getAnimations() : [];
+    await Promise.allSettled(anims.map(a => a.finished));
+    await new Promise(r => requestAnimationFrame(r));
+  });
+  await page.click('[data-page="assets"]');
+  await page.waitForSelector("#amount-groups .amount-row");
+  await settle();
+  await verifyCard("#amount-groups .amount-row", ".label-text");
+
+  await page.click('[data-page="dashboard"]');
+  await page.click("#book-banner");
+  await page.locator("#bills-page [data-open-dca-plans]").locator("visible=true").first().click();
+  await page.waitForSelector("#dca-plans-list .dca-plan-card");
+  await settle();
+  await verifyCard("#dca-plans-list .dca-plan-card", ".dca-plan-route");
 });

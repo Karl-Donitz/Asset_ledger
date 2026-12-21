@@ -3116,7 +3116,7 @@ const bookkeeping = (() => {
     listEl.addEventListener("selectstart",event => { if (page === "dcaPlans") event.preventDefault(); });
     listEl.addEventListener("dragstart",event => { if (page === "dcaPlans") event.preventDefault(); });
     listEl.addEventListener("pointerdown",event => {
-      if (page !== "dcaPlans") return;
+      if (page !== "dcaPlans" || (typeof cardMenuState !== "undefined" && cardMenuState) || (typeof cardMenuClosing !== "undefined" && cardMenuClosing)) return;
       if (!event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return;
       const card = event.target.closest(".dca-plan-card");
       if (!card) return;
@@ -3130,7 +3130,6 @@ const bookkeeping = (() => {
       info.timer = setTimeout(() => {
         if (planPress !== info) return;
         planPress = null;
-        card.classList.remove("pressing");
         suppressPlanClick = true;
         openPlanCardMenu(card, { id: info.id, x: info.x, y: info.y });
       },310);
@@ -3146,6 +3145,9 @@ const bookkeeping = (() => {
     window.addEventListener("pointercancel",event => {
       if (planPress && event.pointerId === planPress.id) clearPlanPress();
     },{passive:true});
+    window.addEventListener("blur",clearPlanPress);
+    window.addEventListener("orientationchange",clearPlanPress);
+    document.addEventListener("visibilitychange",() => { if (document.hidden) clearPlanPress(); });
     listEl.addEventListener("click",event => {
       if (suppressPlanClick) { suppressPlanClick = false; return; }
       const card = event.target.closest(".dca-plan-card");
