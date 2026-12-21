@@ -105,6 +105,12 @@ h2 { font-size:17px; letter-spacing:.025em }
 .settings-row { display:flex; align-items:center; justify-content:space-between; gap:10px; width:100%; min-height:56px; padding:12px 17px; border:0; background:transparent; text-align:left; font-size:16px; font-weight:620 }
 .settings-row:hover,.settings-row:focus-visible { background:#f4f8f3 }
 .settings-row:focus-visible { outline-offset:-3px }
+#reset-demo svg { width:20px; height:20px; flex:none; color:var(--muted) }
+#reset-demo-copy { font-size:15px; line-height:1.6 }
+#reset-demo-copy strong { display:block; margin-bottom:6px; color:var(--forest) }
+#reset-demo-error { margin-top:10px }
+#reset-demo-overlay .dialog-actions { gap:10px; margin-top:20px }
+#reset-demo-overlay .dialog-actions button { flex:1; min-height:46px }
 .settings-version,.release-head time { color:var(--muted); font-size:13px; font-weight:500; font-variant-numeric:tabular-nums }
 .changelog { display:grid; gap:10px }
 .changelog > li { padding:14px 17px }
@@ -1508,6 +1514,9 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
     <ul class="card settings-list">
       <li><button type="button" class="settings-row" id="import-ledger">导入备份</button></li>
       <li><button type="button" class="settings-row" id="export-ledger">导出备份</button></li>
+      <li><button type="button" class="settings-row" id="reset-demo" aria-haspopup="dialog">重置示例数据
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/></svg>
+      </button></li>
       <li><button type="button" class="settings-row" id="offline-api-settings" hidden>联网请求密钥</button></li>
       <li><button type="button" class="settings-row" id="open-changelog">更新日志<span class="settings-version">3.1.8.1</span></button></li>
     </ul>
@@ -2424,6 +2433,17 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
     </form>
   </section>
 </div>
+<div class="overlay" id="reset-demo-overlay" hidden>
+  <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="reset-demo-title" aria-describedby="reset-demo-copy">
+    <div class="dialog-head"><h2 id="reset-demo-title">重置示例数据？</h2><button class="close" type="button" id="reset-demo-close" aria-label="关闭">×</button></div>
+    <p id="reset-demo-copy"><strong>「我的账本」不受影响。</strong>将恢复最新的示例资产、账单、定投和动账记录。你对示例账本的修改（含未保存的内容）将被覆盖，无法撤销。</p>
+    <p class="modal-error" id="reset-demo-error" role="alert" hidden></p>
+    <div class="dialog-actions">
+      <button type="button" class="secondary" id="reset-demo-cancel">取消</button>
+      <button type="button" class="danger" id="reset-demo-confirm">确认重置</button>
+    </div>
+  </section>
+</div>
 <div class="overlay" id="clear-overlay" hidden>
   <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="clear-title" aria-describedby="clear-copy">
     <div class="dialog-head"><h2 id="clear-title"></h2><button class="close" type="button" id="clear-close" aria-label="关闭">×</button></div>
@@ -2863,6 +2883,7 @@ const percent = value => value > 0 && value < .005 ? "<0.01%" : decimals.format(
 const baseName = (base, baseType) => base === "total" ? "总资产" :
   byId[base].name + (baseType === "limit" ? "的目标上限" : "");
 const copy = value => JSON.parse(JSON.stringify(value));
+let lastStoredLedger;
 let state = load();
 let {portfolio, nodes, byId, leaves} = buildCatalog(record().categories);
 let page = "dashboard";
@@ -3030,13 +3051,16 @@ function cleanDemoRecord(source) {
 function load() {
   const fallback = {mode:"demo", demo:cleanRecord(demoRecord), personal:cleanRecord(null)};
   try {
-    const saved = JSON.parse(localStorage.getItem(storageKey));
-    if (!saved || typeof saved !== "object") return fallback;
-    return {
+    const raw = localStorage.getItem(storageKey);
+    const saved = JSON.parse(raw);
+    if (raw !== null && (!saved || typeof saved !== "object" || Array.isArray(saved))) return fallback;
+    const loaded = saved ? {
       mode:saved.mode === "personal" ? "personal" : "demo",
       demo:saved.demo ? cleanDemoRecord(saved.demo) : fallback.demo,
       personal:cleanRecord(saved.personal)
-    };
+    } : fallback;
+    lastStoredLedger = raw;
+    return loaded;
   } catch (error) { return fallback; }
 }
 
@@ -3047,10 +3071,16 @@ function notify(message) {
   toastTimer = setTimeout(() => { el("toast").hidden = true; }, 3600);
 }
 
+function persistLedger(next) {
+  const raw = JSON.stringify(next);
+  localStorage.setItem(storageKey, raw);
+  lastStoredLedger = raw;
+}
+
 function save(next, keepDraftOnFailure = false) {
   let saved = true;
   try {
-    localStorage.setItem(storageKey, JSON.stringify(next));
+    persistLedger(next);
   } catch (error) {
     notify(keepDraftOnFailure ? "自动保存失败，修改已保留在当前页面，可重试保存。" :
       "本次修改已应用，当前浏览器无法跨刷新保存。");
@@ -3060,6 +3090,42 @@ function save(next, keepDraftOnFailure = false) {
   state = next;
   ({portfolio, nodes, byId, leaves} = buildCatalog(record().categories));
   return saved;
+}
+
+function resetDemoData() {
+  if (el("reset-demo-overlay").hidden) return;
+  const error = el("reset-demo-error");
+  const demo = cleanRecord(buildDemoRecord());
+  try {
+    // Both ledgers share one key. Preserve the stored personal data verbatim,
+    // including fields unknown to this version, and reject stale tabs.
+    const raw = localStorage.getItem(storageKey);
+    if (raw !== lastStoredLedger) {
+      error.textContent = "账本已在其他页面更改或无法读取。请先记下未保存的修改，再刷新页面。";
+      error.hidden = false;
+      return;
+    }
+    const stored = raw === null ? state : JSON.parse(raw);
+    persistLedger({...stored,demo});
+  } catch {
+    error.textContent = "重置失败，原数据已保留。请检查存储空间和权限后重试。";
+    error.hidden = false;
+    return;
+  }
+  state.demo = demo;
+  if (state.mode === "demo") {
+    ({portfolio,nodes,byId,leaves} = buildCatalog(demo.categories));
+    amountDraft = null;
+    clearDetailDrafts();
+    resetAmountEdits();
+    selectedSlice = null;
+    managingCategories = false;
+    assetFilter = "all";
+    folded.legend = new Set(groupedCategoryIds());
+    folded.amounts.clear();
+  }
+  hideDialog("reset-demo-overlay");
+  notify(state.mode === "demo" ? "示例数据已重置" : "示例数据已重置，返回后可点「查看示例」");
 }
 
 async function exportLedger() {
@@ -3653,6 +3719,7 @@ function showPage(nextPage) {
 }
 
 function backFromSettings() {
+  if (!el("reset-demo-overlay").hidden) return hideDialog("reset-demo-overlay");
   const {previousPage, scroll} = settingsReturn;
   settingsReturn = null;
   showPage(previousPage);
@@ -4279,6 +4346,17 @@ el("open-changelog").addEventListener("click", () => {
 el("back-from-settings").addEventListener("click", backFromSettings);
 el("back-from-changelog").addEventListener("click", backFromChangelog);
 el("export-ledger").addEventListener("click", exportLedger);
+el("reset-demo").addEventListener("click", event => {
+  el("toast").hidden = true;
+  el("reset-demo-error").hidden = true;
+  showDialog("reset-demo-overlay",event.currentTarget,"reset-demo-cancel");
+});
+el("reset-demo-confirm").addEventListener("click",resetDemoData);
+el("reset-demo-overlay").addEventListener("click",event => {
+  if (event.target === event.currentTarget || event.target.closest("#reset-demo-cancel,#reset-demo-close")) {
+    hideDialog("reset-demo-overlay");
+  }
+});
 el("import-ledger").addEventListener("click", () => el("ledger-backup-file").click());
 el("ledger-backup-file").addEventListener("change", event => {
   const file = event.target.files[0];
@@ -5063,7 +5141,8 @@ document.addEventListener("keydown", event => {
     else backFromMovementHistory();
     return;
   }
-  if (!editingLimit && !categoryAction && !importing && !detailOverlay) return;
+  const resetOpen = !el("reset-demo-overlay").hidden;
+  if (!editingLimit && !categoryAction && !importing && !detailOverlay && !resetOpen) return;
   if (event.key === "Escape") {
     if (detailOverlay) closeDetailOverlay();
     else if (importing) dismissImport();
@@ -5071,7 +5150,7 @@ document.addEventListener("keydown", event => {
     else dismissLimit();
   }
   if (event.key === "Tab") {
-    const overlay = el(detailOverlay || (importing ? "import-overlay" : categoryAction ? "category-overlay" : "limit-overlay"));
+    const overlay = resetOpen ? el("reset-demo-overlay") : el(detailOverlay || (importing ? "import-overlay" : categoryAction ? "category-overlay" : "limit-overlay"));
     const focusable = Array.from(overlay.querySelectorAll("button, input, select, summary")).filter(item => !item.disabled && !item.closest("[inert]") && item.getClientRects().length);
     let target;
     if (event.shiftKey && (document.activeElement === focusable[0] || overlay.querySelector("h2") === document.activeElement)) target = focusable[focusable.length - 1];
