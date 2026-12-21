@@ -108,7 +108,11 @@ const categoryMotion = (() => {
       const parent = list.parentElement.closest(".amounts-children");
       return !parent || (!parent.hidden && (expand || !targets.has(parent)));
     }) : [];
-    const reversible = lists.every(list => list.hidden === expand);
+    // An open descendant inside a folded parent moves with that parent.
+    // On collapse, reversing still requires every descendant to start open.
+    const reversible = expand
+      ? lists.every(list => list.closest(".amounts-children[hidden]"))
+      : lists.every(list => !list.hidden);
     for (const list of lists) {
       if (expand || !moving.length) list.hidden = !expand;
       list.inert = !expand;

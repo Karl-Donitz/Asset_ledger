@@ -116,6 +116,42 @@ test("筛选限定作用范围，无子类时禁用两项，管理模式新增�
   await checkTree(p,1,true,true);
 });
 
+test("逐个折叠顶层后，全部展开途中反向收起不跳到展开终点",async t => {
+  const p = await demo(t,390,844);
+  for (const id of ["bond","securities"]) {
+    await p.tap('#amount-groups [data-fold="'+id+'"]');
+    await settled(p);
+  }
+  await checkTree(p,3,false,true);
+  const expanded = () => p.locator("#amount-groups [data-fold]").evaluateAll(buttons =>
+    buttons.map(button => button.getAttribute("aria-expanded")));
+  assert.deepEqual(await expanded(),["false","false","true"]);
+
+  await p.tap("#expand-all");
+  // Sample in the same frame as the reversal so input latency cannot mask a jump.
+  const positions = await p.evaluate(async () => {
+    const y = () => document.querySelector('[data-open-details="securities"]').getBoundingClientRect().top;
+    const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
+    const motion = el("amounts-children-bond").getAnimations()[0];
+    while (motion.playState === "running" && motion.currentTime < 150) await nextFrame();
+    const before = y();
+    el("collapse-all").click();
+    const immediate = y();
+    await nextFrame();
+    const next = y();
+    await nextFrame();
+    return {before,immediate,next,following:y()};
+  });
+  t.diagnostic(JSON.stringify(positions));
+  assert.ok(Math.abs(positions.immediate-positions.before)<0.5);
+  assert.ok(positions.next<=positions.before+0.5 && positions.following<positions.before);
+  await checkTree(p,3,false,true);
+  assert.deepEqual(await expanded(),["false","false","false"]);
+  await p.tap("#expand-all");
+  await checkTree(p,12,true,false);
+  assert.deepEqual(await expanded(),["true","true","true"]);
+});
+
 test("多分支同步过渡、反向打断、旋转与底部收起后没有残留遮挡",async t => {
   const p = await demo(t,390,844);
   await p.tap("#collapse-all");
