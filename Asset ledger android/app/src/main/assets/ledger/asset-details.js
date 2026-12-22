@@ -80,10 +80,13 @@ function cleanAssetDetails(source, catalog, amounts, legacy) {
       const node = catalog.byId[id];
       const debt = node?.isLiability ?? (id === liabilityRoot.id || entry.parents?.includes?.(liabilityRoot.id));
       const negative = !validBalance(entry.before,debt) || !validBalance(entry.after,debt);
-      if (negative && (debt || (!legacy && !(source.ledgerRevision === 2 && entry.legacyBalance === true)))) {
+      if (negative && (debt || (!legacy && !([2,3].includes(source.ledgerRevision) && entry.legacyBalance === true)))) {
         throw Error("历史余额无效");
       }
       const categoryName = positionName(entry.categoryName).slice(0,24) || node?.name;
+      if (entry.bookId && (!categoryName || !validHistoryPath(id,node?.parents ?? entry.parents))) {
+        throw Error("账单动账缺少有效分类。");
+      }
       if (!categoryName) continue;
       const movement = {
         category:id,categoryName,parents:node?.parents ?? (Array.isArray(entry.parents) ?
@@ -91,6 +94,7 @@ function cleanAssetDetails(source, catalog, amounts, legacy) {
         kind:entry.kind,at:entry.at,before:entry.before,after:entry.after
       };
       if (negative) movement.legacyBalance = true;
+      if (!node && entry.partialPath === true) movement.partialPath = true;
       if (Number.isSafeInteger(entry.order) && entry.order >= 0) movement.order = entry.order;
       if (validPositionId(entry.item)) {
         if (!validBalance(entry.itemBefore,debt) || !validBalance(entry.itemAfter,debt)) throw Error("项目历史余额无效");

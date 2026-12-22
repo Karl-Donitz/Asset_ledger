@@ -606,15 +606,30 @@ const bookkeeping = (() => {
     const history = [...hidden,...active.movements].sort(comparePosting);
     const affected = new Set(ids);
     const boundary = historyBoundaries(active,history,list,affected);
+    const former = historicalCategories(history,byId);
+    const lookup = id => byId[id] ?? former.get(id);
     const changedAt = manualAt ?? Math.min(...oldRows.concat(newRows).map(row => row.at));
     for (const id of affected) {
       const node = list.get(id)?.node ?? byId[id];
       const cutoff = boundary.get(node.id) ?? -1;
       if (changedAt < cutoff || (changedAt === cutoff && (oldRows.length || manualAt !== undefined))) {
-        throw Error("「" + node.name + "」该时段的旧账余额无法核对，请在较晚时间记账。");
+        throw Error("「" + node.name + "」在 " + movementDate.format(changedAt) + " 的历史余额无法核对，本次修改未保存。");
       }
     }
-    const frozen = new Set(history.filter(e => e.at <= (boundary.get(e.category) ?? -1)));
+    // A later posting cannot change earlier balances or ownership. Freeze the
+    // prefix, including a cleared transfer at the same instant as a new bill.
+    const frozen = new Set(history.filter(e => e.at < changedAt ||
+      (e.at === changedAt && !oldRows.length && manualAt === undefined) ||
+      e.at <= (boundary.get(e.category) ?? -1)));
+    for (const e of history) {
+      if (e.kind !== "transferOut" || !affected.has(e.item) || frozen.has(e)) continue;
+      const source = lookup(e.category);
+      const account = list.get(e.item);
+      if (!source || source.isLiability !== account?.isLiability) {
+        throw Error("「" + account?.name + "」在 " + movementDate.format(changedAt) +
+          " 所属的原分类已删除，历史余额无法核对，本次修改未保存。");
+      }
+    }
     const timeline = history.map((event,index) => {
       if (!removed.has(event.bookId)) return event;
       oldLegs.set(event.bookId + "/" + event.item,{event,index});
@@ -648,7 +663,12 @@ const bookkeeping = (() => {
         locations.set(id,node);
       }
     }
-    for (const event of ordered) if (items.has(event.item)) categories.add(event.category);
+    for (const event of ordered) if (items.has(event.item) && !frozen.has(event)) categories.add(event.category);
+    const expectedLegs = new Map();
+    for (const row of newRows) for (const leg of legs(row)) {
+      const snapshot = row.account.id === leg.id ? row.account : row.to;
+      expectedLegs.set(row.id + "/" + leg.id,{...leg,at:row.at,snapshot});
+    }
     const balances = {...active.amounts};
     for (let i = ordered.length-1; i >= 0; i--) {
       const event = ordered[i];
@@ -659,18 +679,20 @@ const bookkeeping = (() => {
         const before = after - (event.itemAfter - event.itemBefore);
         if (isTransferMovement(event)) {
           change = event.kind === "transferOut" ? -after : after;
-          if (event.kind === "transferOut") locations.set(event.item,byId[event.category] ?? {
-            id:event.category,name:event.categoryName,parents:event.parents
-          });
+          if (event.kind === "transferOut") locations.set(event.item,lookup(event.category));
         } else if (event.bookId) {
           const node = locations.get(event.item);
-          Object.assign(event,{category:node.id,categoryName:node.name,parents:node.parents});
+          if (event.category !== node.id || !event.categoryName || !validHistoryPath(node.id,event.parents)) {
+            Object.assign(event,{category:node.id,categoryName:node.name,parents:node.parents});
+          }
         }
         event.itemBefore = before;
         event.itemAfter = after;
         items.set(event.item,before);
       }
-      if (categories.has(event.category) && byId[event.category]) {
+      // A deleted source closes at zero. Any funds still in it at deletion
+      // have their own deleteCategory delta, just like a transfer out.
+      if (categories.has(event.category)) {
         event.after = balances[event.category] ?? 0;
         event.before = event.after - change;
         balances[event.category] = event.before;
@@ -682,10 +704,26 @@ const bookkeeping = (() => {
         const debt = list.get(e.item).isLiability;
         if (!validBalance(e.itemBefore,debt) || !validBalance(e.itemAfter,debt)) throw conflict(e.itemName ?? list.get(e.item).name,e.at,debt);
       }
-      const node = byId[e.category];
-      if (node && categories.has(node.id) && (!validBalance(e.before,node.isLiability) ||
-          !validBalance(e.after,node.isLiability))) throw conflict(node.name,e.at,node.isLiability);
+      if (!categories.has(e.category)) continue;
+      const key = e.bookId && e.bookId + "/" + e.item;
+      const leg = expectedLegs.get(key);
+      if (leg) {
+        if (leg.kind !== e.kind || leg.at !== e.at || leg.delta !== e.after-e.before ||
+            leg.delta !== e.itemAfter-e.itemBefore) throw Error("账单与动账不一致，修改未保存。");
+        expectedLegs.delete(key);
+      }
+      const node = lookup(e.category);
+      if (!node || (!hidden.has(e) && (!positionName(e.categoryName) || !validHistoryPath(e.category,e.parents)))) {
+        throw Error("无法核对 " + movementDate.format(e.at) + " 的分类归属，本次修改未保存。");
+      }
+      // A project can move between cash and investments. Classify the new
+      // posting at its effective time, keeping prior snapshots on undo/redo.
+      if (leg && !restoreHidden) leg.snapshot.isCash = node.id === "cash" || node.parents.includes("cash");
+      if (!validBalance(e.before,node.isLiability) || !validBalance(e.after,node.isLiability)) {
+        throw conflict(node.name,e.at,node.isLiability);
+      }
     }
+    if (expectedLegs.size) throw Error("账单缺少对应动账，修改未保存。");
     if (active.checks) {
       ordered.forEach((e,i) => { e.order = i; });
       active.checks = ordered.filter(e => hidden.has(e)).map(balanceCheck);
@@ -701,7 +739,13 @@ const bookkeeping = (() => {
       return old.id === row.id && old.at === row.at && old.amount === row.amount &&
         old.kind === row.kind && old.account.id === row.account.id && old.to?.id === row.to?.id;
     })) {
-      oldRows.forEach((old,i) => { active.cashbook.entries[active.cashbook.entries.indexOf(old)] = newRows[i]; });
+      oldRows.forEach((old,i) => {
+        const index = active.cashbook.entries.indexOf(old);
+        if (index < 0) throw Error("账单已更新，请重新打开。");
+        // Preserve stable snapshots and source metadata on note-only saves.
+        if (old.repaymentId) newRows[i] = {...old,note:newRows[i].note};
+        active.cashbook.entries[index] = newRows[i];
+      });
       return;
     }
     const list = accounts(active);
@@ -780,7 +824,8 @@ const bookkeeping = (() => {
     replaceRows(active,oldRows,nextRows,touched);
     billMatch.rememberEdit(active.cashbook,prior,entry);
     if (oldRows.some(r => r.repaymentId) || entry?.repaymentId) {
-      touched.repayment = {before:oldRows,after:nextRows,cleared};
+      if (!touched.size && prior?.note === entry?.note) return;
+      touched.repayment = {before:oldRows,after:nextRows,cleared,metadataOnly:!touched.size};
     }
   }
 
@@ -794,7 +839,7 @@ const bookkeeping = (() => {
     replaceRows(active,rows,copy(desired),touched,change.cleared);
     if (!save(next,true)) throw Error("保存失败，余额未变动。");
     change.cleared = [...new Set([...change.cleared,...cleared])];
-    resetCategoryDrafts(touched);
+    if (touched.size) resetCategoryDrafts(touched);
   }
 
   function postImport(rows,rules) {
@@ -837,9 +882,13 @@ const bookkeeping = (() => {
   }
   function commitBooks(next,touched = new Set()) {
     if (!save(next,true)) throw Error("保存失败，余额未变动。请重试。");
+    // A note edit has no balance changes. It still owns a separate undo
+    // step, but must not discard drafts or unrelated amount snapshots.
     if (touched.size) {
       resetCategoryDrafts(touched);
       pruneAmountEdits(touched);
+    }
+    if (touched.size || touched.repayment) {
       redoAmountEdits.length = 0;
       if (touched.repayment) undoAmountEdits.push({repayment:copy(touched.repayment),categories:[...touched]});
       renderAmountEditButtons();
@@ -1820,6 +1869,7 @@ const bookkeeping = (() => {
         }
       }
       commitBooks(next,touched);
+      el("book-error").textContent = "";
       if (origin === "bills") {
         month = input.slice(0,7);
         filterKind = "";

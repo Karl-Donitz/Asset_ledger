@@ -38,10 +38,17 @@ function resetAmountEdits() {
 
 function pruneAmountEdits(ids) {
   for (const stack of [undoAmountEdits,redoAmountEdits]) {
+    // Walk in replay order. If a deletion or amount edit can no longer be
+    // reversed, earlier notes depending on that version are unreachable too.
+    const invalidated = new Set();
     for (let i = stack.length - 1; i >= 0; i--) {
       const snapshot = stack[i];
       if (snapshot.repayment) {
-        if (!ids.repayment && snapshot.categories.some(id => ids.has(id))) stack.splice(i,1);
+        const rows = snapshot.repayment.before.concat(snapshot.repayment.after);
+        if (!ids.repayment && (snapshot.categories.some(id => ids.has(id)) || rows.some(row => invalidated.has(row.id)))) {
+          rows.forEach(row => invalidated.add(row.id));
+          stack.splice(i,1);
+        }
         continue;
       }
       if (snapshot.transfer) {
@@ -158,7 +165,7 @@ function replayAmountEdit(undo) {
     if (page === "assets") renderAmounts();
     if (page === "details") renderAssetDetails();
     renderAmountEditButtons();
-    notify(undo ? "已撤销整笔还款" : "已重做整笔还款");
+    notify((undo ? "已撤销" : "已重做") + (snapshot.repayment.metadataOnly ? "还款备注修改" : "整笔还款"));
     return;
   }
   if (snapshot.transfer) {

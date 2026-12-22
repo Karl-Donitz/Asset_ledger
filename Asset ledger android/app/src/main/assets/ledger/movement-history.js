@@ -4,8 +4,98 @@ function comparePosting(a,b) {
   return a.at - b.at || (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER);
 }
 
+function validHistoryPath(id,parents) {
+  return Array.isArray(parents) && parents.length <= maxCategoryDepth &&
+    parents.every(isCategoryId) && new Set([id,...parents]).size === parents.length+1 &&
+    (!parents.includes(liabilityRoot.id) || parents.at(-1) === liabilityRoot.id);
+}
+
+// Deletion removes the live node, not its identity at posting time. Never
+// resolve names into IDs. Only use a path attested by that same category.
+function historicalCategories(events,catalog) {
+  const former = new Map();
+  for (const e of events) {
+    const id = e.category;
+    if (catalog[id] || e.partialPath || !validHistoryPath(id,e.parents)) continue;
+    const known = former.get(id);
+    if (known === null || (known && known.parents.join("/") !== e.parents.join("/"))) {
+      // Only a posting that actually needs this path must be refused.
+      former.set(id,null);
+      continue;
+    }
+    former.set(id,{id,parents:e.parents,isLiability:e.parents.includes(liabilityRoot.id),
+      name:e.categoryName || known?.name || "已删除分类"});
+  }
+  return former;
+}
+
+// Early 3.2 previews rewrote the project balance but left the deleted
+// category at 0 -> delta. Repair only a proven move, on copies, before the
+// normal loader validates bill IDs, both account legs and repayment groups.
+function repairPreviewTransfers(source,catalog) {
+  if (source.ledgerRevision !== undefined && source.ledgerRevision !== 2) return source;
+  const damaged = e => e?.item && e.bookId && !catalog[e.category] && !e.legacyBalance &&
+    (!e.categoryName || !Array.isArray(e.parents) || (e.before === 0 && e.itemBefore !== 0));
+  if (!Array.isArray(source.movements) || !source.movements.some(damaged)) return source;
+  const movements = source.movements.map(e => ({...e}));
+  const affected = new Set(movements.filter(damaged).map(e => e.category));
+  const checks = (source.checks ?? []).map(expandCheck);
+  const hidden = new Set(checks);
+  const history = [...movements,...checks].sort(comparePosting);
+  const former = historicalCategories(history,catalog);
+  const closing = new Map();
+  const transferred = new Map();
+  const fail = () => { throw Error("原分类的转移记录不完整，无法确认历史余额。"); };
+  for (let i = history.length-1; i >= 0; --i) {
+    const e = history[i];
+    if (!affected.has(e.category)) continue;
+    if (former.get(e.category) === null) fail();
+    let delta = e.after - e.before;
+    if (e.kind === "transferOut" && e.item) {
+      const incoming = history[i+1];
+      if (incoming?.kind === "transferIn" && incoming.item === e.item && incoming.at === e.at) {
+        const target = catalog[incoming.category] ?? former.get(incoming.category);
+        const debt = former.get(e.category)?.isLiability ?? target?.isLiability;
+        if (debt === undefined || (target && target.isLiability !== debt)) fail();
+        const value = hidden.has(incoming) ? incoming.after-incoming.before : incoming.itemAfter;
+        if (!validBalance(value,debt) || (!hidden.has(e) && e.itemAfter !== value)) fail();
+        transferred.set(e.item,{id:e.category,debt});
+        if (delta !== -value) closing.set(e.category,debt);
+        delta = -value;
+      }
+    }
+    if (!hidden.has(e) && damaged(e)) {
+      const move = transferred.get(e.item);
+      if (!move || move.id !== e.category || !validPositionId(e.item) || !bookkeeping.validBillId(e.bookId) ||
+          !validBalance(e.itemBefore,move.debt) || !validBalance(e.itemAfter,move.debt) ||
+          e.itemAfter - e.itemBefore !== delta) fail();
+      closing.set(e.category,move.debt);
+      const original = former.get(e.category);
+      e.categoryName ||= original?.name || "已删除分类";
+      if (!Array.isArray(e.parents)) {
+        // Only the asset/debt root is certain when old checks omitted the path.
+        e.parents = original?.parents ?? (move.debt ? [liabilityRoot.id] : []);
+        if (!original) e.partialPath = true;
+      }
+    }
+    if (e.kind === "transferOut" && e.item) e.before = e.after - delta;
+  }
+  const balances = new Map();
+  for (let i = history.length-1; i >= 0; --i) {
+    const e = history[i];
+    if (!closing.has(e.category)) continue;
+    const delta = e.after-e.before;
+    e.after = balances.get(e.category) ?? 0;
+    e.before = e.after-delta;
+    if (!validBalance(e.before,closing.get(e.category))) fail();
+    balances.set(e.category,e.before);
+  }
+  return {...source,movements,...(checks.length ? {checks:checks.map(balanceCheck)} : {})};
+}
+
 function balanceCheck(e) {
   const result = {category:e.category,at:e.at,order:e.order,delta:e.after-e.before};
+  if (!e.partialPath && validHistoryPath(e.category,e.parents)) result.parents = e.parents;
   if (e.item) Object.assign(result,{item:e.item,itemDelta:e.itemAfter-e.itemBefore});
   if (e.bookId) Object.assign(result,{bookId:e.bookId,kind:e.kind});
   else if (isTransferMovement(e)) result.kind = e.kind;
@@ -15,13 +105,15 @@ function balanceCheck(e) {
 
 function expandCheck(check) {
   const {category,at,order,delta,item,itemDelta,bookId,kind,legacyBalance} = check;
-  if (!isCategoryId(category) || !Number.isSafeInteger(at) || at < 0 || at > 8640000000000000 ||
+  if ((check.parents !== undefined && !validHistoryPath(category,check.parents)) ||
+      !isCategoryId(category) || !Number.isSafeInteger(at) || at < 0 || at > 8640000000000000 ||
       !Number.isSafeInteger(order) || order < 0 || !Number.isSafeInteger(delta) ||
       Math.abs(delta) > (legacyBalance === true ? 2 * maxAmount : maxAmount) ||
       (item !== undefined && (!validPositionId(item) || !validHistoryAmount(itemDelta,true))) ||
       (bookId !== undefined ? !bookkeeping.validBillId(bookId) || !["bookIncome","bookExpense","bookIn","bookOut"].includes(kind) :
         kind !== undefined && !isTransferMovement(check))) throw Error("余额校验数据无效");
   return {category,at,order,kind:kind || "edit",before:0,after:delta,
+    ...(check.parents ? {parents:check.parents} : {}),
     ...(item ? {item,itemBefore:0,itemAfter:itemDelta} : {}),...(bookId ? {bookId} : {}),
     ...(legacyBalance === true ? {legacyBalance:true} : {})};
 }
@@ -69,7 +161,7 @@ function backFromMovementHistory() {
 
 function matchesMovementHistory(event) {
   const {category,itemId} = movementHistory;
-  return itemId ? event.item === itemId : !category || event.category === category || event.parents.includes(category);
+  return itemId ? event.item === itemId : !category || event.category === category || event.parents?.includes(category);
 }
 
 function visibleMovements() {

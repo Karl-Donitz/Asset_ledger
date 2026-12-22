@@ -2624,10 +2624,10 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
 </div>
 <div id="toast" class="toast" role="status" hidden></div>
 
-<script src="./asset-details.js?v=3.2.0-r2"></script>
-<script src="./movement-history.js?v=3.2.0-r2"></script>
+<script src="./asset-details.js?v=3.2.0-r3"></script>
+<script src="./movement-history.js?v=3.2.0-r3"></script>
 <script src="./category-motion.js?v=3.1.8.3"></script>
-<script src="./amount-edits.js?v=3.2.0-r2"></script>
+<script src="./amount-edits.js?v=3.2.0-r3"></script>
 <script src="./position-transfer.js?v=3.2.0-r2"></script>
 <script src="./detail-actions.js?v=3.2.0-r2"></script>
 <script src="./import-category-picker.js?v=3.1.7"></script>
@@ -2638,7 +2638,7 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
 <script src="./bill-file.js?v=3.1.7"></script>
 <script src="./bill-match.js?v=3.1.7"></script>
 <script src="./bill-import.js?v=3.2.0"></script>
-<script src="./bookkeeping.js?v=3.2.0-r2"></script>
+<script src="./bookkeeping.js?v=3.2.0-r3"></script>
 <script>
 "use strict";
 
@@ -3107,10 +3107,11 @@ function cleanRecord(record) {
   for (const [id,amount] of Object.entries(record?.amounts ?? {})) {
     if (!catalog.byId[id] && amount < 0) throw Error("缺少负债分类");
   }
-  if (!record || typeof record !== "object") return {ledgerRevision:2,amounts,limits,categories,cashbook:bookkeeping.clean(),positions:{},movements:[]};
+  if (!record || typeof record !== "object") return {ledgerRevision:3,amounts,limits,categories,cashbook:bookkeeping.clean(),positions:{},movements:[]};
   const legacy = preDebtRecord(record);
+  if (!legacy) record = repairPreviewTransfers(record,catalog.byId);
   const deficits = {};
-  const canMigrate = node => !node.isLiability && (legacy || (record.ledgerRevision === 2 &&
+  const canMigrate = node => !node.isLiability && (legacy || ([2,3].includes(record.ledgerRevision) &&
     record.legacyDeficits?.[node.id]?.amount === record.amounts[node.id]));
   catalog.nodes.forEach(node => {
     const value = (record.amounts || {})[node.id];
@@ -3149,7 +3150,7 @@ function cleanRecord(record) {
     if (e.legacyBalance && catalog.byId[e.category]?.isLiability) throw Error("负债校验数据无效");
   }
   const cashbook = bookkeeping.clean(record.cashbook,[...details.movements,...checks],details.positions,catalog,legacy);
-  return {ledgerRevision:2,amounts,limits,categories,cashbook,...details,
+  return {ledgerRevision:3,amounts,limits,categories,cashbook,...details,
     ...(checks.length ? {checks:checks.map(balanceCheck)} : {}),
     ...(Object.keys(deficits).length ? {legacyDeficits:deficits} : {})};
 }
@@ -3241,7 +3242,7 @@ function persistLedger(next) {
 
 function save(next, keepDraftOnFailure = false, restoring = false) {
   if (lastStoredLedger === undefined && !restoring) {
-    notify("原账本无法读取，已阻止覆盖。请检查存储权限或导入有效备份。");
+    notify("原账本无法读取，已阻止覆盖。可先在设置中导出原始数据，再导入有效备份。");
     return false;
   }
   let saved = true;
@@ -3309,7 +3310,19 @@ function resetDemoData() {
 }
 
 async function exportLedger() {
-  const backup = JSON.stringify({format:"asset-ledger",version:1,state});
+  // Never export the fallback demo in place of an unreadable personal ledger.
+  let backup;
+  if (lastStoredLedger === undefined) {
+    let raw;
+    try { raw = localStorage.getItem(storageKey); } catch {}
+    if (!raw) return notify("无法读取原账本，未导出。");
+    try {
+      JSON.parse(raw);
+      backup = '{"format":"asset-ledger","version":1,"state":' + raw + '}';
+    } catch {
+      backup = JSON.stringify({format:"asset-ledger-recovery",raw});
+    }
+  } else backup = JSON.stringify({format:"asset-ledger",version:1,state});
   if (window.ledgerOffline) {
     try {
       await window.ledgerOffline.exportBackup(backup);
@@ -3319,7 +3332,7 @@ async function exportLedger() {
     }
     return;
   }
-  downloadText(backup,"application/json","asset-ledger-backup.json");
+  downloadText(backup,"application/json",lastStoredLedger === undefined ? "asset-ledger-recovery.json" : "asset-ledger-backup.json");
 }
 
 function downloadText(content, type, filename) {
@@ -3350,8 +3363,8 @@ async function importLedgerBackup(file) {
       demo:cleanDemoRecord(original.demo),
       personal:cleanRecord(original.personal)
     };
-  } catch {
-    notify("请选择由资产账本导出的备份文件。");
+  } catch (error) {
+    notify(error.message?.includes("原分类的转移记录") ? error.message : "请选择由资产账本导出的备份文件。");
     return;
   }
   if (!window.confirm("导入备份会替换当前账本和未保存的修改。继续导入？")) return;
@@ -5422,7 +5435,7 @@ bookkeeping.bind();
 syncDashboardPageAttr();
 renderMode();
 renderDashboard();
-if (lastStoredLedger === undefined) notify("原账本无法读取，已阻止覆盖。请检查存储权限或导入有效备份。");
+if (lastStoredLedger === undefined) notify("原账本无法读取，已阻止覆盖。可先在设置中导出原始数据，再导入有效备份。");
 </script>
 <script type="module" src="./offline-runtime.mjs"></script>
 </body>
