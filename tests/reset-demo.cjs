@@ -72,9 +72,9 @@ for (const mode of ["demo","personal"]) test("reset demo from " + mode + " prese
   assert.equal(after.mode,mode);
   assert.deepEqual(after.drafts,mode === "personal" ? before.drafts : [null,null,[],[],0,0]);
   assert.deepEqual(after.demo,await p.evaluate(() => cleanRecord(buildDemoRecord())));
-  assert.equal(after.demo.cashbook.entries.length,14);
+  assert.equal(after.demo.cashbook.entries.length,22);
   assert.equal(after.demo.cashbook.plans.length,5);
-  assert.equal(after.demo.movements.length,23);
+  assert.equal(after.demo.movements.length,36);
   assert.deepEqual(JSON.parse(after.raw),{...JSON.parse(before.raw),demo:JSON.parse(JSON.stringify(after.demo))});
   await p.tap("#back-from-settings");
   assert.equal(await p.evaluate(() => page),"assets");

@@ -41,7 +41,8 @@ function updateTransferTotal() {
 }
 
 function renderTransferLevels() {
-  let siblings = portfolio;
+  const debt = byId[transferItems?.[0]?.source ?? detailsCategory].isLiability;
+  let siblings = portfolio.filter(node => node.isLiability === debt);
   let visible = true;
   for (let level = 2; level <= 4; level++) {
     const field = el("transfer-category-" + level);
@@ -53,7 +54,7 @@ function renderTransferLevels() {
     }
     const none = new Option(level === 2 ? "选择二级分类" : "无","");
     none.disabled = level === 2;
-    field.replaceChildren(none,...siblings.map(node => new Option(node.name,node.id)),new Option("新建","new"));
+    field.replaceChildren(none,...siblings.map(node => new Option(node.name,node.id)),...(level === 2 && debt ? [] : [new Option("新建","new")]));
     field.value = selected === "new" || siblings.some(node => node.id === selected) ? selected : "";
     el("transfer-new-" + level).hidden = field.value !== "new";
     visible = Boolean(field.value);
@@ -65,7 +66,8 @@ function renderTransferLevels() {
 function transferDestination() {
   const additions = [];
   let target = null;
-  let siblings = portfolio;
+  const debt = byId[transferItems?.[0]?.source ?? detailsCategory].isLiability;
+  let siblings = portfolio.filter(node => node.isLiability === debt);
   for (let level = 2; level <= 4; level++) {
     const choice = el("transfer-category-" + level).value;
     if (!choice) break;
@@ -78,6 +80,7 @@ function transferDestination() {
         throw Error(error);
       }
       target = makeCategory(name,target?.id ?? null,siblings);
+      target.isLiability = debt;
       additions.push(target);
     } else target = siblings.find(node => node.id === choice);
     siblings = target.children ?? [];
@@ -103,6 +106,7 @@ function commitTransfers(moves, additions = []) {
   active.movements.push(...copy(pendingMovements.filter(event => scope.has(event.category))));
   for (const id of scope) {
     if (!catalog.byId[id]) throw Error("找不到来源或目标分类。");
+    if (active.legacyDeficits?.[id]) throw Error(deficitMessage(catalog.byId[id]));
     const before = categoryDraftAmount(id);
     if (before === null) throw Error("请先修正来源或目标分类的未保存金额。");
     const tracked = trackedAmounts.get(id) ?? (active.amounts[id] || 0);
@@ -113,6 +117,8 @@ function commitTransfers(moves, additions = []) {
 
   for (const {source,target,itemId,amount} of moves) {
     if (source === target) throw Error("来源与目标分类相同，请另选目标分类。");
+    const debt = catalog.byId[source].isLiability;
+    if (debt !== catalog.byId[target].isLiability) throw Error("资产与负债不能互相归类。");
     let value = amount;
     let itemFields = {};
     if (itemId) {
@@ -127,11 +133,11 @@ function commitTransfers(moves, additions = []) {
       itemFields = {item:item.id,itemName:item.name,itemBefore:value,itemAfter:value};
       entries.splice(index,1);
       active.positions[target].push(item);
-    } else if (!Number.isSafeInteger(value) || value <= 0 ||
-        value > active.amounts[source] - positionTotal(source,active.positions)) {
+    } else if (!validBalance(value,debt) || !value ||
+        Math.abs(value) > Math.abs(active.amounts[source] - positionTotal(source,active.positions))) {
       throw Error("转出金额必须大于零且不能超过未分配余额。");
     }
-    if (active.amounts[target] + value > maxAmount || positionTotal(target,active.positions) > maxAmount) throw Error("转移后目标分类的本级金额超过可录入上限。");
+    if (Math.abs(active.amounts[target] + value) > maxAmount || Math.abs(positionTotal(target,active.positions)) > maxAmount) throw Error("转移后目标分类的本级金额超过可录入上限。");
     for (const [id,change,kind] of [[source,-value,"transferOut"],[target,value,"transferIn"]]) {
       const before = active.amounts[id];
       active.amounts[id] += change;
@@ -151,7 +157,7 @@ function submitPositionTransfer(event) {
   try {
     const {target,additions} = transferDestination();
     const sources = transferItems ?? readRemainderFields(el("transfer-amounts"),true)
-      .filter(entry => entry.amount > 0).map(({source,amount}) => ({source,amount}));
+      .filter(entry => entry.amount !== 0).map(({source,amount}) => ({source,amount}));
     const moves = sources.map(entry => ({...entry,target}));
     commitTransfers(moves,additions);
     recordTransferEdit(moves);

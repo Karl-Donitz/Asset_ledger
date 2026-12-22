@@ -3,8 +3,16 @@ const billImport = (() => {
   let api, rows, accounts, choices, view, offset, version = 0, pendingRules;
   const labels = {expense:"支出",income:"收入",transfer:"转账"};
   const monthOf = row => api.local(new Date(row.at)).slice(0,7);
+  function permitted(r,role,id) {
+    return api.allowed(r.kind,role,accounts.get(id),role === "to" ? r.from : r.kind === "transfer" ? r.to : null);
+  }
+  function sanitize(r) {
+    if (!permitted(r,"to",r.to)) r.to = "";
+    if (!permitted(r,"from",r.from)) r.from = "";
+  }
   function issue(r) {
     if (!r.kind) return "请选择动账类型";
+    if (!permitted(r,"from",r.from) || (r.kind === "transfer" && !permitted(r,"to",r.to))) return "请核对账户方向";
     if (!r.amount) return "请输入有效金额";
     if (r.kind==="transfer") {
       if (!accounts.has(r.from) || !accounts.has(r.to)) return "请选择转出和转入账户";
@@ -134,7 +142,7 @@ const billImport = (() => {
       const saved = remembered(r,role);
       r[role] = accounts.has(saved) ? saved : billMatch.matchAccount(r[role+"Hint"],accounts);
     }
-    if (r.from===r.to) r.to = "";
+    sanitize(r);
   }
   function options(groups,selected) {
     let html = "";
@@ -169,8 +177,9 @@ const billImport = (() => {
       const folders = api.foldersFor(r.kind);
       inputs.push(select(r,"categoryId","收支分类",[...folders].map(([key,name])=>[name,choices[r.kind].filter(item=>item.group===key)])));
     }
-    inputs.push(select(r,"from",give?"转出账户":"资产账户",accountGroups));
-    if (give) inputs.push(select(r,"to","转入账户",accountGroups));
+    const filtered = role => [...accountGroups].map(([name,items]) => [name,items.filter(item => permitted(r,role,item.id))]);
+    inputs.push(select(r,"from",give?"转出账户":"账户",filtered("from")));
+    if (give) inputs.push(select(r,"to","转入账户",filtered("to")));
     return '<article class="card bi-row" data-number="'+r.number+'"><div class="bi-flex">'+
       '<label class="bi-check"><input type="checkbox" data-field="checked"'+(r.checked?" checked":"")+'><strong>'+escapeHtml(name)+'</strong></label>'+
       '<b>'+(r.missing?"":money(r.amount))+'</b></div><p class="bi-meta">'+escapeHtml(meta)+'</p>'+
@@ -310,9 +319,11 @@ const billImport = (() => {
         if (!value || other===r || other.manual.has(field)) continue;
         if (billMatch.ruleKey(other.source,other.kind,field)!==key) continue;
         other[field] = value;
+        sanitize(other);
         if (!ready(other)) other.checked = false;
       }
     }
+    sanitize(r);
     r.edited = true;
     if (!ready(r)) r.checked = false;
     render();

@@ -1,3 +1,135 @@
+// A cleared movement no longer has display data. Keep only the changes needed
+// to replay balances, including the original order when timestamps coincide.
+function comparePosting(a,b) {
+  return a.at - b.at || (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER);
+}
+
+function validHistoryPath(id,parents) {
+  return Array.isArray(parents) && parents.length <= maxCategoryDepth &&
+    parents.every(isCategoryId) && new Set([id,...parents]).size === parents.length+1 &&
+    (!parents.includes(liabilityRoot.id) || parents.at(-1) === liabilityRoot.id);
+}
+
+// Deletion removes the live node, not its identity at posting time. Never
+// resolve names into IDs. Only use a path attested by that same category.
+function historicalCategories(events,catalog) {
+  const former = new Map();
+  for (const e of events) {
+    const id = e.category;
+    if (catalog[id] || e.partialPath || !validHistoryPath(id,e.parents)) continue;
+    const known = former.get(id);
+    if (known === null || (known && known.parents.join("/") !== e.parents.join("/"))) {
+      // Only a posting that actually needs this path must be refused.
+      former.set(id,null);
+      continue;
+    }
+    former.set(id,{id,parents:e.parents,isLiability:e.parents.includes(liabilityRoot.id),
+      name:e.categoryName || known?.name || "已删除分类"});
+  }
+  return former;
+}
+
+// Early 3.2 previews rewrote the project balance but left the deleted
+// category at 0 -> delta. Repair only a proven move, on copies, before the
+// normal loader validates bill IDs, both account legs and repayment groups.
+function repairPreviewTransfers(source,catalog) {
+  if (source.ledgerRevision !== undefined && source.ledgerRevision !== 2) return source;
+  const damaged = e => e?.item && e.bookId && !catalog[e.category] && !e.legacyBalance &&
+    (!e.categoryName || !Array.isArray(e.parents) || (e.before === 0 && e.itemBefore !== 0));
+  if (!Array.isArray(source.movements) || !source.movements.some(damaged)) return source;
+  const movements = source.movements.map(e => ({...e}));
+  const affected = new Set(movements.filter(damaged).map(e => e.category));
+  const checks = (source.checks ?? []).map(expandCheck);
+  const hidden = new Set(checks);
+  const history = [...movements,...checks].sort(comparePosting);
+  const former = historicalCategories(history,catalog);
+  const closing = new Map();
+  const transferred = new Map();
+  const fail = () => { throw Error("原分类的转移记录不完整，无法确认历史余额。"); };
+  for (let i = history.length-1; i >= 0; --i) {
+    const e = history[i];
+    if (!affected.has(e.category)) continue;
+    if (former.get(e.category) === null) fail();
+    let delta = e.after - e.before;
+    if (e.kind === "transferOut" && e.item) {
+      const incoming = history[i+1];
+      if (incoming?.kind === "transferIn" && incoming.item === e.item && incoming.at === e.at) {
+        const target = catalog[incoming.category] ?? former.get(incoming.category);
+        const debt = former.get(e.category)?.isLiability ?? target?.isLiability;
+        if (debt === undefined || (target && target.isLiability !== debt)) fail();
+        const value = hidden.has(incoming) ? incoming.after-incoming.before : incoming.itemAfter;
+        if (!validBalance(value,debt) || (!hidden.has(e) && e.itemAfter !== value)) fail();
+        transferred.set(e.item,{id:e.category,debt});
+        if (delta !== -value) closing.set(e.category,debt);
+        delta = -value;
+      }
+    }
+    if (!hidden.has(e) && damaged(e)) {
+      const move = transferred.get(e.item);
+      if (!move || move.id !== e.category || !validPositionId(e.item) || !bookkeeping.validBillId(e.bookId) ||
+          !validBalance(e.itemBefore,move.debt) || !validBalance(e.itemAfter,move.debt) ||
+          e.itemAfter - e.itemBefore !== delta) fail();
+      closing.set(e.category,move.debt);
+      const original = former.get(e.category);
+      e.categoryName ||= original?.name || "已删除分类";
+      if (!Array.isArray(e.parents)) {
+        // Only the asset/debt root is certain when old checks omitted the path.
+        e.parents = original?.parents ?? (move.debt ? [liabilityRoot.id] : []);
+        if (!original) e.partialPath = true;
+      }
+    }
+    if (e.kind === "transferOut" && e.item) e.before = e.after - delta;
+  }
+  const balances = new Map();
+  for (let i = history.length-1; i >= 0; --i) {
+    const e = history[i];
+    if (!closing.has(e.category)) continue;
+    const delta = e.after-e.before;
+    e.after = balances.get(e.category) ?? 0;
+    e.before = e.after-delta;
+    if (!validBalance(e.before,closing.get(e.category))) fail();
+    balances.set(e.category,e.before);
+  }
+  return {...source,movements,...(checks.length ? {checks:checks.map(balanceCheck)} : {})};
+}
+
+function balanceCheck(e) {
+  const result = {category:e.category,at:e.at,order:e.order,delta:e.after-e.before};
+  if (!e.partialPath && validHistoryPath(e.category,e.parents)) result.parents = e.parents;
+  if (e.item) Object.assign(result,{item:e.item,itemDelta:e.itemAfter-e.itemBefore});
+  if (e.bookId) Object.assign(result,{bookId:e.bookId,kind:e.kind});
+  else if (isTransferMovement(e)) result.kind = e.kind;
+  if (e.legacyBalance) result.legacyBalance = true;
+  return result;
+}
+
+function expandCheck(check) {
+  const {category,at,order,delta,item,itemDelta,bookId,kind,legacyBalance} = check;
+  if ((check.parents !== undefined && !validHistoryPath(category,check.parents)) ||
+      !isCategoryId(category) || !Number.isSafeInteger(at) || at < 0 || at > 8640000000000000 ||
+      !Number.isSafeInteger(order) || order < 0 || !Number.isSafeInteger(delta) ||
+      Math.abs(delta) > (legacyBalance === true ? 2 * maxAmount : maxAmount) ||
+      (item !== undefined && (!validPositionId(item) || !validHistoryAmount(itemDelta,true))) ||
+      (bookId !== undefined ? !bookkeeping.validBillId(bookId) || !["bookIncome","bookExpense","bookIn","bookOut"].includes(kind) :
+        kind !== undefined && !isTransferMovement(check))) throw Error("余额校验数据无效");
+  return {category,at,order,kind:kind || "edit",before:0,after:delta,
+    ...(check.parents ? {parents:check.parents} : {}),
+    ...(item ? {item,itemBefore:0,itemAfter:itemDelta} : {}),...(bookId ? {bookId} : {}),
+    ...(legacyBalance === true ? {legacyBalance:true} : {})};
+}
+
+function clearVisibleHistory(active, matches = matchesMovementHistory) {
+  const hidden = new Set((active.checks || []).map(expandCheck));
+  const timeline = [...hidden,...active.movements].sort(comparePosting);
+  active.checks = [];
+  active.movements = [];
+  timeline.forEach((event,index) => {
+    event.order = index;
+    if (hidden.has(event) || matches(event)) active.checks.push(balanceCheck(event));
+    else active.movements.push(event);
+  });
+}
+
 let movementHistory = null;
 let openHistoryRow = null;
 let historyGesture = null;
@@ -29,7 +161,7 @@ function backFromMovementHistory() {
 
 function matchesMovementHistory(event) {
   const {category,itemId} = movementHistory;
-  return itemId ? event.item === itemId : !category || event.category === category || event.parents.includes(category);
+  return itemId ? event.item === itemId : !category || event.category === category || event.parents?.includes(category);
 }
 
 function visibleMovements() {
@@ -155,9 +287,10 @@ function openMovementAction(row, button) {
   movementAction = {index,deleting};
   el("movement-title").textContent = deleting ? "删除动账记录" : "编辑动账金额";
   el("movement-context").textContent = [event.categoryName,event.itemName,bookkeeping.movementTitle(event,bill)].filter(Boolean).join(" · ");
+  if (event.legacyOrphan) el("movement-context").textContent += " · 旧账单已缺失，仅调整此动账和余额";
   el("movement-value-field").hidden = deleting;
   el("movement-delete-copy").hidden = !deleting;
-  el("movement-delete-copy").textContent = bill ?
+  el("movement-delete-copy").textContent = bill?.repaymentId ? "确认删除整笔还款？将同时删除关联本金、利息和动账，并恢复余额。" : bill ?
     (bill.to ? "确定删除这笔转账？将同时删除转出、转入记录和月账单中的这笔转账，并还原双方余额。" :
       "确定删除这笔" + (bill.kind === "income" ? "收入" : "支出") + " " + money(bill.amount) + "？将同步删除月账单中的这笔记录并还原余额。") :
     isTransferMovement(event) ?
@@ -183,14 +316,15 @@ function validHistoryAmount(amount,signed = false) {
 
 function shiftMovement(event, category, item, categoryChange, itemChange, shiftBefore) {
   if (event.category !== category) return;
+  const debt = byId[category]?.isLiability ?? event.parents.includes(liabilityRoot.id);
   event.before += shiftBefore ? categoryChange : 0;
   event.after += categoryChange;
   if (item && event.item === item) {
     event.itemBefore += shiftBefore ? itemChange : 0;
     event.itemAfter += itemChange;
-    if (!validHistoryAmount(event.itemBefore) || !validHistoryAmount(event.itemAfter)) throw Error("调整后有项目的历史余额超出有效范围。");
+    if (!validBalance(event.itemBefore,debt) || !validBalance(event.itemAfter,debt)) throw Error(event.itemName + " 在 " + movementDate.format(event.at) + " 的余额无效。");
   }
-  if (!validHistoryAmount(event.before,true) || !validHistoryAmount(event.after,true)) throw Error("调整后有分类的历史余额超出有效范围。");
+  if (!validBalance(event.before,debt) || !validBalance(event.after,debt)) throw Error("调整后有分类的历史余额超出有效范围。");
 }
 
 function shiftPosition(positions, category, item, change) {
@@ -199,8 +333,8 @@ function shiftPosition(positions, category, item, change) {
   const position = entries.find(entry => entry.id === item);
   if (!position) return;
   const amount = position.amount + change;
-  if (!validHistoryAmount(amount)) throw Error("调整后项目余额超出有效范围。");
-  if (position.archived && amount > 0) {
+  if (!validBalance(amount,position.isLiability)) throw Error("调整后项目余额超出有效范围。");
+  if (position.archived && amount !== 0) {
     if (entries.some(entry => !entry.archived && positionKey(entry.name) === positionKey(position.name))) {
       throw Error("此操作会恢复已删除项目，请先处理分类下的同名资产。");
     }
@@ -221,21 +355,26 @@ function updateMovement(index, delta, deleting) {
   const event = active.movements[index];
   if (isTransferMovement(event)) {
     if (!deleting) throw Error("请在资产项目页转移资产。");
-    active.movements.splice(index,1);
+    // Deleting a transfer from the history view must not erase its location change.
+    clearVisibleHistory(active,entry => entry === event);
     if (!save(next,true)) throw Error("保存失败，请重试。");
     return;
   }
   const {category,item} = event;
+  if (active.legacyDeficits?.[category]) throw Error(deficitMessage(byId[category]));
+  if (event.legacyBalance) throw Error("旧版历史余额为负，请在资产明细核对当前金额。");
   const [before,after] = movementAmounts(event);
   const previousDelta = after - before;
   const previousCategoryDelta = event.after - event.before;
   // A new item can have used money that was already counted in its category.
-  const previousAllocation = item ? Math.max(0,previousDelta - previousCategoryDelta) : 0;
-  const allocation = Math.min(previousAllocation,Math.max(0,delta));
+  const sign = byId[category]?.isLiability ? -1 : 1;
+  const previousAllocation = item ? Math.max(0,sign * (previousDelta - previousCategoryDelta)) : 0;
+  const allocation = sign * Math.min(previousAllocation,Math.max(0,sign * delta));
   const itemChange = item ? delta - previousDelta : 0;
   const categoryChange = delta - allocation - previousCategoryDelta;
   if (itemChange && (Object.entries(active.positions).some(([id,entries]) => id !== category && entries.some(entry => entry.id === item)) ||
-      active.movements.slice(index + 1).some(entry => entry.item === item && isTransferMovement(entry)))) {
+      active.movements.slice(index + 1).some(entry => entry.item === item && isTransferMovement(entry)) ||
+      active.checks?.some(e => e.item === item && isTransferMovement(e) && comparePosting(e,event) > 0))) {
     throw Error("这笔记录之后资产已转移。请在资产项目页更正当前金额。");
   }
 
@@ -255,11 +394,12 @@ function updateMovement(index, delta, deleting) {
   if (byId[category]) {
     const newAmount = (active.amounts[category] || 0) + categoryChange;
     shiftPosition(active.positions,category,item,itemChange);
-    const floor = Math.min(0,(record().amounts[category] || 0) - positionTotal(category,record().positions));
-    if (!validHistoryAmount(newAmount,true) || newAmount - positionTotal(category,active.positions) < floor || positionTotal(category,active.positions) > maxAmount) {
+    const debt = byId[category].isLiability;
+    if (!validBalance(newAmount,debt) || !validBalance(newAmount - positionTotal(category,active.positions),debt)) {
       throw Error("调整后分类金额不足以覆盖具体资产，或超过可录入上限。");
     }
     active.amounts[category] = newAmount;
+    bookkeeping.validateMovement(active,event);
     if (positionsDraft) {
       correctedPositionsDraft = copy(positionsDraft);
       shiftPosition(correctedPositionsDraft,category,item,itemChange);
@@ -269,7 +409,7 @@ function updateMovement(index, delta, deleting) {
       const draftAmount = raw === undefined ? newAmount :
         (raw.trim() ? signedCents(raw) : 0);
       const adjusted = draftAmount === null ? null : draftAmount + (raw === undefined ? 0 : categoryChange);
-      if (!validHistoryAmount(adjusted,true) || adjusted - positionTotal(category,correctedPositionsDraft ?? active.positions) < floor) {
+      if (!validBalance(adjusted,debt) || !validBalance(adjusted - positionTotal(category,correctedPositionsDraft ?? active.positions),debt)) {
         throw Error("该分类的未保存金额与这次调整冲突。请先修正草稿。");
       }
       if (raw !== undefined && categoryChange) correctedAmountDraft = {...amountDraft,[category]:(adjusted / 100).toFixed(2)};
@@ -321,9 +461,10 @@ function movementCsv(entries) {
   const rows = entries.map(({event,bill}) => {
     const [before,after] = movementAmounts(event);
     return [...[movementDate.format(event.at),event.categoryName,event.itemName ?? "",bookkeeping.movementTitle(event,bill)].map(csvText),
-      ...[after - before,before,after,event.after - event.before,event.before,event.after].map(fixed)].join(",");
+      ...[after - before,before,after,event.after - event.before,event.before,event.after].map(fixed),
+      ...[event.bookId ?? "",bill?.debtAction ?? "",bill?.repaymentId ?? "",bill?.note ?? ""].map(csvText)].join(",");
   });
-  return "\ufeff时间,分类,资产名称,操作,变动金额（元）,变动前（元）,变动后（元）,分类变动（元）,分类变动前（元）,分类变动后（元）\r\n" +
+  return "\ufeff时间,分类,资产名称,操作,变动金额（元）,变动前（元）,变动后（元）,分类变动（元）,分类变动前（元）,分类变动后（元）,账单ID,债务行为,还款ID,备注\r\n" +
     rows.join("\r\n") + "\r\n";
 }
 

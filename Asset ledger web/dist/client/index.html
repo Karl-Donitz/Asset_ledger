@@ -93,7 +93,7 @@ h2 { font-size:17px; letter-spacing:.025em }
 .track > span { display:block; height:100%; border-radius:inherit; background:var(--tone) }
 .position-meter[data-status=over] { --tone:var(--rust) }
 .position-meter[data-status=at] { --tone:#976214 }
-.position-meter:is([data-status=zero],[data-status=unset]) .limit-status { color:var(--muted); font-weight:500 }
+.position-meter:is([data-status=zero],[data-status=unset],[data-status=invalid]) .limit-status { color:var(--muted); font-weight:500 }
 .form-head { margin:0 0 12px }
 .icon-button { display:inline-grid; place-items:center; width:44px; height:44px; flex:none; padding:0; border:0; border-radius:11px; background:#e5ede5; color:var(--forest) }
 .icon-button svg { width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; pointer-events:none }
@@ -859,6 +859,18 @@ body[data-page="assets"] .main { padding-bottom:calc(var(--asset-nav-offset, 74p
 .bk-field>input { margin-left:5px; flex:1; font-size:15px }
 .bk-field>span:first-child { color:var(--green) }
 .bk-source { position:relative }
+#interest-row { display:flex; align-items:center; gap:10px; color:var(--muted); padding:8px 0 14px; font-size:15px }
+#interest-row label { flex:none }
+#book-interest { flex:1; min-width:0; font-size:20px; border-bottom:1px solid var(--line); outline:none; box-shadow:none }
+#book-accounts.repay { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); gap:8px; border-top:1px solid var(--line) }
+#book-accounts.repay::before { content:"→"; grid-column:2; grid-row:1; align-self:center; color:var(--green) }
+.repay .bk-source { grid-column:1; grid-row:1 }
+.repay .bk-field { display:block; border:none; white-space:normal; overflow-wrap:anywhere }
+.repay .bk-field>strong { display:block; margin:6px 0 0 }
+.repay .bk-field>span:first-child,.repay .bk-field>span:last-child { display:none }
+#book-form .bk-time-head,#book-form .bk-time-pills { flex-wrap:wrap }
+#book-form .bk-time-pills { min-width:0 }
+#book-form .bk-pill-btn { max-width:100%; white-space:normal }
 #book-swap { position:absolute; right:16px; bottom:-18px; transform:rotate(90deg); color:var(--green); min-width:36px; min-height:36px; display:grid; place-items:center }
 #book-category { display:flex; align-items:center; gap:9px }
 .bk-actions { gap:12px; margin-top:20px }
@@ -1899,17 +1911,25 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
         <button type="button" data-kind="expense">支出</button>
         <button type="button" data-kind="income">收入</button>
         <button type="button" data-kind="transfer">转账</button>
+        <button type="button" data-kind="repay">还款</button>
       </div>
       <div class="card bk-form-card">
-        <label class="bk-amount">金额（元）
+        <label class="bk-amount"><b id="book-amount-label">金额：</b>
           <span>¥<input id="book-amount" inputmode="decimal" maxlength="18" placeholder="0.00" autocomplete="off" aria-label="金额（元）"></span>
         </label>
+        <div id="interest-row" hidden>
+          <label for="interest-toggle">利息</label>
+          <button type="button" id="interest-toggle" class="bk-switch" role="switch" aria-label="利息" aria-checked="false"></button>
+          <input id="book-interest" inputmode="decimal" aria-label="利息（元）" maxlength="18" autocomplete="off" hidden>
+        </div>
         <button type="button" class="bk-field" id="book-category-row" data-pick="category"><span data-bk-icon="category"></span>分类<strong id="book-category"></strong><span data-bk-icon="arrow"></span></button>
+        <div id="book-accounts">
         <div class="bk-source">
           <button type="button" class="bk-field" data-pick="from"><span data-bk-icon="wallet"></span><span id="book-from-label">账户</span><strong id="book-from"></strong><span data-bk-icon="arrow"></span></button>
           <button type="button" id="book-swap" aria-label="互换转出和转入账户" data-bk-icon="swap" hidden></button>
         </div>
-        <button type="button" class="bk-field" data-pick="to" id="book-to-row" hidden><span data-bk-icon="wallet"></span>转入账户<strong id="book-to"></strong><span data-bk-icon="arrow"></span></button>
+        <button type="button" class="bk-field" data-pick="to" id="book-to-row" hidden><span data-bk-icon="wallet"></span><span id="book-to-label">转入账户</span><strong id="book-to"></strong><span data-bk-icon="arrow"></span></button>
+        </div>
         <div class="bk-time-row" id="book-time-row">
           <div class="bk-time-head">
             <span class="bk-time-title"><span data-bk-icon="time"></span>时间</span>
@@ -1988,7 +2008,7 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
         <button type="button" class="bk-switch" id="book-dca-toggle" role="switch" aria-checked="false" aria-label="切换定投模式"></button>
       </div>
       <p id="book-error" role="alert"></p>
-      <div class="bk-actions"><button type="submit" class="primary">完成</button><button type="submit" class="secondary" id="book-again">再记一笔</button></div>
+      <div class="bk-actions"><button type="button" class="secondary" id="book-copy" hidden>复制</button><button type="submit" class="primary">完成</button><button type="submit" class="secondary" id="book-again">再记一笔</button></div>
       <button type="button" class="bk-dca-stop-btn" id="book-dca-stop" hidden>停止定投</button>
     </form>
   </section>
@@ -2353,6 +2373,9 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
   <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="limit-title">
     <div class="dialog-head"><div><p class="section-copy">编辑仓位上限</p><h2 id="limit-title" tabindex="-1"></h2></div><button class="close" type="button" id="close-limit" aria-label="关闭">×</button></div>
     <form id="limit-form" novalidate>
+      <label class="field" id="limit-mode-field" hidden>上限方式
+        <select id="limit-mode"><option value="rate">比例上限</option><option value="fixed">固定金额上限</option></select>
+      </label>
       <fieldset class="limit-base-fields">
         <legend>计算基数</legend>
         <label class="field limit-level">一级分类
@@ -2372,7 +2395,10 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
           <label id="limit-target-choice"><input type="radio" name="limit-base-type" id="limit-target" value="limit">目标上限金额</label>
         </div>
       </fieldset>
-      <label class="field">上限比例
+      <label class="field" id="limit-fixed-field" hidden>固定额度（元）
+        <input id="limit-fixed" inputmode="decimal" maxlength="18" placeholder="输入非负额度" autocomplete="off">
+      </label>
+      <label class="field" id="limit-rate-field">上限比例
         <span class="rate-field"><input id="limit-rate" inputmode="decimal" placeholder="0–100" maxlength="8" autocomplete="off"><span aria-hidden="true">%</span></span>
       </label>
       <div class="limit-preview" id="limit-preview" aria-live="polite"></div>
@@ -2598,12 +2624,12 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
 </div>
 <div id="toast" class="toast" role="status" hidden></div>
 
-<script src="./asset-details.js?v=3.1.7"></script>
-<script src="./movement-history.js?v=3.1.8"></script>
+<script src="./asset-details.js?v=3.2.0-r3"></script>
+<script src="./movement-history.js?v=3.2.0-r3"></script>
 <script src="./category-motion.js?v=3.1.8.3"></script>
-<script src="./amount-edits.js?v=3.1.8"></script>
-<script src="./position-transfer.js?v=3.1.7"></script>
-<script src="./detail-actions.js?v=3.1.7"></script>
+<script src="./amount-edits.js?v=3.2.0-r3"></script>
+<script src="./position-transfer.js?v=3.2.0-r2"></script>
+<script src="./detail-actions.js?v=3.2.0-r2"></script>
 <script src="./import-category-picker.js?v=3.1.7"></script>
 <script src="./deck-canvas.js?v=3.1.7"></script>
 <script src="./import-deck.js?v=3.1.7"></script>
@@ -2611,8 +2637,8 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
 <script src="./book-art.js?v=3.1.8-1"></script>
 <script src="./bill-file.js?v=3.1.7"></script>
 <script src="./bill-match.js?v=3.1.7"></script>
-<script src="./bill-import.js?v=3.1.7"></script>
-<script src="./bookkeeping.js?v=3.1.8.1"></script>
+<script src="./bill-import.js?v=3.2.0"></script>
+<script src="./bookkeeping.js?v=3.2.0-r3"></script>
 <script>
 "use strict";
 
@@ -2638,10 +2664,11 @@ function flatten(tree) {
   return tree.flatMap(node => [node].concat(node.children ? flatten(node.children) : []));
 }
 
+const liabilityRoot = {id:"liability",name:"负债",color:"#aa6148",isLiability:true};
 const defaultCategoryIds = new Set(flatten(defaultPortfolio).map(node => node.id));
 const maxCategoryDepth = 2; // Total assets are level 1; portfolio roots are level 2.
 const customCategoryId = /^custom-[a-f0-9]{16}$/;
-const isCategoryId = id => typeof id === "string" && (defaultCategoryIds.has(id) || customCategoryId.test(id));
+const isCategoryId = id => typeof id === "string" && (id === liabilityRoot.id || defaultCategoryIds.has(id) || customCategoryId.test(id));
 
 const categoryColors = ["#6977aa","#5e9185","#987b4c","#6385a0","#846c91","#678253"];
 const maxAmount = 999999999999; // Cents per leaf.
@@ -2660,7 +2687,7 @@ function demoBillId(n) {
 function demoPlanId(n) {
   return "plan-" + String(n).padStart(32,"0");
 }
-function buildDemoRecord() {
+function buildDemoRecord(now = new Date(),legacy = false) {
   const amounts = {cash:5200000,longBond:3600000,shortBond:2400000,dividend:3200000,growth:2500000,lowVol:1600000,csi300:2200000,gold:1400000,other:1900000};
   // Leave small unallocated balances in short bonds (420), growth (680) and gold (260) for the demo.
   const positions = {
@@ -2714,13 +2741,33 @@ function buildDemoRecord() {
     growth:{base:"securities",rate:2500}, reserve:{base:"securities",rate:4500},
     lowVol:{base:"reserve",rate:3500}, csi300:{base:"reserve",rate:4500}, gold:{base:"reserve",rate:2500}
   };
+  const credit = "custom-0000000000001001", online = "custom-0000000000001002", margin = "custom-0000000000001003";
+  const categories = {added:[],removed:[]};
+  if (!legacy) {
+    categories.added = [
+      {id:credit,name:"消费信贷",parent:"liability",color:categoryColors[2],isLiability:true},
+      {id:online,name:"互联网信贷",parent:credit,color:categoryColors[3],isLiability:true},
+      {id:margin,name:"融资",parent:"liability",color:categoryColors[4],isLiability:true}
+    ];
+    Object.assign(positions,{
+      liability:[demoPosition(1001,"住房贷款",-450000)],
+      [credit]:[demoPosition(1002,"信用卡",0)],
+      [online]:[demoPosition(1003,"花呗",-1000)],
+      [margin]:[demoPosition(1004,"证券融资",-500000)]
+    });
+    Object.assign(amounts,{liability:-450000,[credit]:0,[online]:-1000,[margin]:-500000});
+    Object.assign(limits,{
+      liability:{base:"total",rate:500},[credit]:{baseType:"fixed",fixed:200000},
+      [online]:{base:credit,baseType:"limit",rate:500},[margin]:{baseType:"fixed",fixed:400000}
+    });
+  }
   const catMeta = new Map();
   (function walk(list,parents) {
     for (const node of list) {
       catMeta.set(node.id,{name:node.name,parents});
       if (node.children) walk(node.children,[node.id,...parents]);
     }
-  })(defaultPortfolio,[]);
+  })(buildCatalog(categories).portfolio,[]);
   const posMeta = new Map();
   for (const [catId,items] of Object.entries(positions)) {
     const info = catMeta.get(catId);
@@ -2729,7 +2776,6 @@ function buildDemoRecord() {
       posMeta.set(item.id,{catId,catName:info.name,parents:info.parents,name:item.name,path:fullPath + " / " + item.name,amount:item.amount});
     }
   }
-  const now = new Date();
   const y = now.getFullYear(), m = now.getMonth(), d = now.getDate();
   const pad2 = n => String(n).padStart(2,"0");
   const demoHolidays = new Set([
@@ -2801,7 +2847,28 @@ function buildDemoRecord() {
   const daily1 = pastWorkday(2,9,30), daily2 = pastWorkday(1,9,30);
 
   // Chronological demo bills (all traceable 1-to-1 with movements and DCA plans)
+  const debtBills = [];
+  if (!legacy) {
+    const [loan,card,huabei,finance] = [1001,1002,1003,1004].map(n => demoPosition(n,"",0).id);
+    const prior = new Date(y,m-1,15,9).getTime();
+    const today = new Date(y,m,d,0,0).getTime();
+    const borrow = (n,id,amount,to,note) => debtBills.push({id:demoBillId(n),at:prior+n,account:snap(id),amount,note,
+      debtAction:"borrow",kind:to ? "transfer" : "expense",...(to ? {to:snap(to)} : {categoryId:"snacks"})});
+    const repay = (n,id,amount,interest,note) => {
+      const common = {at:today+n,account:snap(P101),note,repaymentId:demoBillId(100+n)};
+      debtBills.push({...common,id:demoBillId(n),kind:"transfer",debtAction:"repay",to:snap(id),amount});
+      if (interest) debtBills.push({...common,id:demoBillId(n+1),kind:"expense",debtAction:"none",amount:interest,categoryId:"interestExpense"});
+    };
+    borrow(15,huabei,3000,null,"水果");
+    borrow(16,card,80000,null,"信用卡消费");
+    borrow(17,finance,500000,P401,"融资买入");
+    borrow(18,loan,80000,P101,"贷款到账");
+    repay(19,huabei,2000,0,"部分还款");
+    repay(20,card,80000,0,"信用卡结清");
+    repay(21,loan,350000,150000,"住房贷款还款");
+  }
   const rawEntries = [
+    ...debtBills,
     // Locked plan (ended 3 days ago): 2 weekly transfers
     {id:demoBillId(1),kind:"transfer",amount:80000,at:locked1,planId:PLAN_LOCKED,planSlot:slotOf(locked1),account:snap(P103),to:snap(P901),note:"REITs 阶段配置（定投）"},
     {id:demoBillId(2),kind:"transfer",amount:80000,at:locked2,planId:PLAN_LOCKED,planSlot:slotOf(locked2),account:snap(P103),to:snap(P901),note:"REITs 阶段配置（定投）"},
@@ -2886,10 +2953,11 @@ function buildDemoRecord() {
     kind:"delete",at:atDaysAgo(12,16,20),before:otherAfterDel + 500000,after:otherAfterDel,
     item:P909,itemName:delPm.name,itemBefore:500000,itemAfter:0
   });
-  const movements = movementsRev.reverse();
+  const movements = movementsRev.reverse().sort((a,b) => a.at - b.at);
 
   return {
     amounts,
+    categories,
     positions,
     limits,
     movements,
@@ -2963,7 +3031,7 @@ function cleanCategoryChanges(changes) {
       if (!entry || typeof entry.id !== "string" || !customCategoryId.test(entry.id) || ids.has(entry.id)) continue;
       if ((entry.parent !== null && !isCategoryId(entry.parent)) || !name || name.length > 24) continue;
       const color = categoryColors.includes(entry.color) ? entry.color : categoryColors[0];
-      added.push({id:entry.id,name,parent:entry.parent,color,...(entry.carryover === true ? {carryover:true} : {})});
+      added.push({id:entry.id,name,parent:entry.parent,color,isLiability:entry.isLiability,...(entry.carryover === true ? {carryover:true} : {})});
       ids.add(entry.id);
     }
   }
@@ -2975,6 +3043,13 @@ function cleanCategoryChanges(changes) {
     }
   }
   const {byId} = buildCatalog({added,removed,renamed});
+  for (const entry of added) {
+    const node = byId[entry.id];
+    if (!node && (entry.isLiability || entry.parent === liabilityRoot.id)) throw Error("无效的负债分类");
+    if (!node) continue;
+    if (entry.isLiability !== undefined && entry.isLiability !== node.isLiability) throw Error("分类属性冲突");
+    entry.isLiability = node.isLiability;
+  }
   return {added:added.filter(entry => Object.hasOwn(byId,entry.id)),removed,renamed};
 }
 
@@ -2985,9 +3060,11 @@ function buildCatalog({added,removed,renamed = {}}) {
     customChildren.get(node.parent).push(node);
   }
   const hidden = new Set(removed);
+  hidden.delete(liabilityRoot.id);
   function buildBranch(entries, parents) {
     return entries.filter(node => !hidden.has(node.id)).map(node => {
-      const branch = {id:node.id,name:renamed[node.id] || node.name,color:node.color,parents,...(node.carryover ? {carryover:true} : {})};
+      const isLiability = node.id === liabilityRoot.id || parents.includes(liabilityRoot.id);
+      const branch = {id:node.id,isLiability,name:node === liabilityRoot ? node.name : renamed[node.id] || node.name,color:node.color,parents,...(node.carryover ? {carryover:true} : {})};
       if (parents.length < maxCategoryDepth) {
         const children = buildBranch([...(node.children ?? []),...(customChildren.get(node.id) ?? [])],
           [node.id,...parents]);
@@ -2996,14 +3073,30 @@ function buildCatalog({added,removed,renamed = {}}) {
       return branch;
     });
   }
-  const portfolio = buildBranch([...defaultPortfolio,...(customChildren.get(null) ?? [])],[]);
+  const portfolio = buildBranch([...defaultPortfolio,...(customChildren.get(null) ?? []),liabilityRoot],[]);
   const nodes = flatten(portfolio);
   const byId = Object.fromEntries(nodes.map(node => [node.id,node]));
   return {portfolio,nodes,byId,leaves:nodes.filter(node => !node.children)};
 }
 
-function canUseCurrentBase(id, base) {
-  return base === "total" || (base.id !== id && !base.parents.includes(id));
+function compatibleBase(node,base) {
+  return !!base && (node.isLiability ? node.parents.includes(base.id) : !base.isLiability);
+}
+
+function canUseCurrentBase(id, base, node = byId[id]) {
+  return base === "total" || (compatibleBase(node,base) && base.id !== id && !base.parents.includes(id));
+}
+
+// Version 1 is the backup envelope, not the internal record layout. Only
+// classify records lacking all debt-era fields as pre-3.2 cashbooks.
+function preDebtRecord(r) {
+  if (r?.ledgerRevision !== undefined || r?.checks !== undefined || r?.legacyDeficits !== undefined ||
+      !Array.isArray(r?.cashbook?.entries) || [r.amounts,r.positions,r.limits].some(m => m && Object.hasOwn(m,"liability"))) return false;
+  const marked = a => a?.isLiability !== undefined || a?.id === "liability" || a?.parent === "liability";
+  return !r.categories?.added?.some(marked) && !Object.values(r.positions ?? {}).some(items => items?.some(marked)) &&
+    ![...r.cashbook.entries,...(r.cashbook.plans || [])].some(row =>
+      row?.debtAction !== undefined || row?.repaymentId !== undefined || marked(row?.account) || marked(row?.to)) &&
+    !r.movements?.some(e => e?.category === "liability" || e?.parents?.includes("liability"));
 }
 
 function cleanRecord(record) {
@@ -3011,30 +3104,59 @@ function cleanRecord(record) {
   const limits = {};
   const categories = cleanCategoryChanges(record?.categories);
   const catalog = buildCatalog(categories);
-  if (!record || typeof record !== "object") return {amounts,limits,categories,cashbook:bookkeeping.clean(),positions:{},movements:[]};
+  for (const [id,amount] of Object.entries(record?.amounts ?? {})) {
+    if (!catalog.byId[id] && amount < 0) throw Error("缺少负债分类");
+  }
+  if (!record || typeof record !== "object") return {ledgerRevision:3,amounts,limits,categories,cashbook:bookkeeping.clean(),positions:{},movements:[]};
+  const legacy = preDebtRecord(record);
+  if (!legacy) record = repairPreviewTransfers(record,catalog.byId);
+  const deficits = {};
+  const canMigrate = node => !node.isLiability && (legacy || ([2,3].includes(record.ledgerRevision) &&
+    record.legacyDeficits?.[node.id]?.amount === record.amounts[node.id]));
   catalog.nodes.forEach(node => {
     const value = (record.amounts || {})[node.id];
-    if (Number.isSafeInteger(value) && (value >= 0 || Array.isArray(record.cashbook?.entries)) && Math.abs(value) <= maxAmount) amounts[node.id] = value;
+    if (value === undefined) return;
+    if (!validBalance(value,node.isLiability) && !(canMigrate(node) && validHistoryAmount(value,true))) throw Error("分类余额无效");
+    amounts[node.id] = value;
   });
   catalog.nodes.forEach(node => {
     const limit = (record.limits || {})[node.id];
+    if (node.isLiability && limit?.baseType === "fixed" && validBalance(limit.fixed,false)) {
+      limits[node.id] = {baseType:"fixed",fixed:limit.fixed};
+      return;
+    }
     if (!limit || typeof limit.base !== "string" ||
         !Number.isInteger(limit.rate) || limit.rate < 0 || limit.rate > 10000) return;
     const base = catalog.byId[limit.base];
     if (limit.baseType === "limit") {
-      if (base?.id === limit.base && base.id !== node.id) {
+      if (base?.id === limit.base && base.id !== node.id && compatibleBase(node,base)) {
         limits[node.id] = {base:limit.base,rate:limit.rate,baseType:"limit"};
       }
-    } else if (limit.base === "total" || (base?.id === limit.base && canUseCurrentBase(node.id,base))) {
+    } else if (limit.base === "total" || (base?.id === limit.base && canUseCurrentBase(node.id,base,node))) {
       limits[node.id] = {base:limit.base,rate:limit.rate};
     }
   });
-  const details = cleanAssetDetails(record,catalog,amounts);
-  const cashbook = bookkeeping.clean(record.cashbook,details.movements);
-  return {amounts,limits,categories,cashbook,...details};
+  const details = cleanAssetDetails(record,catalog,amounts,legacy);
+  for (const node of catalog.nodes) {
+    const amount = amounts[node.id] ?? 0;
+    const remainder = amount - positionTotal(node.id,details.positions);
+    if (validBalance(remainder,node.isLiability)) continue;
+    if (!canMigrate(node) || !validHistoryAmount(remainder,true) ||
+        (!legacy && record.legacyDeficits[node.id].remainder !== remainder)) throw Error("未分配余额无效");
+    deficits[node.id] = {amount,remainder};
+  }
+  const checks = (record.checks ?? []).map(expandCheck);
+  for (const e of checks) {
+    if (e.legacyBalance && catalog.byId[e.category]?.isLiability) throw Error("负债校验数据无效");
+  }
+  const cashbook = bookkeeping.clean(record.cashbook,[...details.movements,...checks],details.positions,catalog,legacy);
+  return {ledgerRevision:3,amounts,limits,categories,cashbook,...details,
+    ...(checks.length ? {checks:checks.map(balanceCheck)} : {}),
+    ...(Object.keys(deficits).length ? {legacyDeficits:deficits} : {})};
 }
 
 function isUntouchedLegacyDemo(demo) {
+  if (demo.amounts.liability || demo.positions.liability?.length || demo.limits.liability) return false;
   if (demo.categories.added.length || demo.categories.removed.length || Object.keys(demo.categories.renamed || {}).length) return false;
   if (demo.movements.length || demo.cashbook.entries.length || demo.cashbook.plans.length) return false;
   if (demo.cashbook.cover || demo.cashbook.pins.length) return false;
@@ -3044,6 +3166,7 @@ function isUntouchedLegacyDemo(demo) {
     if (Object.keys(lay?.folders || {}).length || Object.keys(lay?.parents || {}).length || Object.keys(lay?.symbols || {}).length) return false;
   }
   if (Object.values(demo.cashbook.rules || {}).some(group => group && typeof group === "object" && Object.keys(group).length)) return false;
+  const demoRecord = buildDemoRecord(new Date(),true);
   if (![...defaultCategoryIds].every(id => (demo.amounts[id] || 0) === (demoRecord.amounts[id] || 0))) return false;
   const limKeys = Object.keys(demo.limits);
   const defLimKeys = Object.keys(demoRecord.limits);
@@ -3072,6 +3195,16 @@ function cleanDemoRecord(source) {
   const demo = cleanRecord(source);
   // Older installations saved the exact untouched legacy demo even when only switching modes.
   // Upgrade only when every field (positions, limits, pins, categories, cover) matches the old template.
+  // Reconstruct the 3.1.8 template at its own date, including the monthly
+  // plan whose next date depends on whether the creation time was before 10.
+  if (demo.cashbook.entries.length === 14 && !demo.categories.added.length) {
+    const anchor = demo.cashbook.entries.find(row => row.id === demoBillId(13));
+    if (anchor) for (const hour of [8,12]) {
+      const date = new Date(anchor.at);
+      date.setHours(hour);
+      if (JSON.stringify(demo) === JSON.stringify(cleanRecord(buildDemoRecord(date,true)))) return cleanRecord(demoRecord);
+    }
+  }
   if (isUntouchedLegacyDemo(demo)) {
     return cleanRecord(copy(demoRecord));
   }
@@ -3107,8 +3240,26 @@ function persistLedger(next) {
   lastStoredLedger = raw;
 }
 
-function save(next, keepDraftOnFailure = false) {
+function save(next, keepDraftOnFailure = false, restoring = false) {
+  if (lastStoredLedger === undefined && !restoring) {
+    notify("原账本无法读取，已阻止覆盖。可先在设置中导出原始数据，再导入有效备份。");
+    return false;
+  }
   let saved = true;
+  for (const r of [next.demo,next.personal]) {
+    if (!r?.legacyDeficits) continue;
+    for (const [id,prior] of Object.entries(r.legacyDeficits)) {
+      const amount = r.amounts[id] ?? 0;
+      const remainder = amount - positionTotal(id,r.positions);
+      if (amount === prior.amount && remainder === prior.remainder) continue;
+      if (!validBalance(amount,false) || !validBalance(remainder,false)) {
+        notify(deficitMessage(byId[id]));
+        return false;
+      }
+      delete r.legacyDeficits[id];
+    }
+    if (!Object.keys(r.legacyDeficits).length) delete r.legacyDeficits;
+  }
   try {
     persistLedger(next);
   } catch (error) {
@@ -3159,7 +3310,19 @@ function resetDemoData() {
 }
 
 async function exportLedger() {
-  const backup = JSON.stringify({format:"asset-ledger",version:1,state});
+  // Never export the fallback demo in place of an unreadable personal ledger.
+  let backup;
+  if (lastStoredLedger === undefined) {
+    let raw;
+    try { raw = localStorage.getItem(storageKey); } catch {}
+    if (!raw) return notify("无法读取原账本，未导出。");
+    try {
+      JSON.parse(raw);
+      backup = '{"format":"asset-ledger","version":1,"state":' + raw + '}';
+    } catch {
+      backup = JSON.stringify({format:"asset-ledger-recovery",raw});
+    }
+  } else backup = JSON.stringify({format:"asset-ledger",version:1,state});
   if (window.ledgerOffline) {
     try {
       await window.ledgerOffline.exportBackup(backup);
@@ -3169,7 +3332,7 @@ async function exportLedger() {
     }
     return;
   }
-  downloadText(backup,"application/json","asset-ledger-backup.json");
+  downloadText(backup,"application/json",lastStoredLedger === undefined ? "asset-ledger-recovery.json" : "asset-ledger-backup.json");
 }
 
 function downloadText(content, type, filename) {
@@ -3200,12 +3363,13 @@ async function importLedgerBackup(file) {
       demo:cleanDemoRecord(original.demo),
       personal:cleanRecord(original.personal)
     };
-  } catch {
-    notify("请选择由资产账本导出的备份文件。");
+  } catch (error) {
+    notify(error.message?.includes("原分类的转移记录") ? error.message : "请选择由资产账本导出的备份文件。");
     return;
   }
   if (!window.confirm("导入备份会替换当前账本和未保存的修改。继续导入？")) return;
-  const saved = save(next);
+  const saved = save(next,true,true);
+  if (!saved) return;
   bookkeeping.runDuePlans();
   amountDraft = null;
   clearDetailDrafts();
@@ -3229,7 +3393,9 @@ function totals(amounts) {
     sum[node.id] = value;
     return value;
   }
-  sum.total = portfolio.reduce((acc, node) => acc + subtotal(node), 0);
+  portfolio.forEach(subtotal);
+  sum.total = portfolio.reduce((acc,node) => node.isLiability ? acc : acc + sum[node.id],0);
+  sum.net = sum.total + sum[liabilityRoot.id];
   return sum;
 }
 
@@ -3267,16 +3433,30 @@ function targetLimitChain(id, limits, excluded) {
 }
 
 function limitBaseAmount(id, limit, sum, limits) {
-  if (limit.baseType !== "limit") return sum[limit.base];
+  if (limit.baseType === "fixed") return limit.fixed;
+  if (limit.baseType !== "limit") return sum[limit.base] ?? null;
   const chain = targetLimitChain(limit.base,limits,id);
   if (!chain) return null;
-  return chain.reduceRight((amount, item) => capAtCurrentBase(amount,item.rate),sum[chain.at(-1).base]);
+  return chain.reduceRight((amount,item) => item.baseType === "fixed" ? item.fixed :
+    amount == null ? null : capAtCurrentBase(Math.abs(amount),item.rate),sum[chain.at(-1).base]);
 }
 
 function limitMetrics(id, limit, sum, limits) {
   const base = limit ? limit.base : "total";
   const denominator = limit ? limitBaseAmount(id,limit,sum,limits) : sum.total;
   const current = sum[id];
+  if (byId[id]?.isLiability) {
+    const metrics = {base,ratio:null,denominator,fill:0};
+    if (!limit) return {...metrics,status:"unset",description:"未设置上限"};
+    if (denominator === null) return {...metrics,status:"invalid",description:"引用的目标上限不可用"};
+    const cap = limit.baseType === "fixed" ? limit.fixed : capAtCurrentBase(Math.abs(denominator),limit.rate);
+    const used = Math.abs(current);
+    const ratio = cap ? used / cap * 100 : used ? null : 0;
+    const remaining = cap - used;
+    return {...metrics,max:cap ? -cap : 0,ratio,remaining,fill:Math.min(100,ratio ?? 100),
+      status:remaining < 0 ? "over" : remaining ? "under" : "at",
+      description:remaining < 0 ? "超出上限 " + money(-remaining) : remaining ? "距上限 " + money(remaining) : "已达上限"};
+  }
   const ratio = denominator > 0 ? current / denominator * 100 : null;
   const metrics = {base,ratio,denominator,fill:0};
   if (!limit) return {...metrics,status:"unset",description:"未设置上限"};
@@ -3352,7 +3532,7 @@ function renderChart(sum) {
     return tree.flatMap(node => node.children && !folded.legend.has(node.id) ?
       [{node,amount:direct[node.id] ?? 0},...chartSlices(node.children)] : [{node,amount:sum[node.id]}]);
   }
-  const visible = nodes.filter(node => !node.parents.some(parent => folded.legend.has(parent)));
+  const visible = nodes.filter(node => !node.isLiability && !node.parents.some(parent => folded.legend.has(parent)));
   const selection = visible.find(node => node.id === selectedSlice);
   selectedSlice = selection?.id ?? null;
   const groups = visible.filter(node => node.children?.length);
@@ -3371,7 +3551,7 @@ function renderChart(sum) {
   context.strokeStyle = "#e9efe9";
   context.stroke();
 
-  const slices = chartSlices(portfolio).filter(slice => slice.amount > 0);
+  const slices = chartSlices(portfolio.filter(node => !node.isLiability)).filter(slice => slice.amount > 0);
   const positive = slices.reduce((sum,slice) => sum + slice.amount,0);
   let start = -Math.PI / 2;
   slices.forEach(({node,amount}) => {
@@ -3397,7 +3577,7 @@ function renderChart(sum) {
       '"></span><span class="legend-name">' + name + (own ? '<span class="legend-own">' + own + '</span>' : '') + '</span><span class="legend-amount">' + money(sum[node.id]) + '<small>' + escapeHtml(ratio) + '</small></span></button>' +
       toggle + '</div>';
   }
-  el("legend").innerHTML = portfolio.map(node => categoryTree(node, "legend", legendRow)).join("");
+  el("legend").innerHTML = portfolio.filter(node => !node.isLiability).map(node => categoryTree(node, "legend", legendRow)).join("");
 }
 
 function positionMeter(id,sum) {
@@ -3405,10 +3585,11 @@ function positionMeter(id,sum) {
   const limit = settings[id];
   const metrics = limitMetrics(id,limit,sum,settings);
   const current = metrics.ratio === null ? "—" : escapeHtml(percent(metrics.ratio));
-  const cap = limit ? percent(limit.rate / 100) : "—";
-  const base = escapeHtml(baseName(metrics.base,limit?.baseType));
+  const debt = byId[id].isLiability;
+  const cap = debt ? (metrics.max == null ? "—" : money(metrics.max)) : limit ? percent(limit.rate / 100) : "—";
+  const base = debt ? "额度进度" : "占" + escapeHtml(baseName(metrics.base,limit?.baseType));
   return '<div class="position-meter" data-status="' + metrics.status + '">' +
-    '<div class="position-line"><span class="limit-context"><span class="label-text">占' + base + '</span>' +
+    '<div class="position-line"><span class="limit-context"><span class="label-text">' + base + '</span>' +
     '<span class="limit-numbers" aria-label="当前 ' + current + '，上限 ' + cap + '"><strong>' + current + '</strong> / ' + cap + '</span></span>' +
     '<span class="limit-status">' + metrics.description + '</span></div>' +
     '<span class="track" aria-hidden="true"><span style="width:' + metrics.fill + '%"></span></span></div>';
@@ -3420,7 +3601,7 @@ function renderDashboard() {
   const formatted = formatAmount(sum.total);
   el("total").textContent = formatted;
   el("total-number").classList.toggle("long", formatted.length > 13);
-  el("summary-note").textContent = nodes.some(node => record().amounts[node.id] < 0) ? "含负余额，分布图仅展示正金额" : sum.total > 0 ? "已录入 " + nodes.filter(node => record().amounts[node.id] > 0).length + " 项资产" : "尚未录入资产金额";
+  el("summary-note").textContent = sum.total > 0 ? "已录入 " + nodes.filter(node => record().amounts[node.id] > 0).length + " 项资产" : "尚未录入资产金额";
   renderChart(sum);
   scheduleDashboardFit();
 }
@@ -3635,9 +3816,9 @@ function amountRow(node, sum, toggle) {
   const rowTools = managingCategories ?
     '<div class="amount-row-tools">' +
       (depth < maxCategoryDepth ? categoryButton("add",node.id,"在" + node.name + "下新增子类") : '<span class="tool-spacer" aria-hidden="true"></span>') +
-      categoryButton("delete",node.id,"删除" + node.name) +
+      (node.id === liabilityRoot.id ? '<span class="tool-spacer"></span>' : categoryButton("delete",node.id,"删除" + node.name)) +
     '</div>' : "";
-  const rowName = managingCategories ?
+  const rowName = managingCategories && node.id === liabilityRoot.id ? '<span class="label">' + name + '</span>' : managingCategories ?
     '<span class="label"><span class="dot" style="background:' + node.color + '"></span>' +
       '<input type="text" class="category-name-input" data-rename-category="' + node.id + '" value="' + safeName +
       '" maxlength="24" autocomplete="off" aria-label="编辑' + safeName + '分类名称"></span>' :
@@ -3793,15 +3974,21 @@ function backFromChangelog() {
 }
 
 function canUseTargetBase(base) {
-  return targetLimitChain(base,record().limits,editingLimit) !== null;
+  return compatibleBase(byId[editingLimit],byId[base]) && targetLimitChain(base,record().limits,editingLimit) !== null;
+}
+
+function fixedLimit() {
+  return byId[editingLimit]?.isLiability && el("limit-mode").value === "fixed";
 }
 
 function validLimitBase() {
+  if (fixedLimit()) return true;
   return limitBaseType === "limit" ? canUseTargetBase(limitBase) :
     canUseCurrentBase(editingLimit,limitBase === "total" ? limitBase : byId[limitBase]);
 }
 
 function limitDraft(rate) {
+  if (fixedLimit()) return {baseType:"fixed",fixed:rate};
   const limit = {base:limitBase,rate};
   if (limitBaseType === "limit") limit.baseType = "limit";
   return limit;
@@ -3816,15 +4003,19 @@ function renderLimitPreview() {
       "请选一个可用于计算的分类。";
     return;
   }
-  const rate = parseFixed(el("limit-rate").value, 10000, false);
+  const rate = fixedLimit() ? parseFixed(el("limit-fixed").value,maxAmount,true) : parseFixed(el("limit-rate").value, 10000, false);
   const sum = totals(readAmounts().amounts);
   const metrics = limitMetrics(editingLimit,limitDraft(rate ?? 0),sum,record().limits);
-  el("limit-preview").innerHTML = '<p>基数金额 ' + money(metrics.denominator) + ' · 当前持仓 ' + money(sum[editingLimit]) + '</p>' +
-    (rate === null ? '<p>输入比例后可预览上限金额。</p>' :
+  el("limit-preview").innerHTML = '<p>' + (fixedLimit() ? '' : '基数金额 ' + money(metrics.denominator) + ' · ') + '当前金额 ' + money(sum[editingLimit]) + '</p>' +
+    (rate === null ? '<p>输入上限后可预览上限金额。</p>' :
       '<p>上限金额 ' + money(metrics.max) + ' · ' + metrics.description + '</p>');
 }
 
 function renderLimitBaseFields() {
+  el("limit-mode-field").hidden = !byId[editingLimit].isLiability;
+  el("limit-form").querySelector("fieldset").hidden = fixedLimit();
+  el("limit-rate-field").hidden = fixedLimit();
+  el("limit-fixed-field").hidden = !fixedLimit();
   function selectable(node) {
     return node.id === limitBase || canUseCurrentBase(editingLimit,node) ||
       canUseTargetBase(node.id) || node.children?.some(selectable);
@@ -3883,12 +4074,14 @@ function openLimit(id, trigger) {
   const node = byId[id];
   const setting = record().limits[id];
   limitBase = setting?.base ?? "total";
-  limitBaseType = setting?.baseType ?? "current";
+  limitBaseType = setting?.baseType === "limit" ? "limit" : "current";
+  el("limit-mode").value = setting?.baseType === "fixed" ? "fixed" : "rate";
+  el("limit-fixed").value = fixedLimit() ? String(setting.fixed / 100) : "";
   const base = byId[limitBase];
   limitBranch = base ? base.parents.at(-1) ?? base.id : "";
   limitNestedParent = base?.parents.length > 1 ? base.parents[0] : "";
   el("limit-title").textContent = node.name;
-  el("limit-rate").value = setting ? String(setting.rate / 100) : "";
+  el("limit-rate").value = setting && !fixedLimit() ? String(setting.rate / 100) : "";
   el("limit-rate").removeAttribute("aria-invalid");
   el("limit-error").hidden = true;
   el("remove-limit").hidden = !setting;
@@ -3906,7 +4099,8 @@ function commitLimit(limit) {
   const next = copy(state);
   if (limit) next[state.mode].limits[id] = limit;
   else delete next[state.mode].limits[id];
-  const saved = save(next);
+  const saved = save(next,true);
+  if (!saved) return;
   dismissLimit();
   renderAmounts();
   el("amount-groups").querySelector('[data-open-details="' + id + '"] .amount-name-button')?.focus({preventScroll:true});
@@ -4003,7 +4197,7 @@ function categoryNameError(name,siblings) {
 }
 
 function makeCategory(name,parent,siblings) {
-  return {id:newCategoryId(),name,parent,color:categoryColors[siblings.length % categoryColors.length]};
+  return {id:newCategoryId(),name,parent,isLiability:!!byId[parent]?.isLiability,color:categoryColors[siblings.length % categoryColors.length]};
 }
 
 function nextInlineCategoryName(siblings) {
@@ -4048,6 +4242,7 @@ function addCategoryInline(node) {
 }
 
 function renameCategory(id, rawName, input) {
+  if (id === liabilityRoot.id) return;
   const node = byId[id];
   if (!node) return;
   const name = normalizeName(rawName);
@@ -4081,6 +4276,7 @@ function renameCategory(id, rawName, input) {
 }
 
 function deleteCategory(node) {
+  if (node.id === liabilityRoot.id) return;
   const {ids,limitIds} = deletionImpact(node);
   const next = copy(state);
   const active = next[state.mode];
@@ -4478,7 +4674,9 @@ el("filters").addEventListener("click", event => {
   if (!button) return;
   assetFilter = button.dataset.filter;
   renderAmounts();
-  el("filters").querySelector('[data-filter="' + assetFilter + '"]').focus({preventScroll:true});
+  const selected = el("filters").querySelector('[data-filter="' + assetFilter + '"]');
+  selected.focus({preventScroll:true});
+  selected.scrollIntoView({block:"nearest",inline:"nearest"});
 });
 for (const [id,expanded] of [["expand-all",true],["collapse-all",false]]) {
   el(id).addEventListener("click", () => {
@@ -5020,7 +5218,7 @@ function saveLedgerAmounts() {
   const entry = readAmounts();
   if (entry.invalid.length) {
     const first = entry.invalid[0];
-    const message = byId[first].name + "：未分配金额不能低于零或已有负余额，请撤销后重新操作。";
+    const message = byId[first].name + (byId[first].isLiability ? "：未分配负债不能为正。" : "：未分配金额不能低于零。");
     if (page === "details") {
       el("detail-error").textContent = message;
       el("detail-error").hidden = false;
@@ -5041,7 +5239,8 @@ function saveLedgerAmounts() {
   active.amounts = entry.amounts;
   if (positionsDraft) active.positions = positionsDraft;
   active.movements = active.movements.concat(pendingMovements);
-  const saved = save(next);
+  const saved = save(next,true);
+  if (!saved) return;
   bookkeeping.runDuePlans();
   amountDraft = null;
   clearDetailDrafts();
@@ -5050,6 +5249,8 @@ function saveLedgerAmounts() {
   else showPage("dashboard");
   if (saved) notify("资产金额已保存");
 }
+el("limit-mode").onchange = () => { el("limit-error").hidden = true; renderLimitBaseFields(); };
+el("limit-fixed").oninput = () => { el("limit-error").hidden = true; renderLimitPreview(); };
 el("limit-rate").addEventListener("input", () => {
   el("limit-error").hidden = true;
   el("limit-rate").removeAttribute("aria-invalid");
@@ -5083,12 +5284,11 @@ el("limit-base-types").addEventListener("change", event => {
 el("limit-form").addEventListener("submit", event => {
   event.preventDefault();
   if (!validLimitBase()) return;
-  const rate = parseFixed(el("limit-rate").value, 10000, false);
+  const rate = fixedLimit() ? parseFixed(el("limit-fixed").value,maxAmount,true) : parseFixed(el("limit-rate").value, 10000, false);
   if (rate === null) {
-    el("limit-error").textContent = "请输入 0 到 100 之间的比例，最多两位小数。";
+    el("limit-error").textContent = fixedLimit() ? "请输入有效额度，最多两位小数。" : "请输入 0 到 100 之间的比例，最多两位小数。";
     el("limit-error").hidden = false;
-    el("limit-rate").setAttribute("aria-invalid", "true");
-    el("limit-rate").focus();
+    el(fixedLimit() ? "limit-fixed" : "limit-rate").focus();
     return;
   }
   commitLimit(limitDraft(rate));
@@ -5235,6 +5435,7 @@ bookkeeping.bind();
 syncDashboardPageAttr();
 renderMode();
 renderDashboard();
+if (lastStoredLedger === undefined) notify("原账本无法读取，已阻止覆盖。可先在设置中导出原始数据，再导入有效备份。");
 </script>
 </body>
 </html>

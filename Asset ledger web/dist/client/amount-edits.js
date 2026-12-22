@@ -38,8 +38,19 @@ function resetAmountEdits() {
 
 function pruneAmountEdits(ids) {
   for (const stack of [undoAmountEdits,redoAmountEdits]) {
+    // Walk in replay order. If a deletion or amount edit can no longer be
+    // reversed, earlier notes depending on that version are unreachable too.
+    const invalidated = new Set();
     for (let i = stack.length - 1; i >= 0; i--) {
       const snapshot = stack[i];
+      if (snapshot.repayment) {
+        const rows = snapshot.repayment.before.concat(snapshot.repayment.after);
+        if (!ids.repayment && (snapshot.categories.some(id => ids.has(id)) || rows.some(row => invalidated.has(row.id)))) {
+          rows.forEach(row => invalidated.add(row.id));
+          stack.splice(i,1);
+        }
+        continue;
+      }
       if (snapshot.transfer) {
         if (snapshot.transfer.some(move => ids.has(move.source) || ids.has(move.target))) stack.splice(i,1);
         continue;
@@ -103,7 +114,8 @@ function restoreAmountDraft(snapshot, direction, scope) {
 function trackAmountReversal(kind, categories, scope) {
   for (const id of categories) {
     const start = record().amounts[id] || 0;
-    const end = categoryDraftAmount(id,scope?.has(id)) ?? Math.max(start,positionTotal(id));
+    const debt = byId[id].isLiability;
+    const end = categoryDraftAmount(id) ?? (debt ? Math.min : Math.max)(start,positionTotal(id));
     const saved = record().positions[id] ?? [];
     const desired = new Map((positionsDraft[id] ?? []).map(item => [item.id,item]));
     const savedById = new Map(saved.map(item => [item.id,item]));
@@ -123,10 +135,12 @@ function trackAmountReversal(kind, categories, scope) {
     if (desired.size) positionsDraft[id] = [...desired.values()];
     const unassignedDelta = end - start - itemsDelta;
     if (unassignedDelta) changes.push({delta:unassignedDelta});
-    changes.sort((left,right) => left.delta - right.delta);
+    // Release allocated funds before applying the opposite leg, on either side of zero.
+    changes.sort((left,right) => debt ? right.delta - left.delta : left.delta - right.delta);
     let current = start;
     for (const {delta,item,before} of changes) {
       current += delta;
+      if (!validBalance(current,debt)) throw Error("撤销或重做会导致「" + byId[id].name + "」余额越界。");
       trackMovement(id,current,kind,item,before);
     }
   }
@@ -143,6 +157,17 @@ function replayAmountEdit(undo) {
   const to = undo ? redoAmountEdits : undoAmountEdits;
   const snapshot = from.at(-1);
   if (!snapshot) return;
+  if (snapshot.repayment) {
+    try { bookkeeping.replayRepayment(snapshot.repayment,undo); }
+    catch (error) { notify(error.message); return; }
+    from.pop();
+    to.push(snapshot);
+    if (page === "assets") renderAmounts();
+    if (page === "details") renderAssetDetails();
+    renderAmountEditButtons();
+    notify((undo ? "已撤销" : "已重做") + (snapshot.repayment.metadataOnly ? "还款备注修改" : "整笔还款"));
+    return;
+  }
   if (snapshot.transfer) {
     const moves = undo ? snapshot.transfer.map(move => ({...move,source:move.target,target:move.source})) : snapshot.transfer;
     try {
@@ -159,13 +184,25 @@ function replayAmountEdit(undo) {
     notify(undo ? "已撤销资产转移" : "已重做资产转移");
     return;
   }
-  from.pop();
   const current = captureAmountDraft();
   const categories = snapshot.autoCategories;
   current.autoCategories = categories;
+  const rollback = {amountDraft,positionsDraft,pendingMovements,tracked:new Map(trackedAmounts)};
+  try {
+    restoreAmountDraft(snapshot,undo ? "undo" : "redo",categories);
+    if (categories && !saveDetailCategories(categories)) throw Error("金额未能恢复，请核对后重试。");
+  } catch (error) {
+    ({amountDraft,positionsDraft,pendingMovements} = rollback);
+    trackedAmounts.clear();
+    rollback.tracked.forEach((amount,id) => trackedAmounts.set(id,amount));
+    if (page === "assets") renderAmounts();
+    if (page === "details") renderAssetDetails();
+    notify(error.message);
+    return;
+  }
+  from.pop();
   to.push(current);
-  restoreAmountDraft(snapshot,undo ? "undo" : "redo",categories);
-  if (categories) saveDetailCategories(categories);
+  renderAmountEditButtons();
 }
 
 function closeLedgerSettings() {

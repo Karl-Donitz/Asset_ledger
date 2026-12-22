@@ -62,21 +62,21 @@ test("全部开合与单独开合联动，保留仓位、账本、金额草稿�
     renderAmounts();
   });
   const initial = await snapshot();
-  await checkTree(p,12,true,false);
+  await checkTree(p,16,true,false);
   await p.getByRole("button",{name:"全部折叠"}).tap();
-  await checkTree(p,3,false,true);
+  await checkTree(p,4,false,true);
   assert.deepEqual(await p.locator("#amount-groups .amount-row:visible").evaluateAll(rows =>
-    rows.map(row => row.dataset.openDetails)),["cash","bond","securities"]);
+    rows.map(row => row.dataset.openDetails)),["cash","bond","securities","liability"]);
   await p.tap('#amount-groups [data-fold="securities"]');
-  await checkTree(p,7,false,false);
+  await checkTree(p,8,false,false);
   await p.getByRole("button",{name:"全部展开"}).tap();
-  await checkTree(p,12,true,false);
+  await checkTree(p,16,true,false);
   assert.ok(await p.isVisible('[data-open-details="gold"]'));
   assert.equal(await snapshot(),initial);
   await p.tap("#collapse-all");
   await settled(p);
   await p.tap("#undo-amount");
-  await checkTree(p,10,false,false);
+  await checkTree(p,11,false,false);
   assert.equal(await p.evaluate(() => categoryDraftAmount("gold")),1400000);
   await p.tap("#expand-all");
   await settled(p);
@@ -93,24 +93,24 @@ test("筛选限定作用范围，无子类时禁用两项，管理模式新增�
   await p.tap("#collapse-all");
   await checkTree(p,1,false,true);
   await p.tap('[data-filter="all"]');
-  await checkTree(p,5,false,false);
+  await checkTree(p,9,false,false);
   await p.tap("#manage-categories");
   assert.ok(await p.isHidden("#save-top"));
   await p.tap("#collapse-all");
-  await checkTree(p,3,false,true);
+  await checkTree(p,4,false,true);
   await p.tap('[data-add-category="cash"]');
   const id = await p.evaluate(() => record().categories.added.at(-1).id);
-  await checkTree(p,4,false,false);
+  await checkTree(p,5,false,false);
   await p.locator('[data-rename-category="'+id+'"]').fill("测试子类");
   await p.keyboard.press("Enter");
   await p.tap("#collapse-all");
-  await checkTree(p,3,false,true);
+  await checkTree(p,4,false,true);
   await p.tap("#expand-all");
-  await checkTree(p,13,true,false);
+  await checkTree(p,17,true,false);
   assert.equal(await p.inputValue('[data-rename-category="'+id+'"]'),"测试子类");
   await p.tap('[data-delete-category="'+id+'"]');
   await p.tap("#confirm-category");
-  await checkTree(p,12,true,false);
+  await checkTree(p,16,true,false);
   await p.tap("#manage-categories");
   await p.tap('[data-filter="cash"]');
   await checkTree(p,1,true,true);
@@ -118,14 +118,14 @@ test("筛选限定作用范围，无子类时禁用两项，管理模式新增�
 
 test("逐个折叠顶层后，全部展开途中反向收起不跳到展开终点",async t => {
   const p = await demo(t,390,844);
-  for (const id of ["bond","securities"]) {
+  for (const id of ["bond","securities","liability"]) {
     await p.tap('#amount-groups [data-fold="'+id+'"]');
     await settled(p);
   }
-  await checkTree(p,3,false,true);
+  await checkTree(p,4,false,true);
   const expanded = () => p.locator("#amount-groups [data-fold]").evaluateAll(buttons =>
     buttons.map(button => button.getAttribute("aria-expanded")));
-  assert.deepEqual(await expanded(),["false","false","true"]);
+  assert.deepEqual(await expanded(),["false","false","true","false","true"]);
 
   await p.tap("#expand-all");
   // Sample in the same frame as the reversal so input latency cannot mask a jump.
@@ -145,17 +145,17 @@ test("逐个折叠顶层后，全部展开途中反向收起不跳到展开终�
   t.diagnostic(JSON.stringify(positions));
   assert.ok(Math.abs(positions.immediate-positions.before)<0.5);
   assert.ok(positions.next<=positions.before+0.5 && positions.following<positions.before);
-  await checkTree(p,3,false,true);
-  assert.deepEqual(await expanded(),["false","false","false"]);
+  await checkTree(p,4,false,true);
+  assert.deepEqual(await expanded(),["false","false","false","false","false"]);
   await p.tap("#expand-all");
-  await checkTree(p,12,true,false);
-  assert.deepEqual(await expanded(),["true","true","true"]);
+  await checkTree(p,16,true,false);
+  assert.deepEqual(await expanded(),["true","true","true","true","true"]);
 });
 
 test("多分支同步过渡、反向打断、旋转与底部收起后没有残留遮挡",async t => {
   const p = await demo(t,390,844);
   await p.tap("#collapse-all");
-  await checkTree(p,3,false,true);
+  await checkTree(p,4,false,true);
   const y = () => p.evaluate(() => document.querySelector('[data-open-details="securities"]').getBoundingClientRect().top);
   const start = await y();
   await p.tap("#expand-all");
@@ -163,25 +163,25 @@ test("多分支同步过渡、反向打断、旋转与底部收起后没有残�
   const mid = await y();
   assert.ok(mid>start);
   assert.equal(await p.evaluate(() => [...document.querySelectorAll(".amount-group > .amounts-children")]
-    .filter(list => list.getAnimations().some(a => a.playState === "running")).length),2);
+    .filter(list => list.getAnimations().some(a => a.playState === "running")).length),3);
   await p.tap("#collapse-all");
-  await checkTree(p,3,false,true);
+  await checkTree(p,4,false,true);
   assert.ok(Math.abs(await y()-start)<0.5);
   await p.tap("#expand-all");
   await p.setViewportSize({width:330,height:580});
-  await checkTree(p,12,true,false);
+  await checkTree(p,16,true,false);
   assert.ok(await y()>mid);
   await p.evaluate(() => scrollTo(0,document.documentElement.scrollHeight));
   const bottom = await p.evaluate(() => scrollY);
   await p.tap("#collapse-all");
   await p.waitForTimeout(150);
   assert.ok(await p.evaluate(() => scrollY)<bottom);
-  await checkTree(p,3,false,true);
+  await checkTree(p,4,false,true);
   assert.ok(await p.evaluate(() => Math.abs(document.documentElement.scrollHeight-innerHeight-scrollY)<=1));
   await p.tap("#expand-all");
   await p.tap('button[data-page="dashboard"]');
   await p.tap('button[data-page="assets"]');
-  await checkTree(p,12,true,false);
+  await checkTree(p,16,true,false);
 });
 
 test("六个按钮等距单行，保留导航间距和原悬浮栏高度",async t => {
@@ -232,17 +232,18 @@ test("逐个折叠保留下层记忆，动画不可用时仍能恢复四级分�
   });
   await p.tap('#amount-groups [data-fold="bond"]');
   await p.tap('#amount-groups [data-fold="securities"]');
-  await checkTree(p,3,false,true);
+  await p.tap('#amount-groups [data-fold="liability"]');
+  await checkTree(p,4,false,true);
   await p.tap('#amount-groups [data-fold="securities"]');
-  await checkTree(p,10,false,false);
+  await checkTree(p,11,false,false);
   await p.tap("#collapse-all");
-  await checkTree(p,3,false,true);
+  await checkTree(p,4,false,true);
   await p.focus("#expand-all");
   await p.keyboard.press("Enter");
-  await checkTree(p,12,true,false);
+  await checkTree(p,16,true,false);
   await p.locator('[data-details="gold"]').evaluate(node => node.scrollIntoView({block:"center"}));
   await p.tap('[data-details="gold"]');
   assert.ok(await p.isVisible("#detail-page"));
   await p.tap("#detail-back");
-  await checkTree(p,12,true,false);
+  await checkTree(p,16,true,false);
 });

@@ -45,7 +45,7 @@ function openBatchDelete() {
   const total = selected.reduce((sum,{item}) => sum + item.amount,0);
   clearTarget = "batch";
   el("clear-title").textContent = "删除选中的 " + selected.length + " 项资产？";
-  el("clear-copy").textContent = "分类合计将减少 " + money(total) + "。项目将移至已删除列表，动账记录保留。确认后请点「保存」。";
+  el("clear-copy").textContent = "分类合计将变动 " + signedMoney(-total) + "。项目将移至已删除列表，动账记录保留。确认后请点「保存」。";
   el("clear-confirm").textContent = "确认删除";
   el("clear-error").hidden = true;
   detailOverlay = "clear-overlay";
@@ -54,6 +54,12 @@ function openBatchDelete() {
 
 function deleteSelectedPositions() {
   const selected = selectedPositions();
+  const deficit = selected.find(({source}) => record().legacyDeficits?.[source]);
+  if (deficit) {
+    el("clear-error").textContent = deficitMessage(byId[deficit.source]);
+    el("clear-error").hidden = false;
+    return;
+  }
   if (!selected.length || selected.some(({source,item}) => !item || categoryDraftAmount(source) === null)) {
     el("clear-error").textContent = "请先核对所选资产及其分类金额。";
     el("clear-error").hidden = false;
@@ -75,13 +81,16 @@ function renderRemainderFields(container, transfer) {
   const fields = [];
   for (const node of detailCategories()) {
     const available = categoryDraftAmount(node.id) - positionTotal(node.id);
-    if (transfer && available <= 0) continue;
+    const deficit = record().legacyDeficits?.[node.id];
+    if (transfer && !available) continue;
     const path = [...node.parents].reverse().concat(node.id);
-    const name = path.slice(path.indexOf(detailsCategory)).map(id => byId[id].name).join(" / ");
+    const name = path.slice(path.indexOf(detailsCategory)).map(id => byId[id].name).join(" / ") +
+      (node.isLiability ? "（填写欠款数额）" : "");
     fields.push('<label class="field"><span>' + escapeHtml(name) + '<small>' +
       (transfer ? "可转 " : "当前 ") + money(available) + '</small></span>' +
       '<input data-remainder="' + node.id + '" inputmode="decimal" maxlength="18" autocomplete="off" value="' +
-      (available / 100).toFixed(2) + '"></label>');
+       (deficit ? "" : (Math.abs(available) / 100).toFixed(2)) + '"' +
+       (deficit ? ' placeholder="核对后填写"' : '') + '></label>');
   }
   container.innerHTML = fields.join("");
 }
@@ -90,15 +99,26 @@ function readRemainderFields(container, transfer) {
   const changes = [];
   for (const input of container.querySelectorAll("input")) {
     const source = input.dataset.remainder;
-    const amount = transfer ? parseFixed(input.value,maxAmount,true) : signedCents(input.value);
+    const parsed = parseFixed(input.value,maxAmount,true);
+    const debt = byId[source].isLiability;
+    const amount = debt && parsed ? -parsed : parsed;
     const current = categoryDraftAmount(source);
     const allocated = positionTotal(source);
     const available = current - allocated;
     let message;
+    if (record().legacyDeficits?.[source]) {
+      if (transfer && !input.value.trim()) continue;
+      if (transfer) throw Error(deficitMessage(byId[source]));
+      // Leaving an old deficit blank preserves it when editing sibling categories.
+      if (!input.value.trim()) {
+        changes.push({source,amount:available,available,current});
+        continue;
+      }
+    }
     if (current === null) message = "请先修正分类金额。";
-    else if (amount === null || amount < Math.min(0,available)) message = "请输入有效金额，最多两位小数，不能新增或扩大负余额。";
-    else if (transfer && amount > available) message = "转出金额不能超过本级未分配余额。";
-    else if (!transfer && amount + allocated > maxAmount) message = "本级金额超过可录入上限。";
+    else if (!validBalance(amount,debt)) message = "请填写非负金额，最多两位小数。";
+    else if (transfer && Math.abs(amount) > Math.abs(available)) message = "转出金额不能超过本级未分配余额。";
+    else if (!transfer && Math.abs(amount + allocated) > maxAmount) message = "本级金额超过可录入上限。";
     if (message) throw Error(byId[source].name + "：" + message);
     changes.push({source,amount,available,current});
   }
@@ -115,7 +135,7 @@ function updateRemainderPreview() {
     const delta = entries.reduce((total,entry) => total + entry.amount - entry.available,0);
     preview.textContent = "未分配合计 " + money(sum) + " · 分类变动 " + signedMoney(delta);
     submit.disabled = entries.every(entry => entry.amount === entry.available);
-    submit.textContent = sum === 0 && delta < 0 ? "确认清零" : "保存";
+    submit.textContent = sum === 0 && delta !== 0 ? "确认清零" : "保存";
     return entries;
   } catch (error) {
     el("remainder-error").textContent = error.message;
