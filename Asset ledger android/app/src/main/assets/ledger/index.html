@@ -93,7 +93,7 @@ h2 { font-size:17px; letter-spacing:.025em }
 .track > span { display:block; height:100%; border-radius:inherit; background:var(--tone) }
 .position-meter[data-status=over] { --tone:var(--rust) }
 .position-meter[data-status=at] { --tone:#976214 }
-.position-meter:is([data-status=zero],[data-status=unset]) .limit-status { color:var(--muted); font-weight:500 }
+.position-meter:is([data-status=zero],[data-status=unset],[data-status=invalid]) .limit-status { color:var(--muted); font-weight:500 }
 .form-head { margin:0 0 12px }
 .icon-button { display:inline-grid; place-items:center; width:44px; height:44px; flex:none; padding:0; border:0; border-radius:11px; background:#e5ede5; color:var(--forest) }
 .icon-button svg { width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; pointer-events:none }
@@ -2624,12 +2624,12 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
 </div>
 <div id="toast" class="toast" role="status" hidden></div>
 
-<script src="./asset-details.js?v=3.2.0"></script>
-<script src="./movement-history.js?v=3.2.0"></script>
+<script src="./asset-details.js?v=3.2.0-r2"></script>
+<script src="./movement-history.js?v=3.2.0-r2"></script>
 <script src="./category-motion.js?v=3.1.8.3"></script>
-<script src="./amount-edits.js?v=3.2.0"></script>
-<script src="./position-transfer.js?v=3.2.0"></script>
-<script src="./detail-actions.js?v=3.2.0"></script>
+<script src="./amount-edits.js?v=3.2.0-r2"></script>
+<script src="./position-transfer.js?v=3.2.0-r2"></script>
+<script src="./detail-actions.js?v=3.2.0-r2"></script>
 <script src="./import-category-picker.js?v=3.1.7"></script>
 <script src="./deck-canvas.js?v=3.1.7"></script>
 <script src="./import-deck.js?v=3.1.7"></script>
@@ -2638,7 +2638,7 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
 <script src="./bill-file.js?v=3.1.7"></script>
 <script src="./bill-match.js?v=3.1.7"></script>
 <script src="./bill-import.js?v=3.2.0"></script>
-<script src="./bookkeeping.js?v=3.2.0"></script>
+<script src="./bookkeeping.js?v=3.2.0-r2"></script>
 <script>
 "use strict";
 
@@ -3087,6 +3087,18 @@ function canUseCurrentBase(id, base, node = byId[id]) {
   return base === "total" || (compatibleBase(node,base) && base.id !== id && !base.parents.includes(id));
 }
 
+// Version 1 is the backup envelope, not the internal record layout. Only
+// classify records lacking all debt-era fields as pre-3.2 cashbooks.
+function preDebtRecord(r) {
+  if (r?.ledgerRevision !== undefined || r?.checks !== undefined || r?.legacyDeficits !== undefined ||
+      !Array.isArray(r?.cashbook?.entries) || [r.amounts,r.positions,r.limits].some(m => m && Object.hasOwn(m,"liability"))) return false;
+  const marked = a => a?.isLiability !== undefined || a?.id === "liability" || a?.parent === "liability";
+  return !r.categories?.added?.some(marked) && !Object.values(r.positions ?? {}).some(items => items?.some(marked)) &&
+    ![...r.cashbook.entries,...(r.cashbook.plans || [])].some(row =>
+      row?.debtAction !== undefined || row?.repaymentId !== undefined || marked(row?.account) || marked(row?.to)) &&
+    !r.movements?.some(e => e?.category === "liability" || e?.parents?.includes("liability"));
+}
+
 function cleanRecord(record) {
   const amounts = {};
   const limits = {};
@@ -3095,11 +3107,15 @@ function cleanRecord(record) {
   for (const [id,amount] of Object.entries(record?.amounts ?? {})) {
     if (!catalog.byId[id] && amount < 0) throw Error("缺少负债分类");
   }
-  if (!record || typeof record !== "object") return {amounts,limits,categories,cashbook:bookkeeping.clean(),positions:{},movements:[]};
+  if (!record || typeof record !== "object") return {ledgerRevision:2,amounts,limits,categories,cashbook:bookkeeping.clean(),positions:{},movements:[]};
+  const legacy = preDebtRecord(record);
+  const deficits = {};
+  const canMigrate = node => !node.isLiability && (legacy || (record.ledgerRevision === 2 &&
+    record.legacyDeficits?.[node.id]?.amount === record.amounts[node.id]));
   catalog.nodes.forEach(node => {
     const value = (record.amounts || {})[node.id];
     if (value === undefined) return;
-    if (!validBalance(value,node.isLiability)) throw Error("分类余额无效");
+    if (!validBalance(value,node.isLiability) && !(canMigrate(node) && validHistoryAmount(value,true))) throw Error("分类余额无效");
     amounts[node.id] = value;
   });
   catalog.nodes.forEach(node => {
@@ -3119,9 +3135,23 @@ function cleanRecord(record) {
       limits[node.id] = {base:limit.base,rate:limit.rate};
     }
   });
-  const details = cleanAssetDetails(record,catalog,amounts);
-  const cashbook = bookkeeping.clean(record.cashbook,details.movements,details.positions,catalog);
-  return {amounts,limits,categories,cashbook,...details};
+  const details = cleanAssetDetails(record,catalog,amounts,legacy);
+  for (const node of catalog.nodes) {
+    const amount = amounts[node.id] ?? 0;
+    const remainder = amount - positionTotal(node.id,details.positions);
+    if (validBalance(remainder,node.isLiability)) continue;
+    if (!canMigrate(node) || !validHistoryAmount(remainder,true) ||
+        (!legacy && record.legacyDeficits[node.id].remainder !== remainder)) throw Error("未分配余额无效");
+    deficits[node.id] = {amount,remainder};
+  }
+  const checks = (record.checks ?? []).map(expandCheck);
+  for (const e of checks) {
+    if (e.legacyBalance && catalog.byId[e.category]?.isLiability) throw Error("负债校验数据无效");
+  }
+  const cashbook = bookkeeping.clean(record.cashbook,[...details.movements,...checks],details.positions,catalog,legacy);
+  return {ledgerRevision:2,amounts,limits,categories,cashbook,...details,
+    ...(checks.length ? {checks:checks.map(balanceCheck)} : {}),
+    ...(Object.keys(deficits).length ? {legacyDeficits:deficits} : {})};
 }
 
 function isUntouchedLegacyDemo(demo) {
@@ -3215,6 +3245,20 @@ function save(next, keepDraftOnFailure = false, restoring = false) {
     return false;
   }
   let saved = true;
+  for (const r of [next.demo,next.personal]) {
+    if (!r?.legacyDeficits) continue;
+    for (const [id,prior] of Object.entries(r.legacyDeficits)) {
+      const amount = r.amounts[id] ?? 0;
+      const remainder = amount - positionTotal(id,r.positions);
+      if (amount === prior.amount && remainder === prior.remainder) continue;
+      if (!validBalance(amount,false) || !validBalance(remainder,false)) {
+        notify(deficitMessage(byId[id]));
+        return false;
+      }
+      delete r.legacyDeficits[id];
+    }
+    if (!Object.keys(r.legacyDeficits).length) delete r.legacyDeficits;
+  }
   try {
     persistLedger(next);
   } catch (error) {

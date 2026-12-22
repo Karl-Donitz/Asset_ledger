@@ -150,7 +150,7 @@ const bookkeeping = (() => {
         const ref = event.bookId + "/" + event.kind;
         if (pending.get(ref) !== signature) delete event.bookId;
         else pending.delete(ref);
-      } else old.get(signature)?.events.push(event);
+      } else if (!event.legacyOrphan) old.get(signature)?.events.push(event);
     }
     // Earlier preview builds wrote the two arrays in posting order. If history
     // was partially cleared, do not guess which identical bill survived.
@@ -163,7 +163,7 @@ const bookkeeping = (() => {
     if (bill && !bill.to) return categoryInfo(bill.kind,bill.categoryId).name;
     return movementLabels[event.kind];
   }
-  function clean(source,movements = [],positions = {},tree) {
+  function clean(source,movements = [],positions = {},tree,legacy = false) {
     const info = new Map();
     for (const node of tree?.nodes ?? []) {
       const flags = {isLiability:node.isLiability,isCash:node.id === "cash" || node.parents.includes("cash")};
@@ -206,6 +206,14 @@ const bookkeeping = (() => {
     }
     if (entries.length !== sourceRows.length) throw Error("账单数据不完整");
     validateGroups(entries);
+    // Pre-3.2 builds detached references to bills that no longer existed.
+    // Never detach a mismatched leg of an existing bill, or any new-format link.
+    if (legacy) for (const e of movements) {
+      if (e.bookId && !seen.has(e.bookId)) {
+        delete e.bookId;
+        e.legacyOrphan = true;
+      }
+    }
     const linked = movements.filter(e => e.bookId);
     linkHistory(movements,entries,legacyIds);
     if (linked.some(e => !e.bookId)) throw Error("动账与账单不一致");
@@ -562,12 +570,52 @@ const bookkeeping = (() => {
     return Error("「" + name + "」在 " + movementDate.format(at) + (debt ? " 还本超过欠款或负债超限。" : " 余额不足或超限。"));
   }
 
+  // Missing pre-upgrade movements cannot be reconstructed from bills alone.
+  // Validate the known suffix and leave older balances intact. A new clear
+  // retains signed deltas, so it does not introduce a new cutoff.
+  function historyBoundaries(active,history,list,affected) {
+    const boundary = new Map();
+    const mark = (id,at) => boundary.set(id,Math.max(at,boundary.get(id) ?? -1));
+    const keys = new Set();
+    for (const e of history) {
+      if (e.bookId) keys.add(e.bookId + "/" + (e.item || e.category));
+      if (e.legacyBalance) mark(e.category,e.at);
+    }
+    for (const row of active.cashbook.entries) for (const {id} of legs(row)) {
+      if (!keys.has(row.id + "/" + id)) mark(list.get(id)?.node.id ?? id,row.at);
+    }
+    for (const e of history) if (affected.has(e.item) && boundary.has(e.category) && list.has(e.item)) {
+      mark(list.get(e.item).node.id,boundary.get(e.category));
+    }
+    return boundary;
+  }
+
   // Work backwards from closing balances. A category move carries the
   // then-current amount, not the balance on the day a correction was entered.
-  function reviseHistory(active,oldRows,newRows,list,ids) {
+  function validateMovement(active,event) {
+    const list = accounts(active);
+    const account = list.get(event.item);
+    const id = account?.id ?? event.category;
+    reviseHistory(active,[],[],list,[id],event.at);
+  }
+
+  function reviseHistory(active,oldRows,newRows,list,ids,manualAt,restoreHidden) {
     const removed = new Set(oldRows.map(r => r.id));
     const oldLegs = new Map();
-    const timeline = active.movements.map((event,index) => {
+    const hidden = new Set((active.checks || []).map(expandCheck));
+    const history = [...hidden,...active.movements].sort(comparePosting);
+    const affected = new Set(ids);
+    const boundary = historyBoundaries(active,history,list,affected);
+    const changedAt = manualAt ?? Math.min(...oldRows.concat(newRows).map(row => row.at));
+    for (const id of affected) {
+      const node = list.get(id)?.node ?? byId[id];
+      const cutoff = boundary.get(node.id) ?? -1;
+      if (changedAt < cutoff || (changedAt === cutoff && (oldRows.length || manualAt !== undefined))) {
+        throw Error("「" + node.name + "」该时段的旧账余额无法核对，请在较晚时间记账。");
+      }
+    }
+    const frozen = new Set(history.filter(e => e.at <= (boundary.get(e.category) ?? -1)));
+    const timeline = history.map((event,index) => {
       if (!removed.has(event.bookId)) return event;
       oldLegs.set(event.bookId + "/" + event.item,{event,index});
       return null;
@@ -576,30 +624,18 @@ const bookkeeping = (() => {
       for (const {id,kind,delta} of legs(row)) {
         const key = row.id + "/" + id;
         const old = oldLegs.get(key)?.event;
-        if (!old && oldRows.some(r => r.id === row.id && legs(r).some(l => l.id === id))) continue;
         const {node,item} = list.get(id);
         const event = {category:node.id,categoryName:node.name,parents:node.parents,kind,at:row.at,
           before:0,after:delta,item:id,itemName:old?.itemName ?? item.name,itemBefore:0,itemAfter:delta,bookId:row.id};
+        if (hidden.has(old) || restoreHidden?.includes(key)) hidden.add(event);
         // Retain posting order for edits at an unchanged timestamp.
         if (old && old.at === row.at) timeline[oldLegs.get(key).index] = event;
         else timeline.push(event);
       }
     }
-    // Cleared history stays cleared. Include missing bill legs in the balance
-    // check only, so clearing the view cannot authorize a backdated overpayment.
-    const visible = timeline.filter(Boolean);
-    const keys = new Set(visible.filter(e => e.bookId).map(e => e.bookId + "/" + (e.item || e.category)));
-    const hidden = new Set();
-    const affected = new Set(ids);
-    for (const row of [...active.cashbook.entries.filter(r => !removed.has(r.id)),...newRows]) {
-      for (const {id,kind,delta} of legs(row)) {
-        if (!affected.has(id) || keys.has(row.id + "/" + id) || !list.has(id)) continue;
-        const {node,item} = list.get(id);
-        hidden.add({category:node.id,kind,at:row.at,before:0,after:delta,item:id,itemName:item.name,
-          itemBefore:0,itemAfter:delta,bookId:row.id});
-      }
-    }
-    const ordered = [...visible,...hidden].sort((a,b) => a.at - b.at);
+    // Existing postings precede new ones at the same timestamp. Keep the
+    // original slot for edits, even when the old movement was cleared.
+    const ordered = timeline.filter(Boolean).sort((a,b) => a.at - b.at);
     const categories = new Set();
     const items = new Map();
     const locations = new Map();
@@ -616,6 +652,7 @@ const bookkeeping = (() => {
     const balances = {...active.amounts};
     for (let i = ordered.length-1; i >= 0; i--) {
       const event = ordered[i];
+      if (frozen.has(event)) continue;
       let change = event.after - event.before;
       if (items.has(event.item)) {
         const after = items.get(event.item);
@@ -640,18 +677,33 @@ const bookkeeping = (() => {
       }
     }
     for (const e of ordered) {
+      if (frozen.has(e)) continue;
       if (items.has(e.item)) {
         const debt = list.get(e.item).isLiability;
-        if (!validBalance(e.itemBefore,debt) || !validBalance(e.itemAfter,debt)) throw conflict(e.itemName,e.at,debt);
+        if (!validBalance(e.itemBefore,debt) || !validBalance(e.itemAfter,debt)) throw conflict(e.itemName ?? list.get(e.item).name,e.at,debt);
       }
       const node = byId[e.category];
       if (node && categories.has(node.id) && (!validBalance(e.before,node.isLiability) ||
           !validBalance(e.after,node.isLiability))) throw conflict(node.name,e.at,node.isLiability);
     }
+    if (active.checks) {
+      ordered.forEach((e,i) => { e.order = i; });
+      active.checks = ordered.filter(e => hidden.has(e)).map(balanceCheck);
+    }
     active.movements = ordered.filter(e => !hidden.has(e));
   }
 
-  function replaceRows(active,oldRows,newRows,touched) {
+  function replaceRows(active,oldRows,newRows,touched,restoreHidden) {
+    // Metadata-only edits need no historical replay or new movement. In
+    // particular, changing a note on a pre-upgrade bill must not resurrect it.
+    if (oldRows.length === newRows.length && oldRows.every((old,i) => {
+      const row = newRows[i];
+      return old.id === row.id && old.at === row.at && old.amount === row.amount &&
+        old.kind === row.kind && old.account.id === row.account.id && old.to?.id === row.to?.id;
+    })) {
+      oldRows.forEach((old,i) => { active.cashbook.entries[active.cashbook.entries.indexOf(old)] = newRows[i]; });
+      return;
+    }
     const list = accounts(active);
     const changes = new Map();
     for (const [rows,sign] of [[oldRows,-1],[newRows,1]]) {
@@ -664,6 +716,7 @@ const bookkeeping = (() => {
       const node = account?.node ?? byId[id];
       if (!node) throw Error("原账户已删除，无法调整这笔账的余额。");
       const category = node.id;
+      if (active.legacyDeficits?.[category]) throw Error(deficitMessage(node));
       if (categoryDraftAmount(category) !== (record().amounts[category] || 0) || pendingMovements.some(e => e.category === category) ||
           (positionsDraft && JSON.stringify(positionsDraft[category] || []) !== JSON.stringify(record().positions[category] || []))) {
         throw Error("「" + node.name + "」有未保存的修改，请先到「资产管理」保存修改。");
@@ -672,7 +725,7 @@ const bookkeeping = (() => {
       active.amounts[category] = (active.amounts[category] || 0) + delta;
       touched.add(category);
     }
-    reviseHistory(active,oldRows,newRows,list,changes.keys());
+    reviseHistory(active,oldRows,newRows,list,changes.keys(),undefined,restoreHidden);
     const at = (newRows[0] ?? oldRows[0]).at;
     for (const id of changes.keys()) {
       const account = list.get(id);
@@ -722,10 +775,12 @@ const bookkeeping = (() => {
       }
       validateGroups(nextRows);
     }
+    const cleared = (active.checks || []).filter(e => oldRows.some(r => r.id === e.bookId))
+      .map(e => e.bookId + "/" + e.item);
     replaceRows(active,oldRows,nextRows,touched);
     billMatch.rememberEdit(active.cashbook,prior,entry);
     if (oldRows.some(r => r.repaymentId) || entry?.repaymentId) {
-      touched.repayment = {before:oldRows,after:nextRows};
+      touched.repayment = {before:oldRows,after:nextRows,cleared};
     }
   }
 
@@ -734,8 +789,11 @@ const bookkeeping = (() => {
     const [expected,desired] = undo ? [change.after,change.before] : [change.before,change.after];
     const rows = groupFor(active.cashbook.entries,expected[0] ?? desired[0]);
     if (JSON.stringify(rows) !== JSON.stringify(expected)) throw Error("还款已变更，无法恢复。");
-    replaceRows(active,rows,copy(desired),touched);
+    const cleared = (active.checks || []).filter(e => rows.some(r => r.id === e.bookId))
+      .map(e => e.bookId + "/" + e.item);
+    replaceRows(active,rows,copy(desired),touched,change.cleared);
     if (!save(next,true)) throw Error("保存失败，余额未变动。");
+    change.cleared = [...new Set([...change.cleared,...cleared])];
     resetCategoryDrafts(touched);
   }
 
@@ -1079,9 +1137,14 @@ const bookkeeping = (() => {
       const field = el("book-" + key);
       const isMixedUnedited = Boolean(batchEditMeta) &&
         (key === "from" ? (batchEditMeta.mixedFrom && !batchEditMeta.dirty.from) : (batchEditMeta.mixedTo && !batchEditMeta.dirty.to));
+      const original = previous || currentEditingPlan();
+      const old = key === "from" ? original?.account : original?.to;
+      const deleted = !account && validPositionId(old?.id) && !list.has(old.id);
+      const placeholder = repay ? (key === "from" ? "请选择付款资产" : "请选择收款负债") :
+        transfer ? (key === "from" ? "请选择转出账户" : "请选择转入资产") :
+        kind === "expense" ? "请选择付款账户" : "请选择具体资产";
       field.textContent = isMixedUnedited ? "各不相同（保留原账户）" :
-        !id ? "请选择具体资产" : account ? account.name : "原账户已删除";
-      const old = key === "from" ? previous?.account : previous?.to;
+        deleted ? "原账户已删除" : account ? account.name : placeholder;
       if (!isMixedUnedited && (account || (!id && isCategoryId(old?.id)))) {
         const small = document.createElement("small");
         small.textContent = account ? account.group + " · " + money(account.balance) : "旧账使用了分类「" + old.name + "」，请改选资产项目";
@@ -1194,6 +1257,7 @@ const bookkeeping = (() => {
     return Boolean(plan) && planStatus(plan) === "ended_locked";
   }
   function openBatchEditBills(rows) {
+    setInterest(false);
     if (!rows || !rows.length) return;
     el("toast").hidden = true;
     origin = "dcaPlans";
@@ -1237,6 +1301,7 @@ const bookkeeping = (() => {
     showPage("book");
   }
   function openEditPlan(plan) {
+    setInterest(false);
     if (!plan) return;
     const live = (record().cashbook.plans || []).find(p => p.id === plan.id) || plan;
     el("toast").hidden = true;
@@ -1280,6 +1345,7 @@ const bookkeeping = (() => {
     showPage("book");
   }
   function openRestartPlan(plan) {
+    setInterest(false);
     if (!plan) return;
     el("toast").hidden = true;
     origin = "dcaPlans";
@@ -1320,6 +1386,7 @@ const bookkeeping = (() => {
     if (!validFrom || !validTo) notify("原定投账户已失效，请重新选择账户");
   }
   function openNewDca() {
+    setInterest(false);
     el("toast").hidden = true;
     if (page !== "book") { origin = page; originScroll = window.scrollY; }
     previous = null;
@@ -1403,6 +1470,7 @@ const bookkeeping = (() => {
     if (!row && !group) el("book-amount").focus({preventScroll:true});
   }
   function leaveEntry() {
+    setInterest(false);
     const wasPlan = Boolean(editingPlanId) || Boolean(batchEditingBills);
     editingPlanId = null;
     editingPlanSnap = null;
@@ -1496,10 +1564,13 @@ const bookkeeping = (() => {
       if (interest === null || interest + amount > maxAmount) throw Error("请填写有效利息，最多两位小数，本息合计不能超限。");
       if (!transfer && !category) throw Error("请选择" + kinds[kind] + "分类。");
       const list = accounts(record());
+      if (previous && [previous.account,previous.to].some(a => validPositionId(a?.id) && !list.has(a.id))) {
+        throw Error("原账户已删除，无法调整这笔账的余额。");
+      }
       function snapshot(id,old) {
-        if (!validPositionId(id)) throw Error(transfer ? "请为转出和转入账户分别选择具体资产。" : "请选择具体资产作为记账账户。");
+        if (!validPositionId(id) || !list.has(id)) throw Error(repay ? "请选择付款资产和收款负债。" :
+          transfer ? "请选择转出账户和转入资产。" : "请选择记账账户。");
         if (old && old.id === id && list.has(id)) return {...old};
-        if (!list.has(id)) throw Error("请选择" + (kind === "transfer" ? "转出和转入" : "") + "账户。");
         return accountSnapshot(list.get(id));
       }
       const account = snapshot(from,previous?.account);
@@ -2078,7 +2149,7 @@ const bookkeeping = (() => {
     const account = picking === "from" || picking === "to";
     let scrollTarget;
     const scopedNode = picking === "from" && focusGroup && byId[focusGroup] ? byId[focusGroup] : null;
-    el("book-picker-title").textContent = scopedNode ? "选择「" + scopedNode.name + "」下的资产" :
+    el("book-picker-title").textContent = scopedNode ? "选择「" + scopedNode.name + "」下的账户" :
       account ? "选择" + (kind !== "transfer" && kind !== "repay" ? "" : picking === "from" ? "转出" : "转入") +
       "账户" : picking === "delete" ? "删除这笔账？" : "选择" + kinds[kind] + "分类";
     el("book-hint").hidden = !account;
@@ -2935,8 +3006,9 @@ const bookkeeping = (() => {
         if (plan.lastError !== msg) { plan.lastError = msg; changed = true; }
         break;
       }
-      if (src.balance < plan.amount) {
-        const msg = "转出账户余额不足";
+      const deficit = [src.node,dst.node].find(node => active.legacyDeficits?.[node.id]);
+      if (deficit || src.balance < plan.amount) {
+        const msg = deficit ? deficitMessage(deficit) : "转出账户余额不足";
         if (plan.lastError !== msg) { plan.lastError = msg; changed = true; }
         break;
       }
@@ -3566,7 +3638,7 @@ const bookkeeping = (() => {
       renderDtCalendar();
     });
   }
-  return {clean,bind,monthly,replayRepayment,renderSummary,runDuePlans,back,openFor,validBillId,movementTitle,
+  return {clean,bind,monthly,replayRepayment,validateMovement,renderSummary,runDuePlans,back,openFor,validBillId,movementTitle,
     editBill:row => openEntry(row),deleteBill:row => {
       const pid = row?.planId || null;
       const next = copy(state), active = next[state.mode], touched = new Set();

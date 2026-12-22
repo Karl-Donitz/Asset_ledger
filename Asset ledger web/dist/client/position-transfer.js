@@ -106,6 +106,7 @@ function commitTransfers(moves, additions = []) {
   active.movements.push(...copy(pendingMovements.filter(event => scope.has(event.category))));
   for (const id of scope) {
     if (!catalog.byId[id]) throw Error("找不到来源或目标分类。");
+    if (active.legacyDeficits?.[id]) throw Error(deficitMessage(catalog.byId[id]));
     const before = categoryDraftAmount(id);
     if (before === null) throw Error("请先修正来源或目标分类的未保存金额。");
     const tracked = trackedAmounts.get(id) ?? (active.amounts[id] || 0);

@@ -35,7 +35,11 @@ function validBalance(amount,isLiability) {
   return Number.isSafeInteger(amount) && Math.abs(amount) <= maxAmount && (isLiability ? amount <= 0 : amount >= 0);
 }
 
-function cleanAssetDetails(source, catalog, amounts) {
+function deficitMessage(node) {
+  return "「" + node.name + "」旧账未分配金额为负，请在资产明细中核对并修改未分配金额。";
+}
+
+function cleanAssetDetails(source, catalog, amounts, legacy) {
   const positions = {};
   const ids = new Set();
   for (const [id,items] of Object.entries(source?.positions || {})) {
@@ -64,7 +68,6 @@ function cleanAssetDetails(source, catalog, amounts) {
     if (!clean.length) continue;
     positions[node.id] = clean;
     if (!Object.hasOwn(amounts,node.id)) amounts[node.id] = total;
-    if (!validBalance(amounts[node.id] - total,node.isLiability)) throw Error("未分配余额无效");
   }
   const movements = [];
   if (Array.isArray(source?.movements)) {
@@ -76,7 +79,10 @@ function cleanAssetDetails(source, catalog, amounts) {
           !validHistoryAmount(entry.before,true) || !validHistoryAmount(entry.after,true)) continue;
       const node = catalog.byId[id];
       const debt = node?.isLiability ?? (id === liabilityRoot.id || entry.parents?.includes?.(liabilityRoot.id));
-      if (!validBalance(entry.before,debt) || !validBalance(entry.after,debt)) throw Error("历史余额无效");
+      const negative = !validBalance(entry.before,debt) || !validBalance(entry.after,debt);
+      if (negative && (debt || (!legacy && !(source.ledgerRevision === 2 && entry.legacyBalance === true)))) {
+        throw Error("历史余额无效");
+      }
       const categoryName = positionName(entry.categoryName).slice(0,24) || node?.name;
       if (!categoryName) continue;
       const movement = {
@@ -84,6 +90,8 @@ function cleanAssetDetails(source, catalog, amounts) {
           [...new Set(entry.parents.filter(isCategoryId))] : []),
         kind:entry.kind,at:entry.at,before:entry.before,after:entry.after
       };
+      if (negative) movement.legacyBalance = true;
+      if (Number.isSafeInteger(entry.order) && entry.order >= 0) movement.order = entry.order;
       if (validPositionId(entry.item)) {
         if (!validBalance(entry.itemBefore,debt) || !validBalance(entry.itemAfter,debt)) throw Error("项目历史余额无效");
         const name = positionName(entry.itemName);
@@ -92,6 +100,7 @@ function cleanAssetDetails(source, catalog, amounts) {
         });
       }
       if (entry.kind.startsWith("book") && bookkeeping.validBillId(entry.bookId)) movement.bookId = entry.bookId;
+      if (!movement.bookId && entry.legacyOrphan === true && entry.kind.startsWith("book")) movement.legacyOrphan = true;
       movements.push(movement);
     }
   }
@@ -129,6 +138,7 @@ function trackMovement(category, after, kind, item, beforeItem = 0) {
     category,categoryName:byId[category].name,parents:byId[category].parents,
     kind,at:Date.now(),before,after
   };
+  if (before < 0 && record().legacyDeficits?.[category]) event.legacyBalance = true;
   if (item) Object.assign(event,{item:item.id,itemName:item.name,itemBefore:beforeItem,itemAfter:item.amount});
   pendingMovements.push(event);
   trackedAmounts.set(category,after);
@@ -145,7 +155,8 @@ function pruneCategoryDetails(ids, active) {
     const before = active.amounts[id] || 0;
     if (before) active.movements.push({
       category:id,categoryName:byId[id].name,parents:byId[id].parents,
-      kind:"deleteCategory",at:Date.now(),before,after:0
+      kind:"deleteCategory",at:Date.now(),before,after:0,
+      ...(active.legacyDeficits?.[id] ? {legacyBalance:true} : {})
     });
     delete active.positions[id];
   }
@@ -318,7 +329,8 @@ function applyPositionDialog() {
     (debt ? -1 : 1) * Math.min(magnitude,Math.abs((current ?? 0) - positionTotal(category))) : 0;
   const nextTotal = (current ?? 0) + amount - oldAmount - allocation;
   let message = "";
-  if (current === null) message = "请先回到「资产管理」撤销无效修改。";
+  if (record().legacyDeficits?.[category]) message = deficitMessage(byId[category]);
+  else if (current === null) message = "请先回到「资产管理」撤销无效修改。";
   else if (!name || name.length > 64) message = "请输入 1 到 64 个字符的资产名称。";
   else if (activePositions(category).some(entry => entry.id !== item?.id && positionKey(entry.name) === positionKey(name))) {
     message = "这个分类下已有同名资产。";
@@ -404,7 +416,7 @@ function openClearDialog(target, trigger) {
   const scope = target === "history" ? movementHistory.scope : byId[detailsCategory].name;
   const messages = {
     funds:["清除分类内所有资金","将「" + scope + "」及下级分类的所有资金归零，包括未分配金额，并放弃范围内未保存的金额修改。已保存的资产项目和原有动账记录会保留。"],
-    history:["清空动账记录","将删除「" + scope + "」当前显示的全部动账记录。月账单和资产余额会保留。"],
+    history:["清空动账记录","将删除「" + scope + "」当前显示的全部动账记录。月账单和资产余额会保留，系统仅保留重算余额所需的校验数据。"],
     archive:["清空已删除项目","将永久移除「" + scope + "」及下级分类中已删除的资产项目。其已保存的动账记录仍可从分类历史查看。"]
   };
   el("clear-confirm").textContent = "确认清空";
@@ -420,6 +432,7 @@ function clearCategoryFunds(active, categories) {
   for (const node of categories) {
     let current = active.amounts[node.id] || 0;
     const event = {category:node.id,categoryName:node.name,parents:node.parents,kind:"clearFunds",at};
+    if (active.legacyDeficits?.[node.id]) event.legacyBalance = true;
     for (const item of active.positions[node.id] ?? []) {
       if (item.archived || !item.amount) continue;
       active.movements.push({...event,before:current,after:current - item.amount,
@@ -450,7 +463,7 @@ function confirmClear() {
   const categories = target === "history" ? [] : detailCategories();
   const ids = new Set(categories.map(node => node.id));
   if (target === "funds") clearCategoryFunds(active,categories);
-  else if (target === "history") active.movements = active.movements.filter(event => !matchesMovementHistory(event));
+  else if (target === "history") clearVisibleHistory(active);
   else removeArchivedPositions(active.positions,ids);
   if (!save(next,true)) {
     el("clear-error").textContent = "清空失败，请重试。";
@@ -590,7 +603,7 @@ function planAssetImport(rows, add) {
   const plan = [];
   for (const [id, items] of groups) {
     const start = categoryDraftAmount(id);
-    if (start === null) return {invalid:id};
+    if (start === null || record().legacyDeficits?.[id]) return {invalid:id};
     const originalItems = activePositions(id,positions);
     let unassigned = start - positionTotal(id,positions);
     const changes = new Map();

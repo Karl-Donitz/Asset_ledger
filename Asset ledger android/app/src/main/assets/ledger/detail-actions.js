@@ -54,6 +54,12 @@ function openBatchDelete() {
 
 function deleteSelectedPositions() {
   const selected = selectedPositions();
+  const deficit = selected.find(({source}) => record().legacyDeficits?.[source]);
+  if (deficit) {
+    el("clear-error").textContent = deficitMessage(byId[deficit.source]);
+    el("clear-error").hidden = false;
+    return;
+  }
   if (!selected.length || selected.some(({source,item}) => !item || categoryDraftAmount(source) === null)) {
     el("clear-error").textContent = "请先核对所选资产及其分类金额。";
     el("clear-error").hidden = false;
@@ -75,6 +81,7 @@ function renderRemainderFields(container, transfer) {
   const fields = [];
   for (const node of detailCategories()) {
     const available = categoryDraftAmount(node.id) - positionTotal(node.id);
+    const deficit = record().legacyDeficits?.[node.id];
     if (transfer && !available) continue;
     const path = [...node.parents].reverse().concat(node.id);
     const name = path.slice(path.indexOf(detailsCategory)).map(id => byId[id].name).join(" / ") +
@@ -82,7 +89,8 @@ function renderRemainderFields(container, transfer) {
     fields.push('<label class="field"><span>' + escapeHtml(name) + '<small>' +
       (transfer ? "可转 " : "当前 ") + money(available) + '</small></span>' +
       '<input data-remainder="' + node.id + '" inputmode="decimal" maxlength="18" autocomplete="off" value="' +
-       (Math.abs(available) / 100).toFixed(2) + '"></label>');
+       (deficit ? "" : (Math.abs(available) / 100).toFixed(2)) + '"' +
+       (deficit ? ' placeholder="核对后填写"' : '') + '></label>');
   }
   container.innerHTML = fields.join("");
 }
@@ -98,6 +106,15 @@ function readRemainderFields(container, transfer) {
     const allocated = positionTotal(source);
     const available = current - allocated;
     let message;
+    if (record().legacyDeficits?.[source]) {
+      if (transfer && !input.value.trim()) continue;
+      if (transfer) throw Error(deficitMessage(byId[source]));
+      // Leaving an old deficit blank preserves it when editing sibling categories.
+      if (!input.value.trim()) {
+        changes.push({source,amount:available,available,current});
+        continue;
+      }
+    }
     if (current === null) message = "请先修正分类金额。";
     else if (!validBalance(amount,debt)) message = "请填写非负金额，最多两位小数。";
     else if (transfer && Math.abs(amount) > Math.abs(available)) message = "转出金额不能超过本级未分配余额。";

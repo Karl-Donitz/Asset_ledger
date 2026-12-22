@@ -27,7 +27,7 @@ async function ledger(t,mobile = false) {
       const personal = cleanRecord({amounts:{cash:bank*100,liability:debt*100,growth:stock*100},positions:{
         cash:[demoPosition(1,"银行卡",bank*100)],growth:[demoPosition(2,"南京高科",stock*100)],
         liability:[demoPosition(3,"花呗",debt*100),demoPosition(4,"信用卡",0)]
-      },cashbook:{last:{from:demoPosition(1).id,categories:{expense:"snacks"}}}});
+      },cashbook:{last:{from:demoPosition(1).id,categories:{expense:"snacks",income:"salary"}}}});
       save({...state,mode:"personal",personal},true);
       resetAmountEdits();
       clearDetailDrafts();
@@ -382,4 +382,249 @@ test("新建项目同分钟还款、固定额度保存和重载，普通仓位�
   await p.reload();
   assert.deepEqual(await p.evaluate(() => [record().positions.liability.at(-1).amount,record().limits.liability.fixed,
     record().amounts.cash,record().movements.length,canUseCurrentBase("cash",byId.liability)]),[0,25000,950000,3,false]);
+});
+
+for (const mobile of [false,true]) test((mobile ? "Android" : "Web")+" 清空后保留调账差额、同刻顺序和超还校验",async t => {
+  const p = await ledger(t,mobile);
+  const results = await p.evaluate(() => {
+    const clear = (category = null) => {
+      openMovementHistory(category,null,null);
+      el("history-clear").click();
+      el("clear-confirm").click();
+      backFromMovementHistory();
+      const reloaded = load();
+      if (reloaded.mode !== "personal") throw Error("无法重载");
+      save(reloaded,true);
+    };
+    const edit = (category,id,amount) => {
+      openAssetDetails(category);
+      openPositionDialog("edit",category,demoPosition(id).id,el("detail-add"));
+      el("position-value").value = amount;
+      el("position-submit").click();
+      backFromAssetDetails();
+    };
+    const results = [];
+    const later = "2026-07-16T09:00";
+    setup(0);
+    results.push(enter("income",1,null,1000));
+    edit("cash",1,200);
+    clear();
+    results.push(enter("expense",1,null,10,null,later),record().amounts.cash,record().movements.length);
+    setup();
+    results.push(enter("expense",3,null,1000),enter("repay",1,3,800,null,"2026-07-06T10:00"));
+    edit("liability",3,100);
+    clear("liability");
+    results.push(enter("expense",3,null,50,null,later),record().amounts.liability,record().movements.length);
+    setup(0);
+    results.push(enter("income",1,null,5000));
+    clear();
+    results.push(enter("expense",1,null,3000));
+    clear();
+    bookkeeping.editBill(record().cashbook.entries[0]);
+    el("book-note").value = "仅改备注";
+    el("book-form").requestSubmit();
+    results.push(el("book-error").textContent,record().cashbook.entries[0].note,record().amounts.cash,record().movements.length);
+    setup();
+    enter("expense",3,null,30);
+    enter("repay",1,3,30,null,"2026-07-06T10:00");
+    edit("liability",3,40);
+    clear();
+    const raw = localStorage.getItem(storageKey);
+    try { bookkeeping.deleteBill(record().cashbook.entries[0]); }
+    catch (e) { results.push(e.message.includes("花呗"),raw === localStorage.getItem(storageKey)); }
+    return results;
+  });
+  assert.deepEqual(results,["","",19000,1,"","","",-15000,2,"","","","仅改备注",200000,0,true,true]);
+});
+
+test("旧账载入、备份与核对，正常操作无迁移提示，旧异常不能污染新账",async t => {
+  const p = await ledger(t);
+  p.on("dialog",d => d.accept());
+  const result = await p.evaluate(async () => {
+    const old = {amounts:{cash:10000,growth:5000},limits:{},cashbook:{entries:[]},
+      positions:{cash:[demoPosition(1,"银行卡",10000)],growth:[demoPosition(2,"股票",7000)]},
+      movements:[{category:"cash",kind:"bookExpense",at:100,before:0,after:-5000},
+        {category:"cash",kind:"bookIncome",at:200,before:-5000,after:10000,bookId:demoBillId(9)}]};
+    const original = {mode:"personal",demo:{amounts:{},limits:{}},personal:old};
+    localStorage.setItem(storageKey,JSON.stringify(original));
+    const migrated = load();
+    const out = [migrated.mode,migrated.personal.movements.length,!!migrated.personal.movements[1]?.bookId];
+    const backup = state => new File([JSON.stringify({format:"asset-ledger",version:1,state})],"ledger.json");
+    await importLedgerBackup(backup(original));
+    const notices = [];
+    const originalNotify = notify;
+    notify = msg => { notices.push(msg); originalNotify(msg); };
+    showPage("assets");
+    openAssetDetails("cash");
+    backFromAssetDetails();
+    out.push(notices.length,record().amounts.growth,positionTotal("growth"));
+    record().cashbook.last = {from:demoPosition(1).id,categories:{expense:"snacks"}};
+    out.push(enter("expense",1,null,10),record().amounts.cash,notices.filter(s=>!s.startsWith("已记录支出")).length);
+    await importLedgerBackup(backup(load()));
+    out.push(record().amounts.cash,record().amounts.growth);
+    out.push(enter("expense",2,null,1).includes("未分配"),record().amounts.growth);
+    bookkeeping.back();
+    openAssetDetails("growth");
+    el("remainder-edit").click();
+    const field = el("remainder-first");
+    out.push(field.value,el("remainder-submit").disabled);
+    field.value = "0";
+    field.dispatchEvent(new Event("input",{bubbles:true}));
+    el("remainder-submit").click();
+    const r = load().personal;
+    out.push(r.amounts.growth,!!r.legacyDeficits,r.cashbook.entries.length);
+    for (const bad of [ {...r,amounts:{...r.amounts,cash:-1}}, {...r,amounts:{...r.amounts,liability:1}},
+        {...r,movements:[{...r.movements[1],bookId:demoBillId(5)}]} ]) {
+      try { cleanRecord(bad); out.push(false); } catch { out.push(true); }
+    }
+    return out;
+  });
+  assert.deepEqual(result,["personal",2,false,0,5000,7000,"",9000,0,9000,5000,true,5000,"",true,7000,false,1,true,true,true]);
+  await p.reload();
+  assert.deepEqual(await p.evaluate(()=>[state.mode,record().amounts.cash,el("toast").hidden]),["personal",9000,true]);
+});
+
+test("旧负分类金额须手动核对，修正后可重载并正常记账",async t => {
+  const p = await ledger(t);
+  const actual = await p.evaluate(() => {
+    const personal = cleanRecord({amounts:{cash:-5000},limits:{},cashbook:{entries:[]}});
+    save({...state,mode:"personal",personal},true);
+    openAssetDetails("cash");
+    el("remainder-edit").click();
+    const field = el("remainder-first");
+    const initial = [field.value,el("remainder-submit").disabled,record().amounts.cash];
+    field.value = "20.00";
+    field.dispatchEvent(new Event("input",{bubbles:true}));
+    el("remainder-submit").click();
+    const restored = load().personal;
+    return [...initial,restored.amounts.cash,restored.movements[0].before,restored.cashbook.entries.length];
+  });
+  assert.deepEqual(actual,["",true,-5000,2000,-5000,0]);
+});
+
+test("退出带息还款再从定投进入，利息清空，原还款保留，已删账户有明确提示",async t => {
+  const p = await ledger(t);
+  assert.deepEqual(await p.evaluate(() => {
+    setup(10000,-3500);
+    enter("repay",1,3,3500,1500);
+    const inspectForm = () => [el("interest-toggle").getAttribute("aria-checked"),el("book-interest").value];
+    bookkeeping.editBill(record().cashbook.entries[1]);
+    const out = [inspectForm()];
+    bookkeeping.back();
+    el("dca-plans-add").click();
+    document.querySelector('[data-kind="repay"]').click();
+    out.push(inspectForm());
+    bookkeeping.back();
+    openAssetDetails("liability");
+    openPositionDialog("delete","liability",demoPosition(3).id,el("detail-add"));
+    el("position-submit").click();
+    saveDetailCategories(new Set(["liability"]));
+    backFromAssetDetails();
+    bookkeeping.editBill(record().cashbook.entries[0]);
+    out.push(inspectForm(),el("book-to").textContent);
+    el("book-form").requestSubmit();
+    out.push(el("book-error").textContent.includes("原账户已删除"),record().amounts.cash);
+    return out;
+  }),[["true","1500.00"],["false",""],["true","1500.00"],"原账户已删除",true,500000]);
+});
+
+test("正负最大金额从未分配划入、撤销、重做，不越界或丢动账",async t => {
+  const p = await ledger(t);
+  const result = await p.evaluate(() => ["cash","liability"].map(category => {
+    setup(0);
+    const debt = category === "liability";
+    record().amounts[category] = debt ? -maxAmount : maxAmount;
+    openAssetDetails(category);
+    el("detail-add").click();
+    el("position-name").value = "测试";
+    el("position-value").value = "100";
+    el("position-submit").click();
+    el("detail-undo").click();
+    const undo = load().personal.movements.length;
+    el("detail-redo").click();
+    const r = load().personal;
+    return [undo,r.movements.length,r.movements.every(e=>validBalance(e.before,debt)&&validBalance(e.after,debt)),
+      r.amounts[category]===record().amounts[category]];
+  }));
+  assert.deepEqual(result,[[3,5,true,true],[3,5,true,true]]);
+});
+
+test("旧版已清空的账单允许改备注及正常续记，拦截无法还原的旧金额调整",async t => {
+  const p = await ledger(t);
+  const results = await p.evaluate(() => {
+    const bank = demoPosition(1,"银行卡",20000);
+    const personal = cleanRecord({positions:{cash:[bank]},amounts:{cash:20000},limits:{},
+      cashbook:{entries:[{id:demoBillId(7),kind:"income",categoryId:"salary",amount:100000,
+        account:{id:bank.id,name:bank.name},at:Date.parse("2026-07-01T10:00:00+08:00")}],
+        last:{from:bank.id,categories:{expense:"snacks"}}},movements:[]});
+    save({...state,mode:"personal",personal},true);
+    bookkeeping.editBill(record().cashbook.entries[0]);
+    el("book-note").value = "核对完成";
+    el("book-form").requestSubmit();
+    const out = [record().cashbook.entries[0].note,record().movements.length,enter("expense",1,null,10)];
+    const raw = localStorage.getItem(storageKey);
+    try { bookkeeping.deleteBill(record().cashbook.entries[0]); }
+    catch (e) { out.push(e.message.includes("无法核对"),raw === localStorage.getItem(storageKey)); }
+    return [...out,record().amounts.cash];
+  });
+  assert.deepEqual(results,["核对完成",0,"",true,true,19000]);
+});
+
+test("部分清空后恢复备份、改期、删除及撤销，不复活动账或丢归类记录",async t => {
+  const p = await ledger(t);
+  p.on("dialog",d => d.accept());
+  const result = await p.evaluate(async () => {
+    setup(2000,-500);
+    enter("repay",1,3,200,10);
+    const target = {...makeCategory("房贷","liability",[]),isLiability:true};
+    commitTransfers([{source:"liability",target:target.id,itemId:demoPosition(3).id}],[target]);
+    openMovementHistory("liability",null,null);
+    el("history-clear").click();
+    el("clear-confirm").click();
+    const out = [record().movements.length,record().checks.length,visibleMovements().length];
+    if (movementCsv(visibleMovements()).includes(record().cashbook.entries[0].id)) throw Error("清空后 CSV 残留");
+    const bad = copy(record());
+    bad.checks.find(e=>e.bookId).delta++;
+    let rejected = false;
+    try { cleanRecord(bad); } catch { rejected = true; }
+    if (!rejected) throw Error("已清空账单关联损坏仍可恢复");
+    const file = new File([JSON.stringify({format:"asset-ledger",version:1,state})],"ledger.json");
+    await importLedgerBackup(file);
+    bookkeeping.editBill(record().cashbook.entries[0]);
+    el("book-amount").value = "300";
+    el("book-date").value = "2026-07-04T09:00";
+    el("book-form").requestSubmit();
+    out.push(el("book-error").textContent,record().amounts[target.id],record().movements.length);
+    bookkeeping.deleteBill(record().cashbook.entries[0]);
+    out.push(record().amounts[target.id],record().movements.length);
+    replayAmountEdit(true);
+    const restored = load().personal;
+    out.push(restored.amounts[target.id],restored.movements.length,restored.checks.length,
+      restored.checks.every(e => !e.itemName && !e.note && !e.categoryName));
+    return out;
+  });
+  assert.deepEqual(result,[2,3,0,"",-20000,2,-50000,0,-20000,2,3,true]);
+});
+
+test("旧带息账单退出后长按已结束定投，重新开始定投再改为还款",async t=>{
+  const p=await ledger(t);
+  await p.evaluate(()=>{bookkeeping.editBill(record().cashbook.entries.find(e=>e.repaymentId&&e.kind==="expense"));});
+  assert.equal(await p.getAttribute("#interest-toggle","aria-checked"),"true");
+  await p.tap("#book-page [data-book-back]");
+  await p.tap("#book-banner");
+  await p.tap("[data-open-dca-plans]:visible");
+  const card=p.locator('.dca-plan-card').filter({hasText:"已结束"}).first();
+  await card.scrollIntoViewIfNeeded();
+  const box=await card.boundingBox();
+  await p.mouse.move(box.x+box.width/2,box.y+box.height/2);
+  await p.mouse.down();
+  await p.locator('[data-card-action=toggle]').waitFor({state:"visible"});
+  await p.mouse.up();
+  await p.waitForTimeout(550);
+  await p.tap('[data-card-action=toggle]');
+  await p.waitForTimeout(550);
+  assert.equal(await p.innerText("#book-title"),"重新开始定投");
+  await p.tap("[data-kind=repay]");
+  assert.equal(await p.getAttribute("#interest-toggle","aria-checked"),"false");
+  assert.equal(await p.inputValue("#book-interest"),"");
 });

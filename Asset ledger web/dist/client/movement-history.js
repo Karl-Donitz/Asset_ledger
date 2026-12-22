@@ -1,3 +1,43 @@
+// A cleared movement no longer has display data. Keep only the changes needed
+// to replay balances, including the original order when timestamps coincide.
+function comparePosting(a,b) {
+  return a.at - b.at || (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER);
+}
+
+function balanceCheck(e) {
+  const result = {category:e.category,at:e.at,order:e.order,delta:e.after-e.before};
+  if (e.item) Object.assign(result,{item:e.item,itemDelta:e.itemAfter-e.itemBefore});
+  if (e.bookId) Object.assign(result,{bookId:e.bookId,kind:e.kind});
+  else if (isTransferMovement(e)) result.kind = e.kind;
+  if (e.legacyBalance) result.legacyBalance = true;
+  return result;
+}
+
+function expandCheck(check) {
+  const {category,at,order,delta,item,itemDelta,bookId,kind,legacyBalance} = check;
+  if (!isCategoryId(category) || !Number.isSafeInteger(at) || at < 0 || at > 8640000000000000 ||
+      !Number.isSafeInteger(order) || order < 0 || !Number.isSafeInteger(delta) ||
+      Math.abs(delta) > (legacyBalance === true ? 2 * maxAmount : maxAmount) ||
+      (item !== undefined && (!validPositionId(item) || !validHistoryAmount(itemDelta,true))) ||
+      (bookId !== undefined ? !bookkeeping.validBillId(bookId) || !["bookIncome","bookExpense","bookIn","bookOut"].includes(kind) :
+        kind !== undefined && !isTransferMovement(check))) throw Error("余额校验数据无效");
+  return {category,at,order,kind:kind || "edit",before:0,after:delta,
+    ...(item ? {item,itemBefore:0,itemAfter:itemDelta} : {}),...(bookId ? {bookId} : {}),
+    ...(legacyBalance === true ? {legacyBalance:true} : {})};
+}
+
+function clearVisibleHistory(active, matches = matchesMovementHistory) {
+  const hidden = new Set((active.checks || []).map(expandCheck));
+  const timeline = [...hidden,...active.movements].sort(comparePosting);
+  active.checks = [];
+  active.movements = [];
+  timeline.forEach((event,index) => {
+    event.order = index;
+    if (hidden.has(event) || matches(event)) active.checks.push(balanceCheck(event));
+    else active.movements.push(event);
+  });
+}
+
 let movementHistory = null;
 let openHistoryRow = null;
 let historyGesture = null;
@@ -155,6 +195,7 @@ function openMovementAction(row, button) {
   movementAction = {index,deleting};
   el("movement-title").textContent = deleting ? "删除动账记录" : "编辑动账金额";
   el("movement-context").textContent = [event.categoryName,event.itemName,bookkeeping.movementTitle(event,bill)].filter(Boolean).join(" · ");
+  if (event.legacyOrphan) el("movement-context").textContent += " · 旧账单已缺失，仅调整此动账和余额";
   el("movement-value-field").hidden = deleting;
   el("movement-delete-copy").hidden = !deleting;
   el("movement-delete-copy").textContent = bill?.repaymentId ? "确认删除整笔还款？将同时删除关联本金、利息和动账，并恢复余额。" : bill ?
@@ -222,11 +263,14 @@ function updateMovement(index, delta, deleting) {
   const event = active.movements[index];
   if (isTransferMovement(event)) {
     if (!deleting) throw Error("请在资产项目页转移资产。");
-    active.movements.splice(index,1);
+    // Deleting a transfer from the history view must not erase its location change.
+    clearVisibleHistory(active,entry => entry === event);
     if (!save(next,true)) throw Error("保存失败，请重试。");
     return;
   }
   const {category,item} = event;
+  if (active.legacyDeficits?.[category]) throw Error(deficitMessage(byId[category]));
+  if (event.legacyBalance) throw Error("旧版历史余额为负，请在资产明细核对当前金额。");
   const [before,after] = movementAmounts(event);
   const previousDelta = after - before;
   const previousCategoryDelta = event.after - event.before;
@@ -237,7 +281,8 @@ function updateMovement(index, delta, deleting) {
   const itemChange = item ? delta - previousDelta : 0;
   const categoryChange = delta - allocation - previousCategoryDelta;
   if (itemChange && (Object.entries(active.positions).some(([id,entries]) => id !== category && entries.some(entry => entry.id === item)) ||
-      active.movements.slice(index + 1).some(entry => entry.item === item && isTransferMovement(entry)))) {
+      active.movements.slice(index + 1).some(entry => entry.item === item && isTransferMovement(entry)) ||
+      active.checks?.some(e => e.item === item && isTransferMovement(e) && comparePosting(e,event) > 0))) {
     throw Error("这笔记录之后资产已转移。请在资产项目页更正当前金额。");
   }
 
@@ -262,6 +307,7 @@ function updateMovement(index, delta, deleting) {
       throw Error("调整后分类金额不足以覆盖具体资产，或超过可录入上限。");
     }
     active.amounts[category] = newAmount;
+    bookkeeping.validateMovement(active,event);
     if (positionsDraft) {
       correctedPositionsDraft = copy(positionsDraft);
       shiftPosition(correctedPositionsDraft,category,item,itemChange);
