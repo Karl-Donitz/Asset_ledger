@@ -9,8 +9,8 @@ android {
         applicationId 'app.assetledger.wallet'
         minSdk 24
         targetSdk 35
-        versionCode 46
-        versionName '3.1.8.3'
+        versionCode 47
+        versionName '3.2.0'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_1_8
