@@ -1,0 +1,471 @@
+// Run offline with Node 22+, Playwright and Chromium: node --test tests/period-cards.cjs
+const {test,before,after} = require("node:test");
+const assert = require("node:assert/strict");
+const {readFileSync} = require("node:fs");
+const {join} = require("node:path");
+const {chromium} = require("playwright");
+
+let browser;
+before(async () => { browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH}); });
+after(async () => browser?.close());
+
+async function openDash(t,width = 390,height = 844,fixedIso = "2026-12-26T10:30:00+08:00") {
+  const page = await browser.newPage({
+    viewport:{width,height}, hasTouch:true, isMobile:true, timezoneId:"Asia/Shanghai", reducedMotion:"no-preference"
+  });
+  t.after(() => page.close());
+  page.setDefaultTimeout(10000);
+  await page.route("**/*",route => {
+    const url = new URL(route.request().url());
+    if (url.host !== "ledger.test" || !/^\/[\w.-]+\.(js|mjs|html)$/.test(url.pathname)) return route.abort();
+    return route.fulfill({
+      body:readFileSync(join(__dirname,"../Asset ledger web/dist/client",url.pathname)),
+      contentType:url.pathname.endsWith(".html") ? "text/html; charset=utf-8" : "text/javascript"
+    });
+  });
+  await page.clock.setFixedTime(new Date(fixedIso));
+  const errors = [];
+  page.on("pageerror",err => errors.push(err.message));
+  t.after(() => assert.deepEqual(errors,[]));
+  await page.goto("https://ledger.test/index.html");
+  await page.waitForTimeout(200);
+  return page;
+}
+
+test("卡片位于本月收支统计与资产分布之间，四等分 2:1:1 切换平滑且屏蔽安卓点击蓝框", async t => {
+  const p = await openDash(t,390,844);
+  const geom = await p.evaluate(() => {
+    const banner = el("book-banner").getBoundingClientRect();
+    const row = el("book-period-row").getBoundingClientRect();
+    const dist = document.querySelector("#dashboard .distribution").getBoundingClientRect();
+    const cards = [...el("book-period-row").querySelectorAll(".bk-period-card")];
+    return {
+      orderOk:banner.bottom < row.top && row.bottom < dist.top,
+      titles:cards.map(c => c.querySelector(".bk-period-title").textContent),
+      selected:cards.map(c => c.getAttribute("aria-selected")),
+      widths:cards.map(c => c.getBoundingClientRect().width),
+      tapHighlights:cards.map(c => getComputedStyle(c).webkitTapHighlightColor),
+      userSelects:cards.map(c => getComputedStyle(c).userSelect)
+    };
+  });
+  assert.equal(geom.orderOk,true);
+  assert.deepEqual(geom.titles,["12月26日","第52周","2026年"]);
+  assert.deepEqual(geom.selected,["true","false","false"]);
+  assert.ok(Math.abs(geom.widths[0] / geom.widths[1] - 2) < 0.08,"initial 2:1:1 ratio");
+  assert.ok(Math.abs(geom.widths[1] - geom.widths[2]) < 1,"collapsed equal width");
+  assert.deepEqual(geom.tapHighlights,["rgba(0, 0, 0, 0)","rgba(0, 0, 0, 0)","rgba(0, 0, 0, 0)"]);
+  assert.deepEqual(geom.userSelects,["none","none","none"]);
+
+  // Tap week -> 1:2:1
+  await p.tap('.bk-period-card[data-period="week"]');
+  await p.waitForTimeout(480);
+  let w = await p.evaluate(() => [...el("book-period-row").querySelectorAll(".bk-period-card")]
+    .map(c => ({id:c.dataset.period,sel:c.getAttribute("aria-selected"),w:c.getBoundingClientRect().width})));
+  assert.deepEqual(w.map(x => x.sel),["false","true","false"]);
+  assert.ok(Math.abs(w[1].w / w[0].w - 2) < 0.08,"week 1:2:1 ratio");
+  assert.ok(Math.abs(w[0].w - w[2].w) < 1);
+
+  // Tap year -> 1:1:2
+  await p.tap('.bk-period-card[data-period="year"]');
+  await p.waitForTimeout(480);
+  w = await p.evaluate(() => [...el("book-period-row").querySelectorAll(".bk-period-card")]
+    .map(c => ({id:c.dataset.period,sel:c.getAttribute("aria-selected"),w:c.getBoundingClientRect().width})));
+  assert.deepEqual(w.map(x => x.sel),["false","false","true"]);
+  assert.ok(Math.abs(w[2].w / w[0].w - 2) < 0.08,"year 1:1:2 ratio");
+  assert.ok(Math.abs(w[0].w - w[1].w) < 1);
+
+  // Tap day -> back to 2:1:1
+  await p.tap('.bk-period-card[data-period="day"]');
+  await p.waitForTimeout(480);
+  w = await p.evaluate(() => [...el("book-period-row").querySelectorAll(".bk-period-card")]
+    .map(c => ({sel:c.getAttribute("aria-selected"),w:c.getBoundingClientRect().width})));
+  assert.deepEqual(w.map(x => x.sel),["true","false","false"]);
+  assert.ok(Math.abs(w[0].w / w[1].w - 2) < 0.08);
+});
+
+test("年度日历周数（ISO 8601 周一至周日）跨年边界计算准确", async t => {
+  const p = await openDash(t,390,844);
+  const cases = await p.evaluate(() => {
+    const samples = [
+      ["2024-01-01",1],["2024-12-29",52],["2024-12-30",1],
+      ["2025-01-01",1],["2025-12-28",52],
+      ["2026-01-01",1],["2026-01-04",1],["2026-01-05",2],
+      ["2026-07-15",29],["2026-12-21",52],["2026-12-25",52],["2026-12-26",52],["2026-12-27",52],
+      ["2026-12-28",53],["2027-01-01",53],["2027-01-04",1]
+    ];
+    return samples.map(([iso,expected]) => {
+      const [y,m,d] = iso.split("-").map(Number);
+      const info = bookkeeping.calendarWeekInfo(new Date(y,m - 1,d,12,0,0));
+      return {iso,expected,actual:info.weekNo};
+    });
+  });
+  for (const row of cases) assert.equal(row.actual,row.expected,row.iso);
+});
+
+test("本日/本周/本年真实数据汇总准确（排除转账）且记账/切账本后实时联动", async t => {
+  // 2026-12-26 is Saturday (Week 52: Mon Dec 21 ~ Sun Dec 27)
+  const p = await openDash(t,390,844,"2026-12-26T14:00:00+08:00");
+  const stats = await p.evaluate(() => {
+    const rec = copy(state);
+    const active = rec[state.mode];
+    const acc = {id:"position-0000000000000101",name:"现金与货币基金 / 棠湾银行日常活期"};
+    const to = {id:"position-0000000000000701",name:"证券 / 再平衡底仓 / 沪深300 / 鹭原沪深300 ETF"};
+    active.cashbook.entries = [
+      // Today (Dec 26): expense 128.50, income 200.00, transfer 5000.00 (excluded!)
+      {id:"b1",kind:"expense",amount:12850,at:new Date(2026,11,26,9,0).getTime(),categoryId:"meals",account:acc,to:null,note:""},
+      {id:"b2",kind:"income",amount:20000,at:new Date(2026,11,26,11,0).getTime(),categoryId:"parttime",account:acc,to:null,note:""},
+      {id:"b3",kind:"transfer",amount:500000,at:new Date(2026,11,26,12,0).getTime(),account:acc,to,note:""},
+      // Earlier same calendar week (Mon Dec 21): expense 555.50, income 3000.00 -> week expense 684.00, income 3200.00
+      {id:"b4",kind:"expense",amount:55550,at:new Date(2026,11,21,8,0).getTime(),categoryId:"shopping",account:acc,to:null,note:""},
+      {id:"b5",kind:"income",amount:300000,at:new Date(2026,11,22,10,0).getTime(),categoryId:"salary",account:acc,to:null,note:""},
+      // Previous week (Sun Dec 20): counted in year, NOT in week!
+      {id:"b6",kind:"expense",amount:3179600,at:new Date(2026,11,20,23,59).getTime(),categoryId:"rent",account:acc,to:null,note:""},
+      {id:"b7",kind:"income",amount:15540000,at:new Date(2026,5,10,10,0).getTime(),categoryId:"salary",account:acc,to:null,note:""},
+      // Previous year (2025-12-31): excluded from all 3!
+      {id:"b8",kind:"expense",amount:999900,at:new Date(2025,11,31,23,59).getTime(),categoryId:"rent",account:acc,to:null,note:""}
+    ];
+    save(rec,true);
+    bookkeeping.renderSummary();
+    return ["day","week","year"].map(id => {
+      const c = el("book-period-row").querySelector('[data-period="' + id + '"]');
+      return {
+        id,
+        title:c.querySelector(".bk-period-title").textContent,
+        expLarge:c.querySelector(".bk-period-expense").textContent,
+        expSmall:c.querySelector(".bk-period-col-expense").textContent,
+        income:c.querySelector('[data-field="income"]').textContent,
+        balance:c.querySelector('[data-field="balance"]').textContent
+      };
+    });
+  });
+  assert.deepEqual(stats,[
+    {id:"day",title:"12月26日",expLarge:"¥128.50",expSmall:"¥128.5",income:"¥200.00",balance:"¥71.50"},
+    {id:"week",title:"第52周",expLarge:"¥684.00",expSmall:"¥684",income:"¥3,200",balance:"¥2,516"},
+    {id:"year",title:"2026年",expLarge:"¥32,480",expSmall:"¥3.25万",income:"¥15.86万",balance:"¥12.61万"}
+  ]);
+
+  // Switch to personal ledger (0 bills) -> cards reset to ¥0 cleanly
+  await p.tap("#switch-mode");
+  await p.waitForTimeout(150);
+  const personalDay = await p.evaluate(() => {
+    const c = el("book-period-row").querySelector('[data-period="day"]');
+    return {
+      expLarge:c.querySelector(".bk-period-expense").textContent,
+      expSmall:c.querySelector(".bk-period-col-expense").textContent,
+      income:c.querySelector('[data-field="income"]').textContent,
+      balance:c.querySelector('[data-field="balance"]').textContent
+    };
+  });
+  assert.deepEqual(personalDay,{expLarge:"¥0.00",expSmall:"¥0",income:"¥0.00",balance:"¥0.00"});
+});
+
+test("窄屏 320px、常规 360px/390px 与 1.35x 大字号下三卡文字均无裁切溢出", async t => {
+  for (const [w,h,scale] of [[320,568,1],[360,780,1],[390,844,1],[360,780,1.35]]) {
+    const p = await openDash(t,w,h,"2026-12-26T14:00:00+08:00");
+    if (scale > 1) {
+      await p.addStyleTag({content:`html, body { font-size: ${Math.round(14 * scale)}px !important; }`});
+      await p.evaluate(() => syncAdaptiveFrame());
+      await p.waitForTimeout(150);
+    }
+    for (const id of ["day","week","year"]) {
+      await p.tap('.bk-period-card[data-period="' + id + '"]');
+      await p.waitForTimeout(450);
+      const check = await p.evaluate(activeId => {
+        const cards = [...el("book-period-row").querySelectorAll(".bk-period-card")];
+        const problems = [];
+        for (const c of cards) {
+          const cr = c.getBoundingClientRect();
+          const selector = c.dataset.period === activeId
+            ? ".bk-period-title,.bk-period-expense,.bk-period-metric-val"
+            : ".bk-period-col-title,.bk-period-col-expense";
+          for (const node of c.querySelectorAll(selector)) {
+            const nr = node.getBoundingClientRect();
+            if (nr.left < cr.left - 0.5 || nr.right > cr.right + 0.5 || nr.top < cr.top - 0.5 || nr.bottom > cr.bottom + 0.5) {
+              problems.push({card:c.dataset.period,cls:node.className,text:node.textContent,nr,cr});
+            }
+          }
+        }
+        return problems;
+      },id);
+      assert.deepEqual(check,[],`viewport ${w}x${h} scale=${scale} active=${id}`);
+    }
+  }
+});
+
+test("资产分布按大类一屏完整，展开子类或按明细时保持所有元素字体与位置不变并可下拉浏览完整内容", async t => {
+  const p = await openDash(t, 390, 844, "2026-12-26T14:00:00+08:00");
+  await p.waitForTimeout(150);
+
+  const snapshot = () => p.evaluate(() => {
+    const cs = sel => {
+      const node = document.querySelector(sel);
+      const r = node.getBoundingClientRect();
+      return {
+        top: Math.round(r.top * 10) / 10,
+        left: Math.round(r.left * 10) / 10,
+        width: Math.round(r.width * 10) / 10,
+        height: Math.round(r.height * 10) / 10,
+        fontSize: getComputedStyle(node).fontSize
+      };
+    };
+    const b = document.body;
+    return {
+      compact: b.style.getPropertyValue("--dash-compact"),
+      fit: b.style.getPropertyValue("--dash-fit"),
+      headerFit: b.style.getPropertyValue("--dash-header-fit"),
+      scaled: b.getAttribute("data-dash-scaled"),
+      overflow: b.getAttribute("data-dash-overflow"),
+      scrollH: document.documentElement.scrollHeight,
+      vh: window.innerHeight,
+      header: cs("#header h1"),
+      hero: cs(".hero"),
+      heroNum: cs(".hero-number"),
+      banner: cs("#book-banner"),
+      period: cs("#book-period-row"),
+      distHead: cs(".distribution .card-head"),
+      donut: cs(".donut"),
+      firstLegend: cs("#legend .legend-item"),
+      firstLegendName: cs("#legend .legend-name"),
+      firstLegendAmt: cs("#legend .legend-amount"),
+      nav: cs("#navigation")
+    };
+  });
+
+  // 1. 按大类时整页应在一屏内完整显示
+  const base = await snapshot();
+  assert.equal(base.overflow, null, "按大类时不应溢出视口");
+  assert.ok(base.scrollH <= base.vh + 1, `按大类应一屏完整: scrollH=${base.scrollH} vh=${base.vh}`);
+
+  const assertSameLayout = (after, label) => {
+    assert.equal(after.compact, base.compact, `${label}: --dash-compact 不得变化`);
+    assert.equal(after.fit, base.fit, `${label}: --dash-fit 不得变化`);
+    assert.equal(after.headerFit, base.headerFit, `${label}: --dash-header-fit 不得变化`);
+    assert.equal(after.scaled, base.scaled, `${label}: data-dash-scaled 不得变化`);
+    for (const key of ["header","hero","heroNum","banner","period","distHead","donut","firstLegend","firstLegendName","firstLegendAmt","nav"]) {
+      assert.equal(after[key].fontSize, base[key].fontSize, `${label}: ${key}.fontSize 不得变化`);
+      assert.ok(Math.abs(after[key].top - base[key].top) <= 0.5, `${label}: ${key}.top 漂移 ${base[key].top} -> ${after[key].top}`);
+      assert.ok(Math.abs(after[key].left - base[key].left) <= 0.5, `${label}: ${key}.left 漂移 ${base[key].left} -> ${after[key].left}`);
+      assert.ok(Math.abs(after[key].height - base[key].height) <= 0.5, `${label}: ${key}.height 变化 ${base[key].height} -> ${after[key].height}`);
+    }
+  };
+
+  // 2. 展开单个子类（证券）
+  const foldIds = await p.evaluate(() => [...document.querySelectorAll("#legend [data-fold]")].filter(b => b.offsetParent !== null).map(b => b.dataset.fold));
+  assert.ok(foldIds.length >= 2, "示例数据应有至少 2 个可展开大类");
+  await p.tap('#legend [data-fold="' + foldIds[foldIds.length - 1] + '"]');
+  await p.waitForTimeout(150);
+  const afterSingle = await snapshot();
+  assertSameLayout(afterSingle, "展开单个子类");
+
+  // 3. 点击「按明细」
+  await p.tap('[data-chart="leaves"]');
+  await p.waitForTimeout(150);
+  const afterLeaves = await snapshot();
+  assertSameLayout(afterLeaves, "点击按明细");
+  assert.ok(afterLeaves.scrollH > afterLeaves.vh, `按明细应允许下拉滚动: scrollH=${afterLeaves.scrollH} vh=${afterLeaves.vh}`);
+
+  // 4. 滚动到底部，确认最后一项完整显示在底部导航栏上方，且操作子折叠时保持滚动位置不跳顶
+  const scrollCheck = await p.evaluate(() => {
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    const items = [...document.querySelectorAll("#legend .legend-item")];
+    const lastRect = items[items.length - 1].getBoundingClientRect();
+    const navRect = el("navigation").getBoundingClientRect();
+    return {scrollY: window.scrollY, lastBottom: lastRect.bottom, navTop: navRect.top};
+  });
+  assert.ok(scrollCheck.scrollY > 20, "按明细下应能向下滚动");
+  assert.ok(scrollCheck.lastBottom <= scrollCheck.navTop + 0.5, `最后一项被底部导航遮挡: ${scrollCheck.lastBottom} > ${scrollCheck.navTop}`);
+
+  const beforeSubFoldY = scrollCheck.scrollY;
+  await p.tap('#legend [data-fold="' + foldIds[0] + '"]');
+  await p.waitForTimeout(150);
+  const afterSubFoldY = await p.evaluate(() => window.scrollY);
+  assert.ok(afterSubFoldY > 0 && Math.abs(afterSubFoldY - beforeSubFoldY) < 120, `收起子项不应突然跳回顶部: ${beforeSubFoldY} -> ${afterSubFoldY}`);
+
+  // 5. 切回「按大类」，恢复一屏完整且字号/位置完全一致
+  await p.tap('[data-chart="groups"]');
+  await p.waitForTimeout(150);
+  await p.evaluate(() => window.scrollTo(0, 0));
+  const backGroups = await snapshot();
+  assert.equal(backGroups.overflow, null, "切回按大类后应恢复一屏完整");
+  assertSameLayout(backGroups, "切回按大类");
+
+  // 6. 在「按明细」展开状态下改变视口尺寸（如旋转/分屏）仍以「按大类」为基线计算，切回「按大类」不跳变
+  await p.tap('[data-chart="leaves"]');
+  await p.waitForTimeout(120);
+  await p.setViewportSize({width: 360, height: 740});
+  await p.evaluate(() => syncAdaptiveFrame());
+  await p.waitForTimeout(150);
+  const leavesResized = await snapshot();
+  await p.tap('[data-chart="groups"]');
+  await p.waitForTimeout(150);
+  const groupsResized = await snapshot();
+  assert.equal(leavesResized.compact, groupsResized.compact, "视口变化后按明细与按大类 --dash-compact 必须一致");
+  assert.equal(leavesResized.fit, groupsResized.fit, "视口变化后按明细与按大类 --dash-fit 必须一致");
+  assert.equal(groupsResized.overflow, null, "360x740 按大类应一屏完整");
+});
+
+test("三卡具备液态玻璃材质，触碰与左右滑动时外圈大液态玻璃跟随切换，松手后自然渐隐且不阻塞纵向滑动", async t => {
+  const p = await openDash(t, 390, 844, "2026-12-26T14:00:00+08:00");
+  await p.waitForTimeout(200);
+
+  // 1. 检查液态玻璃材质基础属性与初始隐藏的外圈透镜
+  const initGlass = await p.evaluate(() => {
+    const row = el("book-period-row");
+    const dayCard = row.querySelector('[data-period="day"]');
+    const lens = row.querySelector(".bk-period-lens");
+    const csCard = getComputedStyle(dayCard);
+    const csLens = getComputedStyle(lens);
+    return {
+      cardBackdrop: csCard.backdropFilter || csCard.webkitBackdropFilter,
+      cardShadow: csCard.boxShadow,
+      lensExists: Boolean(lens),
+      lensVisible: lens.classList.contains("is-visible"),
+      lensOpacity: parseFloat(csLens.opacity)
+    };
+  });
+  assert.match(initGlass.cardBackdrop, /blur\(/, "卡片应启用液态玻璃背景模糊折射");
+  assert.match(initGlass.cardShadow, /inset/, "卡片应具备内壁高光边");
+  assert.equal(initGlass.lensExists, true);
+  assert.equal(initGlass.lensVisible, false);
+  assert.equal(initGlass.lensOpacity, 0);
+
+  // 2. 模拟手指触碰并从 本日 -> 本周 -> 本年 横向滑动，外圈大玻璃应出现、大于卡片并随手指移动切换选中卡
+  const rowBox = await p.locator("#book-period-row").boundingBox();
+  const yMid = rowBox.y + rowBox.height / 2;
+  const xDay = rowBox.x + rowBox.width * 0.22;
+  const xWeek = rowBox.x + rowBox.width * 0.62;
+  const xYear = rowBox.x + rowBox.width * 0.88;
+
+  const dispatchPointer = (type, x, y, pointerId = 7) => p.evaluate(({type, x, y, pointerId}) => {
+    const target = type === "pointerdown" ? document.elementFromPoint(x, y) : window;
+    target.dispatchEvent(new PointerEvent(type, {
+      bubbles: true, cancelable: true, isPrimary: true, pointerId, pointerType: "touch",
+      clientX: x, clientY: y, button: 0, buttons: type === "pointerup" ? 0 : 1
+    }));
+  }, {type, x, y, pointerId});
+
+  await dispatchPointer("pointerdown", xDay, yMid);
+  await p.waitForTimeout(220);
+  const atDay = await p.evaluate(() => {
+    const row = el("book-period-row");
+    const lens = row.querySelector(".bk-period-lens");
+    const card = row.querySelector('[data-period="day"]');
+    const lr = lens.getBoundingClientRect();
+    const cr = card.getBoundingClientRect();
+    return {
+      visible: lens.classList.contains("is-visible"),
+      opacity: parseFloat(getComputedStyle(lens).opacity),
+      focus: card.classList.contains("is-lens-focus"),
+      lensW: lr.width, cardW: cr.width, lensH: lr.height, cardH: cr.height, lensLeft: lr.left
+    };
+  });
+  assert.equal(atDay.visible, true, "触碰卡片时外圈液态玻璃应立即浮现");
+  assert.ok(atDay.opacity > 0.7, `外圈液态玻璃应可见: opacity=${atDay.opacity}`);
+  assert.equal(atDay.focus, true, "当前触碰卡片应获得透镜聚焦态");
+  assert.ok(atDay.lensW > atDay.cardW + 4 && atDay.lensH > atDay.cardH + 4, "外圈液态玻璃尺寸应包裹并大于卡片");
+
+  // 滑到本周
+  await dispatchPointer("pointermove", rowBox.x + rowBox.width * 0.36, yMid);
+  await p.waitForTimeout(40);
+  await dispatchPointer("pointermove", xWeek, yMid);
+  await p.waitForTimeout(320);
+  const atWeek = await p.evaluate(() => {
+    const row = el("book-period-row");
+    const lens = row.querySelector(".bk-period-lens");
+    const active = row.querySelector(".bk-period-card.is-expanded")?.dataset.period;
+    return {active, visible: lens.classList.contains("is-visible"), lensLeft: lens.getBoundingClientRect().left};
+  });
+  assert.equal(atWeek.active, "week", "向右滑至中段应切换到本周");
+  assert.equal(atWeek.visible, true);
+  assert.ok(atWeek.lensLeft > atDay.lensLeft + 30, "外圈玻璃应向右跟随至本周卡片");
+
+  // 继续滑到本年
+  await dispatchPointer("pointermove", xYear, yMid);
+  await p.waitForTimeout(320);
+  const atYear = await p.evaluate(() => {
+    const row = el("book-period-row");
+    const lens = row.querySelector(".bk-period-lens");
+    const active = row.querySelector(".bk-period-card.is-expanded")?.dataset.period;
+    return {active, visible: lens.classList.contains("is-visible"), lensLeft: lens.getBoundingClientRect().left};
+  });
+  assert.equal(atYear.active, "year", "继续向右滑至右侧应切换到本年");
+  assert.ok(atYear.lensLeft > atWeek.lensLeft + 30, "外圈玻璃应向右跟随至本年卡片");
+
+  // 3. 手指离开后外圈液态玻璃自然渐隐，本年保持展开
+  await dispatchPointer("pointerup", xYear, yMid);
+  await p.waitForTimeout(480);
+  const afterUp = await p.evaluate(() => {
+    const row = el("book-period-row");
+    const lens = row.querySelector(".bk-period-lens");
+    return {
+      active: row.querySelector(".bk-period-card.is-expanded")?.dataset.period,
+      visible: lens.classList.contains("is-visible"),
+      opacity: parseFloat(getComputedStyle(lens).opacity),
+      focusCount: row.querySelectorAll(".is-lens-focus").length
+    };
+  });
+  assert.equal(afterUp.active, "year", "松手后应保持最终选中的本年卡片展开");
+  assert.equal(afterUp.visible, false);
+  assert.ok(afterUp.opacity < 0.05, `松手后外圈玻璃应自然渐隐至 0: opacity=${afterUp.opacity}`);
+  assert.equal(afterUp.focusCount, 0);
+
+  // 4. 纵向滑动意图应立即释放外圈玻璃，不阻塞页面滚动
+  await dispatchPointer("pointerdown", xDay, yMid, 8);
+  await p.waitForTimeout(40);
+  await dispatchPointer("pointermove", xDay, yMid - 28, 8);
+  await p.waitForTimeout(60);
+  const afterVert = await p.evaluate(() => el("book-period-row").querySelector(".bk-period-lens").classList.contains("is-visible"));
+  assert.equal(afterVert, false, "纵向滑动时外圈玻璃应主动取消");
+  await dispatchPointer("pointerup", xDay, yMid - 28, 8);
+});
+
+test("点击任意日周年卡片后再切换按大类/按明细，首页显示比例与三块卡片位置尺寸严格锁死不重排", async t => {
+  for (const [w, h] of [[390, 844], [412, 915], [760, 900]]) {
+    const p = await openDash(t, w, h, "2026-12-26T14:00:00+08:00");
+    await p.waitForTimeout(200);
+    const snap = () => p.evaluate(() => {
+      const box = sel => {
+        const r = document.querySelector(sel).getBoundingClientRect();
+        return {
+          top: Math.round(r.top * 10) / 10,
+          height: Math.round(r.height * 10) / 10,
+          width: Math.round(r.width * 10) / 10,
+          fontSize: getComputedStyle(document.querySelector(sel)).fontSize
+        };
+      };
+      const b = document.body;
+      return {
+        compact: b.style.getPropertyValue("--dash-compact"),
+        fit: b.style.getPropertyValue("--dash-fit"),
+        headerFit: b.style.getPropertyValue("--dash-header-fit"),
+        scaled: b.getAttribute("data-dash-scaled"),
+        hero: box(".hero"),
+        heroNum: box(".hero-number"),
+        banner: box("#book-banner"),
+        period: box("#book-period-row")
+      };
+    });
+    const base = await snap();
+    for (const id of ["week", "year", "day"]) {
+      await p.click('.bk-period-card[data-period="' + id + '"]');
+      await p.waitForTimeout(450);
+      await p.click('[data-chart="leaves"]');
+      await p.waitForTimeout(120);
+      const afterLeaves = await snap();
+      await p.click('[data-chart="groups"]');
+      await p.waitForTimeout(120);
+      const afterGroups = await snap();
+      for (const [tag, cur] of [["按明细", afterLeaves], ["按大类", afterGroups]]) {
+        assert.equal(cur.compact, base.compact, `${w}x${h} 点击 ${id} 后切${tag}：--dash-compact 变化`);
+        assert.equal(cur.fit, base.fit, `${w}x${h} 点击 ${id} 后切${tag}：--dash-fit 变化`);
+        assert.equal(cur.headerFit, base.headerFit, `${w}x${h} 点击 ${id} 后切${tag}：--dash-header-fit 变化`);
+        assert.equal(cur.scaled, base.scaled, `${w}x${h} 点击 ${id} 后切${tag}：data-dash-scaled 变化`);
+        for (const k of ["hero", "heroNum", "banner", "period"]) {
+          assert.equal(cur[k].fontSize, base[k].fontSize, `${w}x${h} 点击 ${id} 后切${tag}：${k}.fontSize 变化`);
+          assert.ok(Math.abs(cur[k].top - base[k].top) <= 0.5, `${w}x${h} 点击 ${id} 后切${tag}：${k}.top 变化 ${base[k].top} -> ${cur[k].top}`);
+          assert.ok(Math.abs(cur[k].height - base[k].height) <= 0.5, `${w}x${h} 点击 ${id} 后切${tag}：${k}.height 变化 ${base[k].height} -> ${cur[k].height}`);
+        }
+      }
+    }
+  }
+});

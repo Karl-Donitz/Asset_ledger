@@ -812,6 +812,8 @@ const bookkeeping = (() => {
   const local = date => new Date(+date - date.getTimezoneOffset()*60000).toISOString().slice(0,16);
   const thisMonth = () => local(new Date()).slice(0,7);
   let month, filterKind, origin, previous, kind, category, from, to, picking;
+  let activePeriod = "day";
+  let lastPeriodDateKey = "";
   let dcaEnabled = false, dcaFreq = "weekly", dcaDay = 1, dcaRepeatMode = "forever", dcaRepeatCount = 12;
   let wheelFreq = "weekly", wheelDay = 1;
   let selectedCategories;
@@ -828,11 +830,168 @@ const bookkeeping = (() => {
     container.innerHTML = [["总支出",expense],["总收入",income],["结余",income-expense]].map(([label,value]) =>
       '<span>' + label + '<strong>' + (value < 0 ? signedMoney(value) : money(value)) + '</strong></span>').join("");
   }
+  // ISO 8601 (GB/T 7408) calendar week (Monday–Sunday): matches annual Chinese calendar week numbering.
+  function calendarWeekInfo(now = new Date()) {
+    const d = new Date(now.getFullYear(),now.getMonth(),now.getDate());
+    const dayOfWeek = (d.getDay() + 6) % 7; // Monday = 0 ... Sunday = 6
+    const weekStart = new Date(d.getFullYear(),d.getMonth(),d.getDate() - dayOfWeek,0,0,0,0);
+    const weekEnd = new Date(weekStart.getFullYear(),weekStart.getMonth(),weekStart.getDate() + 7,0,0,0,0);
+    const thu = new Date(weekStart.getFullYear(),weekStart.getMonth(),weekStart.getDate() + 3);
+    const diffDays = Math.round((Date.UTC(thu.getFullYear(),thu.getMonth(),thu.getDate()) - Date.UTC(thu.getFullYear(),0,1)) / 86400000);
+    const weekNo = Math.floor(diffDays / 7) + 1;
+    return {start:weekStart.getTime(),end:weekEnd.getTime(),weekNo,weekYear:thu.getFullYear()};
+  }
+  function trimDecimal(value,maxDigits) {
+    return Number(value.toFixed(maxDigits)).toString();
+  }
+  function formatPeriodLarge(cents) {
+    const abs = Math.abs(cents);
+    const sign = cents < 0 ? "−" : "";
+    if (abs >= 10_000_000_000) return sign + "¥" + trimDecimal(abs / 10_000_000_000,2) + "亿";
+    if (abs >= 10_000_000) return sign + "¥" + trimDecimal(abs / 1_000_000,2) + "万";
+    if (abs >= 1_000_000 && abs % 100 === 0) return sign + "¥" + Math.round(abs / 100).toLocaleString("zh-CN");
+    return sign + money(abs);
+  }
+  function formatPeriodSub(cents) {
+    const abs = Math.abs(cents);
+    const sign = cents < 0 ? "−" : "";
+    if (abs === 0) return "¥0.00";
+    if (abs >= 10_000_000_000) return sign + "¥" + trimDecimal(abs / 10_000_000_000,2) + "亿";
+    if (abs >= 1_000_000) return sign + "¥" + trimDecimal(abs / 1_000_000,2) + "万";
+    if (abs >= 100_000 && abs % 100 === 0) return sign + "¥" + Math.round(abs / 100).toLocaleString("zh-CN");
+    return sign + money(abs);
+  }
+  function formatPeriodSmall(cents) {
+    const abs = Math.abs(cents);
+    const sign = cents < 0 ? "−" : "";
+    if (abs === 0) return "¥0";
+    if (abs >= 10_000_000_000) return sign + "¥" + trimDecimal(abs / 10_000_000_000,2) + "亿";
+    if (abs >= 1_000_000) return sign + "¥" + trimDecimal(abs / 1_000_000,2) + "万";
+    if (abs >= 100_000) {
+      if (abs % 100 === 0) return sign + "¥" + Math.round(abs / 100).toLocaleString("zh-CN");
+      return sign + "¥" + trimDecimal(abs / 100,1);
+    }
+    return sign + "¥" + trimDecimal(abs / 100,2);
+  }
+  function lengthClass(text,longAt,xlongAt) {
+    const len = text.length;
+    return len >= xlongAt ? " is-xlong" : len >= longAt ? " is-long" : "";
+  }
+  function computePeriodStats(now = new Date()) {
+    const y = now.getFullYear(), m = now.getMonth(), d = now.getDate();
+    const dayStart = new Date(y,m,d,0,0,0,0).getTime();
+    const dayEnd = new Date(y,m,d + 1,0,0,0,0).getTime();
+    const week = calendarWeekInfo(now);
+    const yearStart = new Date(y,0,1,0,0,0,0).getTime();
+    const yearEnd = new Date(y + 1,0,1,0,0,0,0).getTime();
+    const acc = {
+      day:{expense:0,income:0},
+      week:{expense:0,income:0},
+      year:{expense:0,income:0}
+    };
+    for (const row of entries()) {
+      if (row.kind !== "income" && row.kind !== "expense") continue;
+      const t = row.at;
+      if (t >= dayStart && t < dayEnd) acc.day[row.kind] += row.amount;
+      if (t >= week.start && t < week.end) acc.week[row.kind] += row.amount;
+      if (t >= yearStart && t < yearEnd) acc.year[row.kind] += row.amount;
+    }
+    return [
+      {
+        id:"day",periodName:"本日",title:(m + 1) + "月" + d + "日",
+        expense:acc.day.expense,income:acc.day.income,balance:acc.day.income - acc.day.expense
+      },
+      {
+        id:"week",periodName:"本周",title:"第" + week.weekNo + "周",
+        expense:acc.week.expense,income:acc.week.income,balance:acc.week.income - acc.week.expense
+      },
+      {
+        id:"year",periodName:"本年",title:y + "年",
+        expense:acc.year.expense,income:acc.year.income,balance:acc.year.income - acc.year.expense
+      }
+    ];
+  }
+  function setActivePeriodCard(targetId) {
+    if (!["day","week","year"].includes(targetId)) return;
+    activePeriod = targetId;
+    const row = el("book-period-row");
+    if (!row) return;
+    row.querySelectorAll(".bk-period-card").forEach(card => {
+      const expanded = card.dataset.period === activePeriod;
+      card.classList.toggle("is-expanded",expanded);
+      card.setAttribute("aria-selected",String(expanded));
+    });
+  }
+  function renderPeriodCards(now = new Date()) {
+    const row = el("book-period-row");
+    if (!row) return;
+    lastPeriodDateKey = local(now).slice(0,10);
+    const items = computePeriodStats(now);
+    const existing = row.querySelectorAll(".bk-period-card");
+    if (existing.length !== 3) {
+      row.innerHTML = items.map(item => {
+        const expanded = item.id === activePeriod;
+        return '<button type="button" class="bk-period-card' + (expanded ? " is-expanded" : "") +
+          '" data-period="' + item.id + '" role="tab" aria-selected="' + expanded + '">' +
+            '<div class="bk-period-expanded">' +
+              '<div class="bk-period-title"></div>' +
+              '<div class="bk-period-middle">' +
+                '<div class="bk-period-label">支出</div>' +
+                '<div class="bk-period-expense"></div>' +
+              '</div>' +
+              '<div class="bk-period-foot">' +
+                '<div class="bk-period-divider"></div>' +
+                '<div class="bk-period-bottom">' +
+                  '<div class="bk-period-metric"><div class="bk-period-metric-label">收入</div><div class="bk-period-metric-val" data-field="income"></div></div>' +
+                  '<div class="bk-period-metric right"><div class="bk-period-metric-label">结余</div><div class="bk-period-metric-val" data-field="balance"></div></div>' +
+                '</div>' +
+              '</div>' +
+            '</div>' +
+            '<div class="bk-period-collapsed">' +
+              '<div class="bk-period-col-title"></div>' +
+              '<div class="bk-period-col-wrap">' +
+                '<div class="bk-period-col-expense"></div>' +
+                '<div class="bk-period-col-dot" aria-hidden="true"></div>' +
+              '</div>' +
+            '</div>' +
+          '</button>';
+      }).join("") + '<div class="bk-period-lens" aria-hidden="true"></div>';
+    }
+    const cards = row.querySelectorAll(".bk-period-card");
+    items.forEach((item,index) => {
+      const card = cards[index];
+      if (!card) return;
+      const expanded = item.id === activePeriod;
+      const expLarge = formatPeriodLarge(item.expense);
+      const expSmall = formatPeriodSmall(item.expense);
+      const incText = formatPeriodSub(item.income);
+      const balText = formatPeriodSub(item.balance);
+      card.classList.toggle("is-expanded",expanded);
+      card.setAttribute("aria-selected",String(expanded));
+      card.setAttribute("aria-label",item.periodName + "（" + item.title + "）支出 " + money(item.expense) +
+        "，收入 " + money(item.income) + "，结余 " + (item.balance < 0 ? signedMoney(item.balance) : money(item.balance)));
+      card.querySelector(".bk-period-title").textContent = item.title;
+      card.querySelector(".bk-period-col-title").textContent = item.title;
+      const expEl = card.querySelector(".bk-period-expense");
+      expEl.textContent = expLarge;
+      expEl.className = "bk-period-expense" + lengthClass(expLarge,9,11);
+      const incEl = card.querySelector('[data-field="income"]');
+      incEl.textContent = incText;
+      incEl.className = "bk-period-metric-val" + lengthClass(incText,8,10);
+      const balEl = card.querySelector('[data-field="balance"]');
+      balEl.textContent = balText;
+      balEl.className = "bk-period-metric-val" + lengthClass(balText,8,10);
+      const colEl = card.querySelector(".bk-period-col-expense");
+      colEl.textContent = expSmall;
+      colEl.className = "bk-period-col-expense" + lengthClass(expSmall,7,9);
+    });
+  }
   function renderSummary() {
     const key = thisMonth();
     setCover("book-banner",record().cashbook.cover);
     setCover("bill-cover",record().cashbook.cover);
     summary(el("book-summary"),inMonth(key));
+    renderPeriodCards();
   }
   function activeDcaPlans() {
     return (record().cashbook.plans || []).filter(p => p.active);
@@ -1587,7 +1746,7 @@ const bookkeeping = (() => {
       const pinned = pins.includes(id);
       return '<div class="bk-account" style="--level:' + depth + '">' +
         '<button data-account="' + id + '" aria-pressed="' + (selected === id) + '">' +
-        '<span class="bk-wallet" style="color:' + node.color + '">' + icon("wallet") + '</span>' +
+        bookArt.accountBadge(name,node,byId,icon("wallet")) +
         '<span>' + escapeHtml(name) + '<small>' + money(balance) +
         (shortcut ? " · " + escapeHtml(group) : "") + '</small></span></button>' +
         '<button data-pin="' + id + '" aria-label="' + (pinned ? "取消置顶" : "置顶") + escapeHtml(name) +
@@ -2091,6 +2250,221 @@ const bookkeeping = (() => {
       showPage("bills");
       renderBills();
     };
+    const periodRow = el("book-period-row");
+    if (periodRow) {
+      let lensActive = false;
+      let lensPointerId = null;
+      let lensLockedX = false;
+      let lensStartX = 0, lensStartY = 0, lensLastX = 0, lensLastY = 0;
+      let lensX = 0, lensW = 0, lensH = 0, lensVx = 0, lensVw = 0, lensScale = 1;
+      let lensRaf = 0;
+      let lensFadeUntil = 0;
+      let lensHandledUntil = 0;
+      const lensEl = () => periodRow.querySelector(".bk-period-lens");
+      const lensOutset = () => (window.innerWidth || 390) <= 359 ? 5 : 6;
+      const lensReducedMotion = () => Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
+      const lensMetrics = periodId => {
+        const card = periodRow.querySelector('.bk-period-card[data-period="' + periodId + '"]');
+        if (!card) return null;
+        const o = lensOutset();
+        return {
+          x:card.offsetLeft - o,
+          y:-o,
+          w:card.offsetWidth + o * 2,
+          h:periodRow.offsetHeight + o * 2
+        };
+      };
+      const setLensFocus = periodId => {
+        periodRow.querySelectorAll(".bk-period-card").forEach(card => {
+          card.classList.toggle("is-lens-focus",Boolean(periodId) && card.dataset.period === periodId);
+        });
+      };
+      const updateLensSpecular = (clientX,clientY) => {
+        const lens = lensEl();
+        if (!lens) return;
+        const rect = periodRow.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return;
+        const localX = clientX - rect.left - lensX;
+        const localY = clientY - rect.top + lensOutset();
+        const gx = Math.max(10,Math.min(90,(localX / Math.max(1,lensW)) * 100));
+        const gy = Math.max(10,Math.min(90,(localY / Math.max(1,lensH)) * 100));
+        lens.style.setProperty("--lens-gx",gx.toFixed(1) + "%");
+        lens.style.setProperty("--lens-gy",gy.toFixed(1) + "%");
+      };
+      const resolveScrubPeriod = clientX => {
+        const rect = periodRow.getBoundingClientRect();
+        if (rect.width <= 0) return activePeriod;
+        const rel = Math.max(0,Math.min(1,(clientX - rect.left) / rect.width));
+        if (activePeriod === "day") return rel > 0.76 ? "year" : rel > 0.51 ? "week" : "day";
+        if (activePeriod === "week") return rel < 0.24 ? "day" : rel > 0.76 ? "year" : "week";
+        return rel < 0.24 ? "day" : rel < 0.49 ? "week" : "year";
+      };
+      const stepLens = () => {
+        lensRaf = 0;
+        const lens = lensEl();
+        const target = lensMetrics(activePeriod);
+        if (!lens || !target) return;
+        const reduced = lensReducedMotion();
+        let pullX = 0;
+        if (lensActive && lensLockedX && !reduced) {
+          const rect = periodRow.getBoundingClientRect();
+          const fingerX = lensLastX - rect.left;
+          const centerX = target.x + target.w / 2;
+          const rawPull = Math.max(-12,Math.min(12,(fingerX - centerX) * 0.12));
+          const minX = -lensOutset();
+          const maxX = Math.max(minX,periodRow.offsetWidth - target.w + lensOutset());
+          pullX = Math.max(minX - target.x,Math.min(maxX - target.x,rawPull));
+        }
+        if (reduced) {
+          lensX = target.x;
+          lensW = target.w;
+          lensH = target.h;
+          lensVx = 0;
+          lensVw = 0;
+          lensScale = 1;
+        } else {
+          const ax = (target.x + pullX - lensX) * 0.26;
+          lensVx = (lensVx + ax) * 0.68;
+          lensX += lensVx;
+          const aw = (target.w - lensW) * 0.26;
+          lensVw = (lensVw + aw) * 0.68;
+          lensW += lensVw;
+          lensH += (target.h - lensH) * 0.36;
+          const targetScale = lensActive ? 1 : 0.985;
+          lensScale += (targetScale - lensScale) * 0.26;
+        }
+        const speed = Math.abs(lensVx) + Math.abs(lensVw) * 0.45;
+        const stretchX = reduced ? 1 : 1 + Math.min(0.055,speed * 0.0022);
+        const stretchY = reduced ? 1 : 1 - Math.min(0.032,speed * 0.0013);
+        lens.style.width = lensW.toFixed(1) + "px";
+        lens.style.height = lensH.toFixed(1) + "px";
+        lens.style.transform = "translate3d(" + lensX.toFixed(1) + "px," + target.y.toFixed(1) +
+          "px,0) scale(" + (lensScale * stretchX).toFixed(4) + "," + (lensScale * stretchY).toFixed(4) + ")";
+        if (lensActive) updateLensSpecular(lensLastX,lensLastY);
+        const moving = Math.abs(lensVx) > 0.08 || Math.abs(lensVw) > 0.08 ||
+          Math.abs(target.x - lensX) > 0.35 || Math.abs(target.w - lensW) > 0.35;
+        if (lensActive || moving || Date.now() < lensFadeUntil) {
+          lensRaf = requestAnimationFrame(stepLens);
+        } else if (!lens.classList.contains("is-visible")) {
+          lens.style.width = "0px";
+          lens.style.height = "0px";
+          lens.style.transform = "translate3d(0,0,0)";
+        }
+      };
+      const startLensLoop = () => {
+        if (!lensRaf) lensRaf = requestAnimationFrame(stepLens);
+      };
+      const releaseLens = markHandled => {
+        if (!lensActive) return;
+        const pid = lensPointerId;
+        lensActive = false;
+        lensLockedX = false;
+        lensPointerId = null;
+        if (markHandled) lensHandledUntil = Date.now() + 360;
+        setLensFocus(null);
+        const lens = lensEl();
+        if (lens) lens.classList.remove("is-visible");
+        lensFadeUntil = Date.now() + (lensReducedMotion() ? 150 : 380);
+        if (pid !== null) {
+          try { if (periodRow.hasPointerCapture?.(pid)) periodRow.releasePointerCapture(pid); } catch {}
+        }
+        startLensLoop();
+      };
+      periodRow.addEventListener("pointerdown",event => {
+        if (event.isPrimary === false) return;
+        if (event.pointerType === "mouse" && event.button !== 0) return;
+        const card = event.target.closest(".bk-period-card");
+        const lens = lensEl();
+        if (!card || !lens) return;
+        const targetId = card.dataset.period;
+        const wasVisible = lens.classList.contains("is-visible");
+        if (targetId && targetId !== activePeriod) setActivePeriodCard(targetId);
+        const initial = lensMetrics(targetId || activePeriod);
+        if (initial && !wasVisible) {
+          lensX = initial.x;
+          lensW = initial.w;
+          lensH = initial.h;
+          lensVx = 0;
+          lensVw = 0;
+          lensScale = lensReducedMotion() ? 1 : 0.955;
+        }
+        lensActive = true;
+        lensPointerId = event.pointerId;
+        lensLockedX = false;
+        lensStartX = lensLastX = event.clientX;
+        lensStartY = lensLastY = event.clientY;
+        lensFadeUntil = 0;
+        setLensFocus(activePeriod);
+        updateLensSpecular(lensLastX,lensLastY);
+        stepLens();
+        lens.classList.add("is-visible");
+        startLensLoop();
+      });
+      const onLensMove = event => {
+        if (!lensActive || event.pointerId !== lensPointerId) return;
+        const dx = event.clientX - lensStartX;
+        const dy = event.clientY - lensStartY;
+        if (!lensLockedX && Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx) * 1.15) {
+          releaseLens(false);
+          return;
+        }
+        if (!lensLockedX && Math.abs(dx) > 5 && Math.abs(dx) >= Math.abs(dy)) {
+          lensLockedX = true;
+          try { periodRow.setPointerCapture?.(lensPointerId); } catch {}
+        }
+        lensLastX = event.clientX;
+        lensLastY = event.clientY;
+        updateLensSpecular(lensLastX,lensLastY);
+        if (lensLockedX) {
+          const nextId = resolveScrubPeriod(lensLastX);
+          if (nextId !== activePeriod) {
+            setActivePeriodCard(nextId);
+            setLensFocus(nextId);
+          }
+        }
+        startLensLoop();
+      };
+      const onLensUp = event => {
+        if (!lensActive || event.pointerId !== lensPointerId) return;
+        releaseLens(true);
+      };
+      const onLensCancel = event => {
+        if (!lensActive || event.pointerId !== lensPointerId) return;
+        releaseLens(false);
+      };
+      window.addEventListener("pointermove",onLensMove,{passive:true});
+      window.addEventListener("pointerup",onLensUp,{passive:true});
+      window.addEventListener("pointercancel",onLensCancel,{passive:true});
+      periodRow.addEventListener("lostpointercapture",event => {
+        if (!lensActive || event.pointerId !== lensPointerId) return;
+        releaseLens(true);
+      });
+      for (const blocked of ["contextmenu","selectstart","dragstart"]) {
+        periodRow.addEventListener(blocked,event => event.preventDefault());
+      }
+      periodRow.addEventListener("click",event => {
+        if (Date.now() < lensHandledUntil) return;
+        const card = event.target.closest(".bk-period-card");
+        if (!card) return;
+        const targetId = card.dataset.period;
+        if (targetId && targetId !== activePeriod) setActivePeriodCard(targetId);
+      });
+      periodRow.addEventListener("keydown",event => {
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+        const order = ["day","week","year"];
+        const idx = order.indexOf(activePeriod);
+        if (idx < 0) return;
+        event.preventDefault();
+        const nextId = order[(idx + (event.key === "ArrowRight" ? 1 : order.length - 1)) % order.length];
+        setActivePeriodCard(nextId);
+        periodRow.querySelector('[data-period="' + nextId + '"]')?.focus();
+      });
+    }
+    document.addEventListener("visibilitychange",() => {
+      if (!document.hidden && lastPeriodDateKey && local(new Date()).slice(0,10) !== lastPeriodDateKey) {
+        renderSummary();
+      }
+    });
     el("bill-month").onchange = event => {
       const value = event.target.value;
       if (/^\d{4}-(0[1-9]|1[0-2])$/.test(value) && value >= "1970-01") month = value;
@@ -3346,6 +3720,7 @@ const bookkeeping = (() => {
     });
   }
   return {clean,bind,renderSummary,runDuePlans,back,openFor,validBillId,movementTitle,
+    calendarWeekInfo,computePeriodStats,setActivePeriodCard,
     editBill:row => openEntry(row),deleteBill:row => {
       const pid = row?.planId || null;
       const next = copy(state), active = next[state.mode], touched = new Set();

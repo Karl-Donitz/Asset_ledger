@@ -1090,6 +1090,8 @@ body[data-page="assets"] .main { padding-bottom:calc(var(--asset-nav-offset, 74p
 .bk-account button { min-height:44px; display:grid; place-items:center; touch-action:manipulation }
 .bk-account [data-account] { flex:1; min-width:0; display:flex; gap:11px; font-weight:600; font-size:15px; color:var(--ink); text-align:left; padding:9px 5px; border-radius:12px; overflow-wrap:anywhere; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none }
 .bk-wallet { flex:none; display:grid; place-items:center; width:34px; height:34px; border-radius:12px; background:var(--bg); background:color-mix(in srgb,currentColor 12%,white) }
+.bk-wallet.bk-account-art { overflow:hidden }
+.bk-wallet.bk-account-art .bk-account-svg { width:100%; height:100%; display:block }
 .bk-account [data-pin] { width:44px; flex:none }
 .bk-account [aria-pressed=true] { color:var(--green) }
 .bk-account [data-pin][aria-pressed=true] svg { fill:var(--green) }
@@ -1325,12 +1327,207 @@ body[data-dash-header-fit="true"] .brand .logo {
 #bill-import-page .card { padding:calc(16px - var(--ui-compact) * 4px) }
 .dialog { padding:calc(17px - var(--ui-compact) * 4px) calc(19px - var(--ui-compact) * 6px) calc(19px - var(--ui-compact) * 4px + env(safe-area-inset-bottom, 0px)) }
 /* 首页自适应边框与单屏适配（仅作用于首页主体，顶栏已与资产管理页同步） */
+/* 首页本日/本周/本年四等分动态收支统计卡片（2:1:1 · iOS 26 液态玻璃材质 + 外圈滑动透镜） */
+.bk-period-row {
+  position:relative; display:flex; gap:8px; width:100%; height:var(--dash-period-h, 124px);
+  overflow:visible; touch-action:pan-y; isolation:isolate; z-index:1;
+  user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; -webkit-tap-highlight-color:transparent;
+}
+.bk-period-row::before {
+  content:""; position:absolute; inset:-4px 2px; border-radius:calc(var(--dash-period-radius, 16px) + 6px);
+  background:radial-gradient(65% 110% at 22% 18%, rgba(203,230,214,.42) 0%, rgba(235,244,238,.18) 52%, transparent 100%),
+    radial-gradient(60% 100% at 82% 85%, rgba(196,224,209,.34) 0%, transparent 72%);
+  pointer-events:none; z-index:0;
+}
+.bk-period-card, .bk-period-card * {
+  user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; -webkit-tap-highlight-color:transparent;
+}
+.bk-period-card {
+  position:relative; z-index:1; flex:1 1 0%; min-width:0; height:100%;
+  border-radius:var(--dash-period-radius, 16px);
+  background:linear-gradient(155deg, rgba(255,255,255,.78) 0%, rgba(244,250,246,.52) 48%, rgba(231,243,236,.64) 100%);
+  border:1px solid rgba(255,255,255,.86);
+  box-shadow:
+    0 4px 14px rgba(17,60,48,.065),
+    0 1px 2px rgba(17,60,48,.045),
+    inset 0 1.5px 1px rgba(255,255,255,.96),
+    inset 1px 0 1px rgba(255,255,255,.72),
+    inset 0 -1.5px 2.5px rgba(38,115,82,.09),
+    inset -1px -1px 2px rgba(255,255,255,.55);
+  -webkit-backdrop-filter:blur(16px) saturate(1.65) brightness(1.03);
+  backdrop-filter:blur(16px) saturate(1.65) brightness(1.03);
+  cursor:pointer; overflow:hidden; text-align:left; font:inherit; padding:0;
+  touch-action:pan-y;
+  transition:
+    flex .42s cubic-bezier(.22,1,.36,1),
+    background .32s ease,
+    border-color .3s ease,
+    box-shadow .32s ease,
+    transform .22s cubic-bezier(.22,1,.36,1);
+}
+.bk-period-card::after {
+  content:""; position:absolute; inset:0; border-radius:inherit; pointer-events:none; z-index:1;
+  background:linear-gradient(138deg, rgba(255,255,255,.72) 0%, rgba(255,255,255,.18) 36%, rgba(255,255,255,0) 60%, rgba(208,234,220,.24) 100%);
+  opacity:.9; transition:opacity .28s ease;
+}
+.bk-period-card:focus { outline:none }
+.bk-period-card:focus-visible { outline:2px solid #287b58; outline-offset:2px }
+.bk-period-card:hover:not(.is-expanded) {
+  background:linear-gradient(155deg, rgba(255,255,255,.86) 0%, rgba(242,250,245,.62) 50%, rgba(226,241,233,.72) 100%);
+  border-color:rgba(255,255,255,.95);
+}
+.bk-period-card:active { transform:scale(.988) }
+.bk-period-card.is-expanded {
+  flex:2 1 0%; z-index:2;
+  background:linear-gradient(148deg, rgba(255,255,255,.90) 0%, rgba(244,251,247,.68) 46%, rgba(224,242,233,.76) 100%);
+  border:1px solid rgba(45,106,79,.30);
+  box-shadow:
+    0 10px 24px rgba(17,60,48,.11),
+    0 2px 6px rgba(17,60,48,.055),
+    0 0 0 .5px rgba(255,255,255,.88),
+    inset 0 2px 1.5px rgba(255,255,255,.98),
+    inset 1.5px 0 1.5px rgba(255,255,255,.78),
+    inset 0 -2px 4px rgba(38,115,82,.13),
+    inset -1px -1px 2px rgba(255,255,255,.68);
+  -webkit-backdrop-filter:blur(20px) saturate(1.85) brightness(1.05);
+  backdrop-filter:blur(20px) saturate(1.85) brightness(1.05);
+  cursor:default;
+}
+.bk-period-card.is-lens-focus {
+  z-index:3;
+  transform:scale(1.016);
+}
+.bk-period-card::before {
+  content:""; position:absolute; top:0; left:50%; transform:translateX(-50%); z-index:3;
+  width:28px; height:3px; border-radius:0 0 4px 4px;
+  background:linear-gradient(90deg, rgba(45,106,79,.65), rgba(38,115,82,.95), rgba(45,106,79,.65));
+  box-shadow:0 1px 4px rgba(38,115,82,.25);
+  opacity:0; transition:opacity .3s ease;
+}
+.bk-period-card.is-expanded::before { opacity:.9 }
+.bk-period-expanded, .bk-period-collapsed {
+  position:absolute; inset:0; width:100%; height:100%; z-index:2;
+  transition:opacity .26s ease, transform .32s cubic-bezier(.22,1,.36,1);
+}
+.bk-period-lens {
+  position:absolute; top:0; left:0; width:0; height:0; z-index:6; pointer-events:none;
+  border-radius:calc(var(--dash-period-radius, 16px) + 6px);
+  border:1.5px solid rgba(255,255,255,.95);
+  background:
+    radial-gradient(125% 110% at var(--lens-gx, 32%) var(--lens-gy, 18%), rgba(255,255,255,.18) 0%, rgba(255,255,255,.03) 42%, rgba(214,238,225,.06) 76%, rgba(255,255,255,.20) 100%);
+  box-shadow:
+    0 14px 32px rgba(17,60,48,.16),
+    0 4px 12px rgba(27,67,50,.10),
+    0 0 0 1px rgba(45,106,79,.24),
+    inset 0 2.5px 3px rgba(255,255,255,.98),
+    inset 2px 0 3px rgba(255,255,255,.80),
+    inset -2px 0 3px rgba(255,255,255,.68),
+    inset 0 -3px 6px rgba(38,115,82,.19),
+    inset 0 0 12px rgba(255,255,255,.18);
+  -webkit-backdrop-filter:saturate(1.45) contrast(1.04) brightness(1.02);
+  backdrop-filter:saturate(1.45) contrast(1.04) brightness(1.02);
+  opacity:0;
+  will-change:transform, width, height, opacity;
+  transform-origin:center center;
+  transition:opacity .34s cubic-bezier(.22,1,.36,1);
+}
+.bk-period-lens::before {
+  content:""; position:absolute; inset:0; border-radius:inherit; pointer-events:none;
+  background:radial-gradient(circle 84px at var(--lens-gx, 32%) var(--lens-gy, 22%), rgba(255,255,255,.42) 0%, rgba(255,255,255,.10) 42%, rgba(255,255,255,0) 72%);
+  mix-blend-mode:soft-light;
+}
+.bk-period-lens::after {
+  content:""; position:absolute; inset:1px; border-radius:inherit; pointer-events:none;
+  background:
+    linear-gradient(180deg, rgba(255,255,255,.42) 0%, rgba(255,255,255,0) 18%, rgba(255,255,255,0) 82%, rgba(196,232,213,.22) 100%);
+  box-shadow:inset 0 0 0 .5px rgba(255,255,255,.78);
+}
+.bk-period-lens.is-visible {
+  opacity:1;
+  transition:opacity .14s cubic-bezier(.22,1,.36,1);
+}
+.bk-period-expanded {
+  padding:calc(10px - var(--dash-compact, 0) * 3px) calc(12px - var(--dash-compact, 0) * 3px) calc(9px - var(--dash-compact, 0) * 2px);
+  display:flex; flex-direction:column; justify-content:space-between;
+  opacity:0; pointer-events:none; transform:translateY(4px);
+}
+.bk-period-card.is-expanded .bk-period-expanded {
+  opacity:1; pointer-events:auto; transform:translateY(0); transition-delay:.08s;
+}
+.bk-period-title {
+  text-align:center; font-size:13px; font-weight:700; color:#1b4332;
+  letter-spacing:.01em; white-space:nowrap; line-height:1.2;
+}
+.bk-period-middle { margin-top:2px; padding-left:1px; min-width:0 }
+.bk-period-label { font-size:10.5px; font-weight:500; color:#5c6f64; line-height:1.2 }
+.bk-period-expense {
+  font-size:20px; font-weight:700; color:#143627; letter-spacing:-.02em;
+  line-height:1.2; margin-top:1px; white-space:nowrap; font-variant-numeric:tabular-nums;
+}
+.bk-period-expense.is-long { font-size:17px }
+.bk-period-expense.is-xlong { font-size:15px }
+.bk-period-divider { height:1px; background:rgba(27,67,50,.08); margin:calc(4px - var(--dash-compact, 0) * 2px) 0 }
+.bk-period-bottom { display:flex; align-items:center; justify-content:space-between; gap:6px }
+.bk-period-metric { min-width:0 }
+.bk-period-metric.right { text-align:right }
+.bk-period-metric-label { font-size:10px; color:#7a8c82; line-height:1.2 }
+.bk-period-metric-val {
+  font-size:11.5px; font-weight:600; color:#1b4332; line-height:1.25;
+  margin-top:1px; white-space:nowrap; font-variant-numeric:tabular-nums;
+}
+.bk-period-metric-val.is-long { font-size:10.5px }
+.bk-period-collapsed {
+  padding:calc(14px - var(--dash-compact, 0) * 4px) 5px calc(16px - var(--dash-compact, 0) * 5px);
+  display:flex; flex-direction:column; align-items:center; justify-content:space-between;
+  opacity:1; transform:translateY(0);
+}
+.bk-period-card.is-expanded .bk-period-collapsed { opacity:0; pointer-events:none; transform:translateY(-4px) }
+.bk-period-col-title {
+  text-align:center; font-size:12.5px; font-weight:700; color:#1b4332;
+  white-space:nowrap; line-height:1.25;
+}
+.bk-period-col-wrap { display:flex; flex-direction:column; align-items:center; justify-content:center; flex:1; padding-top:4px; min-width:0; max-width:100% }
+.bk-period-col-expense {
+  font-size:14px; font-weight:700; color:#143627; letter-spacing:-.02em;
+  white-space:nowrap; font-variant-numeric:tabular-nums;
+}
+.bk-period-col-expense.is-long { font-size:12.5px }
+.bk-period-col-expense.is-xlong { font-size:11px }
+.bk-period-col-dot {
+  width:14px; height:3px; border-radius:99px; background:#d3e0d7;
+  margin-top:calc(10px - var(--dash-compact, 0) * 4px); transition:background-color .2s ease;
+}
+.bk-period-card:hover:not(.is-expanded) .bk-period-col-dot { background:#2d6a4f }
+@media (max-width:359px) {
+  .bk-period-row { gap:6px }
+  .bk-period-title { font-size:12px }
+  .bk-period-expense { font-size:17.5px }
+  .bk-period-expense.is-long { font-size:15.5px }
+  .bk-period-expense.is-xlong { font-size:13.5px }
+  .bk-period-metric-val { font-size:10.5px }
+  .bk-period-metric-val.is-long { font-size:9.5px }
+  .bk-period-col-title { font-size:11.5px }
+  .bk-period-col-expense { font-size:12.5px }
+  .bk-period-col-expense.is-long { font-size:11.5px }
+  .bk-period-col-expense.is-xlong { font-size:10px }
+}
+@media (prefers-reduced-motion:reduce) {
+  .bk-period-card, .bk-period-card::before, .bk-period-card::after, .bk-period-expanded, .bk-period-collapsed, .bk-period-col-dot { transition:none }
+  .bk-period-lens { transition:opacity .12s ease }
+}
+@media (prefers-reduced-transparency:reduce) {
+  .bk-period-card { background:#f7faf8; -webkit-backdrop-filter:none; backdrop-filter:none }
+  .bk-period-card.is-expanded { background:#ffffff }
+  .bk-period-lens { -webkit-backdrop-filter:none; backdrop-filter:none; background:rgba(255,255,255,.16); border-color:rgba(45,106,79,.65) }
+}
 body[data-page="dashboard"] {
   --dash-nav-reserve: calc(74px + env(safe-area-inset-bottom, 0px));
   --dash-nav-gap: calc(10px - var(--dash-compact) * 6px);
   --dash-gap: calc(16px - var(--dash-compact) * 8px);
   --dash-sub-gap: calc(12px - var(--dash-compact) * 6px);
   --dash-radius: calc(23px - var(--dash-compact) * 8px);
+  --dash-period-h: calc(124px - var(--dash-compact) * 20px);
+  --dash-period-radius: calc(16px - var(--dash-compact) * 4px);
   --dash-hero-py: calc(24px - var(--dash-compact) * 12px);
   --dash-hero-px: calc(24px - var(--dash-compact) * 8px);
   --dash-hero-min: calc(231px * (1 - var(--dash-compact)));
@@ -1355,7 +1552,7 @@ body[data-page="dashboard"] {
   --dash-nav-btn-gap: calc(5px - var(--dash-compact) * 3px);
 }
 body[data-page="dashboard"] .main { padding-bottom:var(--dash-nav-reserve) }
-body[data-page="dashboard"] .top-grid { gap:var(--dash-gap) }
+body[data-page="dashboard"] .top-grid { gap:var(--dash-gap); align-items:start }
 body[data-page="dashboard"] .bk-overview { gap:var(--dash-sub-gap) }
 body[data-page="dashboard"] .hero {
   min-height:var(--dash-hero-min);
@@ -1402,7 +1599,11 @@ body[data-page="dashboard"] .distribution {
 body[data-page="dashboard"] .chart-layout {
   padding-top:var(--dash-chart-pt);
   gap:var(--dash-chart-gap);
+  align-items:start;
 }
+#dashboard.is-fit-baseline #legend .legend-children,
+#dashboard.is-fit-baseline #legend .legend-own,
+#dashboard.is-fit-baseline .bk-period-lens { display:none !important }
 body[data-page="dashboard"] .donut {
   max-width:var(--dash-donut-max);
   min-height:0;
@@ -1424,10 +1625,13 @@ body[data-page="dashboard"] .donut-inside span {
   overflow-wrap:anywhere;
 }
 @media (min-width:620px) {
-  body[data-page="dashboard"] .distribution:has([data-chart=groups][aria-pressed=true]) .donut {
+  body[data-page="dashboard"] .distribution:has([data-chart=groups][aria-pressed=true]) .donut,
+  body[data-page="dashboard"] #dashboard.is-fit-baseline .distribution .donut {
     max-width:calc(176px - var(--dash-compact) * 52px);
   }
-  body[data-page="dashboard"] .distribution:has([data-chart=groups][aria-pressed=true]) .chart-layout {
+  body[data-page="dashboard"] .distribution:has([data-chart=groups][aria-pressed=true]) .chart-layout,
+  body[data-page="dashboard"] #dashboard.is-fit-baseline .distribution .chart-layout {
+    grid-template-columns:1fr;
     gap:calc(12px - var(--dash-compact) * 6px);
   }
 }
@@ -1465,6 +1669,15 @@ body[data-page="dashboard"][data-dash-scaled="true"] :is(#book-banner,#book-samp
 body[data-page="dashboard"][data-dash-scaled="true"] :is(#book-banner,#book-sample) .bk-stats { font-size:calc(11.5px * var(--dash-fit) + .5px) }
 body[data-page="dashboard"][data-dash-scaled="true"] :is(#book-banner,#book-sample) .bk-stats>span:first-child strong { font-size:calc(24px * var(--dash-fit)) }
 body[data-page="dashboard"][data-dash-scaled="true"] :is(#book-banner,#book-sample) .bk-stats strong { font-size:calc(14.5px * var(--dash-fit) + .5px) }
+body[data-page="dashboard"][data-dash-scaled="true"] .bk-period-title { font-size:calc(12.5px * var(--dash-fit) + .5px) }
+body[data-page="dashboard"][data-dash-scaled="true"] .bk-period-label { font-size:calc(10px * var(--dash-fit) + .5px) }
+body[data-page="dashboard"][data-dash-scaled="true"] .bk-period-expense { font-size:calc(19px * var(--dash-fit)) }
+body[data-page="dashboard"][data-dash-scaled="true"] .bk-period-expense.is-long { font-size:calc(16px * var(--dash-fit)) }
+body[data-page="dashboard"][data-dash-scaled="true"] .bk-period-expense.is-xlong { font-size:calc(14px * var(--dash-fit)) }
+body[data-page="dashboard"][data-dash-scaled="true"] .bk-period-metric-label { font-size:calc(9.5px * var(--dash-fit) + .5px) }
+body[data-page="dashboard"][data-dash-scaled="true"] .bk-period-metric-val { font-size:calc(11px * var(--dash-fit) + .5px) }
+body[data-page="dashboard"][data-dash-scaled="true"] .bk-period-col-title { font-size:calc(12px * var(--dash-fit) + .5px) }
+body[data-page="dashboard"][data-dash-scaled="true"] .bk-period-col-expense { font-size:calc(13.5px * var(--dash-fit)) }
 body[data-page="dashboard"][data-dash-scaled="true"] .distribution h2 { font-size:calc(16px * var(--dash-fit) + 1px) }
 body[data-page="dashboard"][data-dash-scaled="true"] .segment button { font-size:calc(12px * var(--dash-fit) + .5px) }
 body[data-page="dashboard"][data-dash-scaled="true"] .legend-name,
@@ -2113,6 +2326,7 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
           </button>
           <button type="button" id="book-wallpaper" data-pick="cover" data-bk-icon="图片" aria-label="更换账单背景" title="更换账单背景"></button>
         </div>
+        <div class="bk-period-row" id="book-period-row" role="tablist" aria-label="本日、本周、本年收支统计"></div>
       </div>
       <section class="card distribution" aria-labelledby="distribution-title">
         <div class="card-head">
@@ -2608,11 +2822,11 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
 <script src="./deck-canvas.js?v=3.1.7"></script>
 <script src="./import-deck.js?v=3.1.7"></script>
 <script src="./screenshot-import.js?v=3.1.7"></script>
-<script src="./book-art.js?v=3.1.8-1"></script>
+<script src="./book-art.js?v=3.1.9-icons"></script>
 <script src="./bill-file.js?v=3.1.7"></script>
 <script src="./bill-match.js?v=3.1.7"></script>
 <script src="./bill-import.js?v=3.1.7"></script>
-<script src="./bookkeeping.js?v=3.1.8.1"></script>
+<script src="./bookkeeping.js?v=3.1.9-glass"></script>
 <script>
 "use strict";
 
@@ -2667,7 +2881,10 @@ function buildDemoRecord() {
     cash:[
       demoPosition(101,"棠湾银行日常活期",1_280_000),
       demoPosition(102,"青屿日日盈货币 A",2_327_546),
-      demoPosition(103,"松露溪现金管理货币 B",1_592_454)
+      demoPosition(103,"松露溪现金管理货币 B",792_454),
+      demoPosition(104,"招商银行储蓄卡",480_000),
+      demoPosition(105,"支付宝余额",240_000),
+      demoPosition(106,"手头备用现金",80_000)
     ],
     longBond:[
       demoPosition(201,"鹭原十年期国债指数 A",1_546_028),
@@ -3056,14 +3273,17 @@ function isUntouchedLegacyDemo(demo) {
   if (posKeys.length === 0) return true;
   const defPosKeys = Object.keys(demoRecord.positions);
   if (posKeys.length !== defPosKeys.length) return false;
+  const legacyCash = [
+    demoPosition(101,"棠湾银行日常活期",1_280_000),
+    demoPosition(102,"青屿日日盈货币 A",2_327_546),
+    demoPosition(103,"松露溪现金管理货币 B",1_592_454)
+  ];
+  const matchesList = (actual,expected) => actual.length === expected.length && expected.every((exp,i) =>
+    actual[i].id === exp.id && actual[i].name === exp.name && actual[i].amount === exp.amount && !actual[i].archived);
   for (const id of defPosKeys) {
     const actual = demo.positions[id] || [];
     const expected = (demoRecord.positions[id] || []).filter(item => !item.archived);
-    if (actual.length !== expected.length) return false;
-    for (let i = 0; i < expected.length; i++) {
-      if (actual[i].id !== expected[i].id || actual[i].name !== expected[i].name ||
-          actual[i].amount !== expected[i].amount || Boolean(actual[i].archived)) return false;
-    }
+    if (!matchesList(actual,expected) && !(id === "cash" && matchesList(actual,legacyCash))) return false;
   }
   return true;
 }
@@ -3429,15 +3649,22 @@ let dashboardFitFrame = 0;
 let dashboardFontProbe = null;
 let lastDashFit = null;
 
-function rememberDashFit(compact, fit, headerFit) {
+function rememberDashFit(compact, fit, headerFit, reserve = 0, topGroupCount = portfolio.length) {
   lastDashFit = {
     compact,
     fit,
     headerFit,
+    reserve,
+    topGroupCount,
+    mode: state.mode,
     vw: window.innerWidth || 0,
     vh: Math.round(Math.min(window.visualViewport?.height || Infinity, window.innerHeight || Infinity)),
     fontScale: detectDashboardFontScale()
   };
+}
+
+function isDashboardLegendExpanded() {
+  return groupedCategoryIds().some(id => !folded.legend.has(id));
 }
 
 function syncDashboardPageAttr() {
@@ -3511,68 +3738,113 @@ function detectDashboardFontScale() {
   return computed / 14;
 }
 
-function fitDashboard() {
+function syncDashboardOverflow() {
+  if (page !== "dashboard" || el("dashboard").hidden) return;
+  const actual = measureDashboardOverflow();
+  if (actual.needed > actual.viewportH + 1) document.body.setAttribute("data-dash-overflow", "true");
+  else document.body.removeAttribute("data-dash-overflow");
+}
+
+function fitDashboard(force = false) {
   dashboardFitFrame = 0;
   syncDashboardPageAttr();
   if (page !== "dashboard" || el("dashboard").hidden) return;
   const body = document.body;
+  const dash = el("dashboard");
   const fontScale = detectDashboardFontScale();
-  const headerFloor = fontScale > 1.35 ? Math.max(0.58, 0.98 / fontScale) : 0.72;
-  // Stage 0: Measure natural layout with full generous borders and font sizes.
-  applyDashboardFitVars(0, 1, 1);
-  const base = measureDashboardOverflow();
-  body.style.setProperty("--dash-nav-reserve", "calc(" + base.reserve + "px + env(safe-area-inset-bottom, 0px))");
-  const isHorizontalTight = isHeaderColliding() ||
-    el("dashboard").scrollWidth > el("dashboard").clientWidth + 1;
-  // Normal comfortable fit: keep original borders unless overflowing vertically or horizontally.
-  if (base.needed <= base.viewportH && !isHorizontalTight) {
-    body.removeAttribute("data-dash-overflow");
-    rememberDashFit(0, 1, 1);
-    return;
-  }
-  // Stage 1: Compress card borders, paddings, gaps, radius and donut size while preserving full font size.
-  applyDashboardFitVars(1, 1, 1);
-  const min = measureDashboardOverflow();
-  body.style.setProperty("--dash-nav-reserve", "calc(" + min.reserve + "px + env(safe-area-inset-bottom, 0px))");
-  const minHorizontalTight = isHeaderColliding() ||
-    el("dashboard").scrollWidth > el("dashboard").clientWidth + 1;
-  if (min.needed <= min.viewportH && !minHorizontalTight) {
-    // Interpolate smoothly to use only as much border compaction as needed.
-    const denom = base.needed - min.needed;
-    const neededCompact = denom > 0 ? Math.min(1, Math.max(0.08, (base.needed - base.viewportH) / denom)) : 1;
-    let compact = isHorizontalTight ? 1 : Math.min(1, neededCompact + 0.04);
-    applyDashboardFitVars(compact, 1, 1);
-    let check = measureDashboardOverflow();
-    if (check.needed > check.viewportH || isHeaderColliding()) {
-      compact = 1;
-      applyDashboardFitVars(1, 1, 1);
-      check = measureDashboardOverflow();
+  const vw = window.innerWidth || 0;
+  const vh = Math.round(Math.min(window.visualViewport?.height || Infinity, window.innerHeight || Infinity));
+  // 打开后首页显示比例按屏幕尺寸与系统字号锁定；切日/周/年卡、按大类/按明细、展开子类或切账本均不触发重排缩放
+  if (!force && lastDashFit &&
+    Math.abs(lastDashFit.vw - vw) <= 1 &&
+    Math.abs(lastDashFit.vh - vh) <= 1 &&
+    Math.abs(lastDashFit.fontScale - fontScale) <= 0.01) {
+    applyDashboardFitVars(lastDashFit.compact, lastDashFit.fit, lastDashFit.headerFit);
+    if (lastDashFit.reserve) {
+      body.style.setProperty("--dash-nav-reserve", "calc(" + lastDashFit.reserve + "px + env(safe-area-inset-bottom, 0px))");
     }
-    body.style.setProperty("--dash-nav-reserve", "calc(" + check.reserve + "px + env(safe-area-inset-bottom, 0px))");
-    body.removeAttribute("data-dash-overflow");
-    rememberDashFit(compact, 1, 1);
+    syncDashboardOverflow();
     return;
   }
-  // Stage 2: Still taller/wider than one screen after max border compaction (e.g. very large system font).
-  // Gently cap oversized display text & rhythm while protecting readability floor.
-  const floor = fontScale > 1.35 ? Math.max(0.68, 1.05 / fontScale) : 0.78;
-  const ratio = min.viewportH / Math.max(1, min.needed);
-  let fit = min.needed > min.viewportH ? Math.max(floor, Math.min(0.96, ratio * 0.99)) : 1;
-  applyDashboardFitVars(1, fit, 1);
-  let after = measureDashboardOverflow();
-  // One refinement pass if still slightly overflowing and above readability floor.
-  if (after.needed > after.viewportH && fit > floor) {
-    fit = Math.max(floor, fit * (after.viewportH / Math.max(1, after.needed)));
-    applyDashboardFitVars(1, fit, 1);
-    after = measureDashboardOverflow();
+  const legendExpanded = isDashboardLegendExpanded();
+  const topGroupCount = portfolio.length;
+  const headerFloor = fontScale > 1.35 ? Math.max(0.58, 0.98 / fontScale) : 0.72;
+  const prevScrollY = legendExpanded ? window.scrollY : 0;
+  let reserve = 0;
+  let finalCompact = 0;
+  let finalFit = 1;
+  let finalHeaderFit = 1;
+  dash.classList.add("is-fit-baseline");
+  try {
+    // Stage 0: Measure natural layout on collapsed「按大类」baseline with full generous borders and font sizes.
+    applyDashboardFitVars(0, 1, 1);
+    const base = measureDashboardOverflow();
+    reserve = base.reserve;
+    body.style.setProperty("--dash-nav-reserve", "calc(" + base.reserve + "px + env(safe-area-inset-bottom, 0px))");
+    const isHorizontalTight = isHeaderColliding() ||
+      dash.scrollWidth > dash.clientWidth + 1;
+    // Normal comfortable fit: keep original borders unless overflowing vertically or horizontally.
+    if (base.needed <= base.viewportH && !isHorizontalTight) {
+      finalCompact = 0;
+      finalFit = 1;
+      finalHeaderFit = 1;
+    } else {
+      // Stage 1: Compress card borders, paddings, gaps, radius and donut size while preserving full font size.
+      applyDashboardFitVars(1, 1, 1);
+      const min = measureDashboardOverflow();
+      reserve = min.reserve;
+      body.style.setProperty("--dash-nav-reserve", "calc(" + min.reserve + "px + env(safe-area-inset-bottom, 0px))");
+      const minHorizontalTight = isHeaderColliding() ||
+        dash.scrollWidth > dash.clientWidth + 1;
+      if (min.needed <= min.viewportH && !minHorizontalTight) {
+        // Interpolate smoothly to use only as much border compaction as needed.
+        const denom = base.needed - min.needed;
+        const neededCompact = denom > 0 ? Math.min(1, Math.max(0.08, (base.needed - base.viewportH) / denom)) : 1;
+        let compact = isHorizontalTight ? 1 : Math.min(1, neededCompact + 0.04);
+        applyDashboardFitVars(compact, 1, 1);
+        let check = measureDashboardOverflow();
+        if (check.needed > check.viewportH || isHeaderColliding()) {
+          compact = 1;
+          applyDashboardFitVars(1, 1, 1);
+          check = measureDashboardOverflow();
+        }
+        reserve = check.reserve;
+        body.style.setProperty("--dash-nav-reserve", "calc(" + check.reserve + "px + env(safe-area-inset-bottom, 0px))");
+        finalCompact = compact;
+        finalFit = 1;
+        finalHeaderFit = 1;
+      } else {
+        // Stage 2: Still taller/wider than one screen after max border compaction (e.g. very large system font).
+        // Gently cap oversized display text & rhythm while protecting readability floor.
+        const floor = fontScale > 1.35 ? Math.max(0.68, 1.05 / fontScale) : 0.78;
+        const ratio = min.viewportH / Math.max(1, min.needed);
+        let fit = min.needed > min.viewportH ? Math.max(floor, Math.min(0.96, ratio * 0.99)) : 1;
+        applyDashboardFitVars(1, fit, 1);
+        let after = measureDashboardOverflow();
+        // One refinement pass if still slightly overflowing and above readability floor.
+        if (after.needed > after.viewportH && fit > floor) {
+          fit = Math.max(floor, fit * (after.viewportH / Math.max(1, after.needed)));
+          applyDashboardFitVars(1, fit, 1);
+          after = measureDashboardOverflow();
+        }
+        // Independently prevent top header brand/mode text collision on narrow screens with huge text.
+        const headerFit = fitHeaderText(headerFloor);
+        after = measureDashboardOverflow();
+        reserve = after.reserve;
+        body.style.setProperty("--dash-nav-reserve", "calc(" + after.reserve + "px + env(safe-area-inset-bottom, 0px))");
+        finalCompact = 1;
+        finalFit = fit;
+        finalHeaderFit = headerFit;
+      }
+    }
+  } finally {
+    dash.classList.remove("is-fit-baseline");
   }
-  // Independently prevent top header brand/mode text collision on narrow screens with huge text.
-  const headerFit = fitHeaderText(headerFloor);
-  after = measureDashboardOverflow();
-  body.style.setProperty("--dash-nav-reserve", "calc(" + after.reserve + "px + env(safe-area-inset-bottom, 0px))");
-  if (after.needed > after.viewportH + 1) body.setAttribute("data-dash-overflow", "true");
-  else body.removeAttribute("data-dash-overflow");
-  rememberDashFit(1, fit, headerFit);
+  rememberDashFit(finalCompact, finalFit, finalHeaderFit, reserve, topGroupCount);
+  if (legendExpanded && prevScrollY > 0 && Math.abs(window.scrollY - prevScrollY) > 1) {
+    window.scrollTo(0, prevScrollY);
+  }
+  syncDashboardOverflow();
 }
 
 function syncAdaptiveFrame() {
@@ -4454,7 +4726,7 @@ document.querySelectorAll("[data-chart]").forEach(button => button.addEventListe
   folded.legend = new Set(button.dataset.chart === "groups" ? groupedCategoryIds() : []);
   selectedSlice = null;
   renderChart(totals(record().amounts));
-  scheduleDashboardFit();
+  syncDashboardOverflow();
 }));
 el("legend").addEventListener("click", event => {
   const toggle = event.target.closest("[data-fold]");
@@ -4462,7 +4734,7 @@ el("legend").addEventListener("click", event => {
     const id = toggle.dataset.fold;
     toggleCategory(toggle, "legend");
     renderChart(totals(record().amounts));
-    scheduleDashboardFit();
+    syncDashboardOverflow();
     el("legend").querySelector('[data-fold="' + id + '"]').focus({preventScroll:true});
     return;
   }
