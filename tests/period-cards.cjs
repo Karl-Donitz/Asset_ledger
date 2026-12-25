@@ -409,14 +409,61 @@ test("三卡具备液态玻璃材质，触碰与左右滑动时外圈大液态�
   assert.ok(afterUp.opacity < 0.05, `松手后外圈玻璃应自然渐隐至 0: opacity=${afterUp.opacity}`);
   assert.equal(afterUp.focusCount, 0);
 
-  // 4. 纵向滑动意图应立即释放外圈玻璃，不阻塞页面滚动
-  await dispatchPointer("pointerdown", xDay, yMid, 8);
+  // 4. 纵向滑动意图应立即释放外圈玻璃，且不得误切起手落点的收起卡片
+  await p.tap('[data-period="day"]');
+  await p.waitForTimeout(200);
+  const weekBox = await p.locator('.bk-period-card[data-period="week"]').boundingBox();
+  const wx = weekBox.x + weekBox.width / 2;
+  const wy = weekBox.y + weekBox.height / 2;
+  await dispatchPointer("pointerdown", wx, wy, 8);
   await p.waitForTimeout(40);
-  await dispatchPointer("pointermove", xDay, yMid - 28, 8);
+  await dispatchPointer("pointermove", wx, wy - 32, 8);
   await p.waitForTimeout(60);
-  const afterVert = await p.evaluate(() => el("book-period-row").querySelector(".bk-period-lens").classList.contains("is-visible"));
-  assert.equal(afterVert, false, "纵向滑动时外圈玻璃应主动取消");
-  await dispatchPointer("pointerup", xDay, yMid - 28, 8);
+  await dispatchPointer("pointerup", wx, wy - 32, 8);
+  await p.waitForTimeout(80);
+  const afterVert = await p.evaluate(() => ({
+    visible: el("book-period-row").querySelector(".bk-period-lens").classList.contains("is-visible"),
+    active: el("book-period-row").querySelector(".bk-period-card.is-expanded")?.dataset.period
+  }));
+  assert.equal(afterVert.visible, false, "纵向滑动时外圈玻璃应主动取消");
+  assert.equal(afterVert.active, "day", "从收起态本周卡起手纵向滚动不得误切选中卡");
+
+  // 5. 按住卡片期间发生窗口失焦（切后台），外圈玻璃立即撤销不滞留
+  await dispatchPointer("pointerdown", xDay, yMid, 9);
+  await p.waitForTimeout(120);
+  await p.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await p.waitForTimeout(120);
+  const afterBlur = await p.evaluate(() => ({
+    visible: el("book-period-row").querySelector(".bk-period-lens").classList.contains("is-visible"),
+    focusCount: el("book-period-row").querySelectorAll(".is-lens-focus").length
+  }));
+  assert.equal(afterBlur.visible, false, "失焦后外圈玻璃应立即撤销");
+  assert.equal(afterBlur.focusCount, 0);
+
+  // 6. 紧凑金额四舍五入进位临界点与千分位一致性
+  const fmtEdge = await p.evaluate(() => {
+    const t = Date.now();
+    const rec = record();
+    const acct = {id: "position-0000000000000101", name: "现金与货币基金 / 棠湾银行日常活期"};
+    const run = exp => {
+      rec.cashbook.entries = [{id: "edge", kind: "expense", amount: exp, at: t, categoryId: "meals", account: acct, to: null, note: ""}];
+      bookkeeping.renderSummary();
+      const card = el("book-period-row").querySelector('[data-period="day"]');
+      return {
+        large: card.querySelector(".bk-period-expense").textContent,
+        small: card.querySelector(".bk-period-col-expense").textContent,
+        bal: card.querySelector('[data-field="balance"]').textContent
+      };
+    };
+    return {
+      nearYi: run(9_999_995_000),
+      nearWan: run(999_999),
+      thousandHalf: run(100_050)
+    };
+  });
+  assert.deepEqual(fmtEdge.nearYi, {large: "¥1亿", small: "¥1亿", bal: "−¥1亿"});
+  assert.deepEqual(fmtEdge.nearWan, {large: "¥9,999.99", small: "¥1万", bal: "−¥9,999.99"});
+  assert.deepEqual(fmtEdge.thousandHalf, {large: "¥1,000.50", small: "¥1,000.5", bal: "−¥1,000.50"});
 });
 
 test("点击任意日周年卡片后再切换按大类/按明细，首页显示比例与三块卡片位置尺寸严格锁死不重排", async t => {

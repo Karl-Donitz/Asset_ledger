@@ -168,6 +168,10 @@ test("关键词重叠、自定义分类近义词、房贷/消费贷、防误判�
       ["首套房按揭",mortgage,"mortgage"],
       ["商业贷款",bizMortgage,"mortgage"],
       ["蚂蚁花呗",consumer,"consumer-loan"],
+      ["支付宝余利宝",byId.cash,"money-fund"],
+      ["易方达短债A",{id:"custom-fund",name:"我的基金",parents:[]},"short-bond"],
+      ["招商中长期纯债C",{id:"custom-fund",name:"我的基金",parents:[]},"long-bond"],
+      ["余额宝货币基金",{id:"custom-fund",name:"我的基金",parents:[]},"money-fund"],
       ["神秘资产X",misc,null]
     ];
     return cases.map(([name,node,expected]) => ({

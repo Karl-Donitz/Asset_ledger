@@ -3649,14 +3649,12 @@ let dashboardFitFrame = 0;
 let dashboardFontProbe = null;
 let lastDashFit = null;
 
-function rememberDashFit(compact, fit, headerFit, reserve = 0, topGroupCount = portfolio.length) {
+function rememberDashFit(compact, fit, headerFit, reserve = 0) {
   lastDashFit = {
     compact,
     fit,
     headerFit,
     reserve,
-    topGroupCount,
-    mode: state.mode,
     vw: window.innerWidth || 0,
     vh: Math.round(Math.min(window.visualViewport?.height || Infinity, window.innerHeight || Infinity)),
     fontScale: detectDashboardFontScale()
@@ -3755,11 +3753,13 @@ function fitDashboard(force = false) {
   const vw = window.innerWidth || 0;
   const vh = Math.round(Math.min(window.visualViewport?.height || Infinity, window.innerHeight || Infinity));
   // 打开后首页显示比例按屏幕尺寸与系统字号锁定；切日/周/年卡、按大类/按明细、展开子类或切账本均不触发重排缩放
+  const headerFloor = fontScale > 1.35 ? Math.max(0.58, 0.98 / fontScale) : 0.72;
   if (!force && lastDashFit &&
     Math.abs(lastDashFit.vw - vw) <= 1 &&
     Math.abs(lastDashFit.vh - vh) <= 1 &&
     Math.abs(lastDashFit.fontScale - fontScale) <= 0.01) {
     applyDashboardFitVars(lastDashFit.compact, lastDashFit.fit, lastDashFit.headerFit);
+    if (isHeaderColliding()) fitHeaderText(headerFloor, lastDashFit.headerFit);
     if (lastDashFit.reserve) {
       body.style.setProperty("--dash-nav-reserve", "calc(" + lastDashFit.reserve + "px + env(safe-area-inset-bottom, 0px))");
     }
@@ -3767,8 +3767,6 @@ function fitDashboard(force = false) {
     return;
   }
   const legendExpanded = isDashboardLegendExpanded();
-  const topGroupCount = portfolio.length;
-  const headerFloor = fontScale > 1.35 ? Math.max(0.58, 0.98 / fontScale) : 0.72;
   const prevScrollY = legendExpanded ? window.scrollY : 0;
   let reserve = 0;
   let finalCompact = 0;
@@ -3840,7 +3838,7 @@ function fitDashboard(force = false) {
   } finally {
     dash.classList.remove("is-fit-baseline");
   }
-  rememberDashFit(finalCompact, finalFit, finalHeaderFit, reserve, topGroupCount);
+  rememberDashFit(finalCompact, finalFit, finalHeaderFit, reserve);
   if (legendExpanded && prevScrollY > 0 && Math.abs(window.scrollY - prevScrollY) > 1) {
     window.scrollTo(0, prevScrollY);
   }

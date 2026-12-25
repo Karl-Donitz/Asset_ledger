@@ -847,7 +847,7 @@ const bookkeeping = (() => {
   function formatPeriodLarge(cents) {
     const abs = Math.abs(cents);
     const sign = cents < 0 ? "−" : "";
-    if (abs >= 10_000_000_000) return sign + "¥" + trimDecimal(abs / 10_000_000_000,2) + "亿";
+    if (Math.round(abs / 10_000) >= 1_000_000) return sign + "¥" + trimDecimal(abs / 10_000_000_000,2) + "亿";
     if (abs >= 10_000_000) return sign + "¥" + trimDecimal(abs / 1_000_000,2) + "万";
     if (abs >= 1_000_000 && abs % 100 === 0) return sign + "¥" + Math.round(abs / 100).toLocaleString("zh-CN");
     return sign + money(abs);
@@ -856,7 +856,7 @@ const bookkeeping = (() => {
     const abs = Math.abs(cents);
     const sign = cents < 0 ? "−" : "";
     if (abs === 0) return "¥0.00";
-    if (abs >= 10_000_000_000) return sign + "¥" + trimDecimal(abs / 10_000_000_000,2) + "亿";
+    if (Math.round(abs / 10_000) >= 1_000_000) return sign + "¥" + trimDecimal(abs / 10_000_000_000,2) + "亿";
     if (abs >= 1_000_000) return sign + "¥" + trimDecimal(abs / 1_000_000,2) + "万";
     if (abs >= 100_000 && abs % 100 === 0) return sign + "¥" + Math.round(abs / 100).toLocaleString("zh-CN");
     return sign + money(abs);
@@ -865,11 +865,11 @@ const bookkeeping = (() => {
     const abs = Math.abs(cents);
     const sign = cents < 0 ? "−" : "";
     if (abs === 0) return "¥0";
-    if (abs >= 10_000_000_000) return sign + "¥" + trimDecimal(abs / 10_000_000_000,2) + "亿";
-    if (abs >= 1_000_000) return sign + "¥" + trimDecimal(abs / 1_000_000,2) + "万";
+    if (Math.round(abs / 10_000) >= 1_000_000) return sign + "¥" + trimDecimal(abs / 10_000_000_000,2) + "亿";
+    if (Math.round(abs / 10) >= 100_000) return sign + "¥" + trimDecimal(abs / 1_000_000,2) + "万";
     if (abs >= 100_000) {
-      if (abs % 100 === 0) return sign + "¥" + Math.round(abs / 100).toLocaleString("zh-CN");
-      return sign + "¥" + trimDecimal(abs / 100,1);
+      const rounded = Math.round(abs / 10) / 10;
+      return sign + "¥" + rounded.toLocaleString("zh-CN",{maximumFractionDigits:1});
     }
     return sign + "¥" + trimDecimal(abs / 100,2);
   }
@@ -2254,6 +2254,7 @@ const bookkeeping = (() => {
     if (periodRow) {
       let lensActive = false;
       let lensPointerId = null;
+      let lensTargetId = null;
       let lensLockedX = false;
       let lensStartX = 0, lensStartY = 0, lensLastX = 0, lensLastY = 0;
       let lensX = 0, lensW = 0, lensH = 0, lensVx = 0, lensVw = 0, lensScale = 1;
@@ -2265,7 +2266,7 @@ const bookkeeping = (() => {
       const lensReducedMotion = () => Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
       const lensMetrics = periodId => {
         const card = periodRow.querySelector('.bk-period-card[data-period="' + periodId + '"]');
-        if (!card) return null;
+        if (!card || periodRow.offsetHeight <= 0) return null;
         const o = lensOutset();
         return {
           x:card.offsetLeft - o,
@@ -2278,6 +2279,12 @@ const bookkeeping = (() => {
         periodRow.querySelectorAll(".bk-period-card").forEach(card => {
           card.classList.toggle("is-lens-focus",Boolean(periodId) && card.dataset.period === periodId);
         });
+      };
+      const resetLensGeometry = lens => {
+        if (!lens) return;
+        lens.style.width = "0px";
+        lens.style.height = "0px";
+        lens.style.transform = "translate3d(0,0,0)";
       };
       const updateLensSpecular = (clientX,clientY) => {
         const lens = lensEl();
@@ -2302,8 +2309,22 @@ const bookkeeping = (() => {
       const stepLens = () => {
         lensRaf = 0;
         const lens = lensEl();
-        const target = lensMetrics(activePeriod);
-        if (!lens || !target) return;
+        const focusId = lensActive && lensTargetId ? lensTargetId : activePeriod;
+        const target = lensMetrics(focusId);
+        if (!lens || !target) {
+          if (lensActive) {
+            lensActive = false;
+            lensLockedX = false;
+            lensPointerId = null;
+            lensTargetId = null;
+            setLensFocus(null);
+          }
+          if (lens) {
+            lens.classList.remove("is-visible");
+            resetLensGeometry(lens);
+          }
+          return;
+        }
         const reduced = lensReducedMotion();
         let pullX = 0;
         if (lensActive && lensLockedX && !reduced) {
@@ -2346,27 +2367,37 @@ const bookkeeping = (() => {
         if (lensActive || moving || Date.now() < lensFadeUntil) {
           lensRaf = requestAnimationFrame(stepLens);
         } else if (!lens.classList.contains("is-visible")) {
-          lens.style.width = "0px";
-          lens.style.height = "0px";
-          lens.style.transform = "translate3d(0,0,0)";
+          resetLensGeometry(lens);
         }
       };
       const startLensLoop = () => {
         if (!lensRaf) lensRaf = requestAnimationFrame(stepLens);
       };
-      const releaseLens = markHandled => {
+      const releaseLens = commitTap => {
         if (!lensActive) return;
         const pid = lensPointerId;
+        const pendingId = lensTargetId;
+        const wasLockedX = lensLockedX;
         lensActive = false;
         lensLockedX = false;
         lensPointerId = null;
-        if (markHandled) lensHandledUntil = Date.now() + 360;
+        lensTargetId = null;
+        if (commitTap) {
+          lensHandledUntil = Date.now() + 360;
+          if (!wasLockedX && pendingId && pendingId !== activePeriod) {
+            setActivePeriodCard(pendingId);
+          }
+        }
         setLensFocus(null);
         const lens = lensEl();
         if (lens) lens.classList.remove("is-visible");
         lensFadeUntil = Date.now() + (lensReducedMotion() ? 150 : 380);
         if (pid !== null) {
           try { if (periodRow.hasPointerCapture?.(pid)) periodRow.releasePointerCapture(pid); } catch {}
+        }
+        if (periodRow.offsetHeight <= 0) {
+          resetLensGeometry(lens);
+          return;
         }
         startLensLoop();
       };
@@ -2376,10 +2407,9 @@ const bookkeeping = (() => {
         const card = event.target.closest(".bk-period-card");
         const lens = lensEl();
         if (!card || !lens) return;
-        const targetId = card.dataset.period;
+        const targetId = card.dataset.period || activePeriod;
         const wasVisible = lens.classList.contains("is-visible");
-        if (targetId && targetId !== activePeriod) setActivePeriodCard(targetId);
-        const initial = lensMetrics(targetId || activePeriod);
+        const initial = lensMetrics(targetId);
         if (initial && !wasVisible) {
           lensX = initial.x;
           lensW = initial.w;
@@ -2390,11 +2420,12 @@ const bookkeeping = (() => {
         }
         lensActive = true;
         lensPointerId = event.pointerId;
+        lensTargetId = targetId;
         lensLockedX = false;
         lensStartX = lensLastX = event.clientX;
         lensStartY = lensLastY = event.clientY;
         lensFadeUntil = 0;
-        setLensFocus(activePeriod);
+        setLensFocus(lensTargetId);
         updateLensSpecular(lensLastX,lensLastY);
         stepLens();
         lens.classList.add("is-visible");
@@ -2411,6 +2442,9 @@ const bookkeeping = (() => {
         if (!lensLockedX && Math.abs(dx) > 5 && Math.abs(dx) >= Math.abs(dy)) {
           lensLockedX = true;
           try { periodRow.setPointerCapture?.(lensPointerId); } catch {}
+          if (lensTargetId && lensTargetId !== activePeriod) {
+            setActivePeriodCard(lensTargetId);
+          }
         }
         lensLastX = event.clientX;
         lensLastY = event.clientY;
@@ -2419,8 +2453,9 @@ const bookkeeping = (() => {
           const nextId = resolveScrubPeriod(lensLastX);
           if (nextId !== activePeriod) {
             setActivePeriodCard(nextId);
-            setLensFocus(nextId);
           }
+          lensTargetId = nextId;
+          setLensFocus(nextId);
         }
         startLensLoop();
       };
@@ -2432,9 +2467,13 @@ const bookkeeping = (() => {
         if (!lensActive || event.pointerId !== lensPointerId) return;
         releaseLens(false);
       };
+      const onLensBlur = () => releaseLens(false);
+      const onLensVisibility = () => { if (document.hidden) releaseLens(false); };
       window.addEventListener("pointermove",onLensMove,{passive:true});
       window.addEventListener("pointerup",onLensUp,{passive:true});
       window.addEventListener("pointercancel",onLensCancel,{passive:true});
+      window.addEventListener("blur",onLensBlur);
+      document.addEventListener("visibilitychange",onLensVisibility);
       periodRow.addEventListener("lostpointercapture",event => {
         if (!lensActive || event.pointerId !== lensPointerId) return;
         releaseLens(true);
