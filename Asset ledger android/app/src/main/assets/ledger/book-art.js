@@ -418,5 +418,218 @@ const bookArt = (() => {
     };
     return {open,cancel,resizeCover};
   }
-  return {paths,libraries,tints,validImage,readImage,encode,bindCrop,bindCoverTone};
+  // 14 redrawn 100x100 account icons (vector paths & palette from user's icon sheet).
+  const accountIcons = {
+    cash:{
+      label:"现金",bg:"#FCF3E4",color:"#BB7816",
+      svg:'<g stroke="#BB7816" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round" fill="none"><rect x="16" y="42" width="60" height="35" rx="4"/><path d="M28 38V34Q28 30 32 30H84Q88 30 88 34V61Q88 65 84 65H81M16 52Q26 52 26 42M66 42Q66 52 76 52M16 67Q26 67 26 77M66 77Q66 67 76 67"/><circle cx="46" cy="59.5" r="8"/></g>'
+    },
+    deposit:{
+      label:"存款",bg:"#FCF3E4",color:"#BB7816",
+      svg:'<g stroke="#BB7816" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round" fill="none"><circle cx="56" cy="28" r="10"/><path d="M46 38H39Q25 23 28 43Q23 46 21 51H17Q14 51 14 54V62Q14 65 18 65H22Q25 72 33 75L34 84H43L45 78H62L64 84H73L74 74C96 59 79 38 63 38H46M47 45H61M84 59Q91 58 91 52"/><circle cx="32" cy="52" r="1.4" fill="#BB7816"/></g>'
+    },
+    card:{
+      label:"银行卡",bg:"#FCF3E4",color:"#BB7816",
+      svg:'<g stroke="#BB7816" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round" fill="none"><rect x="17" y="30" width="66" height="44" rx="6"/><path d="M18 41H82M18 44H82"/><rect x="61" y="56" width="12" height="8" rx="2"/></g>'
+    },
+    payment:{
+      label:"快捷支付余额",bg:"#FCF3E4",color:"#BB7816",
+      svg:'<g stroke="#BB7816" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round" fill="none"><rect x="29" y="17" width="42" height="66" rx="6"/><path d="M43 36H38V41M57 36H62V41M38 54V59H43M62 54V59H57M44 48H56M50 42V54M46 76H54"/></g>'
+    },
+    "money-fund":{
+      label:"货币基金",bg:"#FCF3E4",color:"#BB7816",
+      svg:'<g stroke="#BB7816" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round" fill="none"><ellipse cx="50" cy="55" rx="25" ry="9"/><path d="M25 55V78C25 90 75 90 75 78V55M25 67C25 79 75 79 75 67M50 53V40Q34 40 32 26Q47 25 50 40Q53 21 70 22Q65 39 50 37"/></g>'
+    },
+    "long-bond":{
+      label:"长债",bg:"#E5F0FF",color:"#3669AE",
+      svg:'<g stroke="#3669AE" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round" fill="none"><path d="M46 81H30Q30 74 23 74V25Q30 25 30 18H65Q65 25 72 25V54M35 35H61M35 46H57M35 57H47M66 63V70H72"/><circle cx="66" cy="70" r="14"/></g>'
+    },
+    "short-bond":{
+      label:"短债",bg:"#E5F0FF",color:"#3669AE",
+      svg:'<g stroke="#3669AE" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round" fill="none"><path d="M21 31H79Q79 38 86 38V64Q79 64 79 71H21Q21 64 14 64V38Q21 38 21 31Z"/><path fill="#3969B0" stroke-width="1.8" d="M56 38L43 53H51L46 64L59 49H51Z"/></g>'
+    },
+    securities:{
+      label:"证券",bg:"#E2F5F2",color:"#19877F",
+      svg:'<g stroke="#19877F" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round" fill="none"><rect x="20" y="49" width="12" height="22" rx="2"/><path d="M26 41v8m0 22v8"/><rect x="44" y="38" width="12" height="24" rx="2"/><path d="M50 30v8m0 24v8"/><rect x="68" y="27" width="12" height="26" rx="2"/><path d="M74 19v8m0 26v8"/></g>'
+    },
+    dividend:{
+      label:"红利资产",bg:"#FFE8EC",color:"#E74143",
+      svg:'<g stroke="#E74143" stroke-width="3.8" stroke-linejoin="round" stroke-linecap="round" fill="none"><path d="M46 54V21A33 33 0 1 0 79 54Z"/><path fill="#FFC9C9" d="M54 46V13A33 33 0 0 1 87 46Z"/><path stroke-width="3.3" d="M62 25L67 32L72 25M67 32V40M62 32H72M62 36H72"/></g>'
+    },
+    "broad-index":{
+      label:"宽基指数",bg:"#DFF8F2",color:"#07846D",
+      svg:'<g stroke="#07846D" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round" fill="none"><path d="M45 31L57 20L64 27L81 13M72 13H81V22"/><path d="M10 54H16L22 76Q24 82 31 82H69Q76 82 78 76L84 54H90"/></g><g fill="#07846D"><rect x="25" y="39" width="14" height="14" rx="3.6"/><rect x="43" y="39" width="14" height="14" rx="3.6"/><rect x="61" y="39" width="14" height="14" rx="3.6"/><rect x="25" y="57" width="14" height="14" rx="3.6"/><rect x="43" y="57" width="14" height="14" rx="3.6"/><rect x="61" y="57" width="14" height="14" rx="3.6"/></g>'
+    },
+    gold:{
+      label:"黄金",bg:"#FFF4DD",color:"#C58114",
+      svg:'<g stroke="#C58114" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round" fill="none"><path d="M50 14V22M35 20L39 26M65 20L61 26M30 52L37 36Q38 34 41 34H59Q62 34 63 36L70 52Q71 54 68 54H32Q29 54 30 52ZM11 76L19 60Q20 58 22 58H39Q41 58 42 60L49 76Q50 78 47 78H14Q10 78 11 76ZM51 76L58 60Q59 58 61 58H78Q80 58 81 60L89 76Q90 78 86 78H53Q50 78 51 76Z"/></g>'
+    },
+    growth:{
+      label:"成长资产",bg:"#F2EBFB",color:"#714893",
+      svg:'<g stroke="#714893" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round" fill="none"><path d="M16 21V81H86M25 72L47 50L59 62L81 33M69 36L81 33L79 46"/></g>'
+    },
+    mortgage:{
+      label:"房贷",bg:"#FDEDE9",color:"#B65741",
+      svg:'<g stroke="#B65741" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round" fill="none"><path d="M14 51L50 19L86 51H78V76Q78 81 73 81H27Q22 81 22 76V51ZM65 32V22H74V40M40 59H60"/></g>'
+    },
+    "consumer-loan":{
+      label:"消费贷",bg:"#FDEDE9",color:"#B65741",
+      svg:'<g stroke="#B65741" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round" fill="none"><path d="M26 35H74Q77 35 77 39L82 75Q83 81 76 81H24Q17 81 18 75L23 39Q23 35 26 35ZM38 42V30A12 12 0 0 1 62 30V42M41 60H59"/></g>'
+    }
+  };
+
+  // Ordered from most specific to most general to resolve overlapping keywords cleanly.
+  const cashSubtypeRules = [
+    ["money-fund",["余额宝","余利宝","零钱通","日日盈","朝朝宝","活钱+","活钱加","活钱宝","现金宝","薪金宝","天天宝","增利宝","小金库","现金管理","货币基金","货币理财","货币市场","货基","货币"]],
+    ["deposit",["大额存单","结构性存款","通知存款","定期存款","活期存款","整存整取","零存整取","智能存款","协定存款","银行存款","定存","定期","活期","存单","存款","存折"]],
+    ["payment",["支付宝余额","支付宝账户","支付宝钱包","微信零钱","微信钱包","微信支付","微信余额","云闪付余额","云闪付","财付通","快捷支付","支付余额","电子钱包","数字人民币","京东钱包","美团钱包","美团零钱","抖音零钱","抖音钱包","支付宝","微信","alipay","wechat"]],
+    ["card",["储蓄卡","借记卡","银行卡","工资卡","一类卡","二类卡","联名卡","网商银行","微众银行","工商银行","农业银行","中国银行","建设银行","交通银行","邮储银行","邮政储蓄","招商银行","兴业银行","浦发银行","中信银行","光大银行","民生银行","平安银行","广发银行","华夏银行","北京银行","上海银行","江苏银行","宁波银行","南京银行","浙商银行","渤海银行","恒丰银行","农商行","农信社","工行","农行","中行","建行","交行","邮储","招行","浦发","银行"]],
+    ["cash",["钱包现金","备用现金","现金","纸币","现钞","硬币","零钱","备用金","零花钱","现钱"]]
+  ];
+  const specificCategoryRules = [
+    ["mortgage",["住房贷款","住房按揭","商业房贷","公积金贷款","组合贷","购房贷","房屋贷款","按揭贷","房贷","商贷","按揭"]],
+    ["consumer-loan",["消费贷款","消费贷","消费分期","信用贷","信用卡","花呗","借呗","白条","京东金条","微粒贷","分期贷","汽车贷","车贷","网贷","小额贷","分期"]],
+    ["long-bond",["长期债券","长久期债券","中长期纯债","中长期债","超长债","长久期","长期债","中长债","长端债","长债","十年期国债","10年期国债","三十年期国债","30年期国债","政金债"]],
+    ["short-bond",["短期债券","超短债","中短债","短久期","短期债","短债","短融","同业存单","滚动持有短债"]],
+    ["dividend",["红利低波","低波红利","红利资产","高股息","红利","股息","派息","分红资产"]],
+    ["broad-index",["宽基指数","宽基etf","宽基","沪深300","中证500","中证800","中证1000","中证a500","中证a50","上证50","深证成指","创业板指","科创50","标普500","s&p500","纳斯达克100","纳指100","纳指","恒生指数","恒生国企","大盘指数","全市场指数"]],
+    ["gold",["黄金etf","实物黄金","实物金","纸黄金","积存金","贵金属","黄金","金条","au99"]],
+    ["growth",["成长资产","科技成长","成长混合","成长股","科技创新","成长","硬科技","创新医药","新能源","人工智能","半导体","科技","进取"]]
+  ];
+  const cashCategoryRules = [
+    ["money-fund",["余额宝","余利宝","零钱通","日日盈","朝朝宝","活钱+","活钱加","活钱宝","现金宝","现金管理","货币基金","货币理财","货币市场","货基"]],
+    ["deposit",["大额存单","结构性存款","通知存款","定期存款","活期存款","银行存款","定存","定期","活期","存单","存款","存折"]],
+    ["payment",["支付宝余额","支付宝账户","支付宝钱包","微信零钱","微信钱包","微信支付","微信余额","云闪付","财付通","快捷支付","支付余额","电子钱包","数字人民币","支付宝","微信","alipay","wechat"]],
+    ["card",["储蓄卡","借记卡","银行卡","工资卡","一类卡","二类卡","银行账户"]],
+    ["cash",["钱包现金","备用现金","纸币","现钞","硬币","零钱","备用金","零花钱","现钱","现金"]]
+  ];
+  const securitiesUmbrellaKeys = ["证券","股票","权益","基金","券商","再平衡底仓","底仓","股市","美股","港股","a股","固收+","etf"];
+  const cashUmbrellaKeys = ["现金与货币基金","现金管理","现金类","现金资产","流动资金","活钱"];
+  const bondUmbrellaKeys = ["债券","固收","债基","纯债","信用债","利率债","国债","可转债"];
+  const loanUmbrellaKeys = ["负债","贷款","借款","欠款","应还"];
+
+  function cleanMatchText(text) {
+    return typeof text === "string" ? text.trim().toLowerCase().replace(/\s+/g,"") : "";
+  }
+  function matchRuleList(text,rules) {
+    if (!text) return null;
+    for (const [key,words] of rules) {
+      for (const word of words) {
+        if (text.includes(word)) return key;
+      }
+    }
+    return null;
+  }
+  function hasAnyKeyword(text,words) {
+    if (!text) return false;
+    return words.some(word => text.includes(word));
+  }
+  function isCompositeCashUmbrella(text) {
+    return Boolean(text) && (text === "现金与货币基金" || (text.includes("现金") && text.includes("货币")));
+  }
+  function isCashCategoryText(text) {
+    if (!text) return false;
+    if (isCompositeCashUmbrella(text)) return true;
+    // Avoid classifying equity/ETF/bond categories like "自由现金流ETF" or "银行股" as cash.
+    if (/[股债]|etf|指数|证券|权益|reit/.test(text) && !text.includes("货币") && !text.includes("货基")) return false;
+    return hasAnyKeyword(text,cashUmbrellaKeys) || Boolean(matchRuleList(text,cashCategoryRules));
+  }
+  function categoryChain(node,byIdMap) {
+    if (!node) return [];
+    const chain = [node];
+    if (Array.isArray(node.parents) && byIdMap) {
+      for (const id of node.parents) {
+        const parent = byIdMap[id];
+        if (parent) chain.push(parent);
+      }
+    }
+    return chain;
+  }
+
+  // Specific asset category first, account name auxiliary matching, parent category fallback.
+  function matchAccountIcon(accountName,node,byIdMap) {
+    const name = cleanMatchText(accountName);
+    const chain = categoryChain(node,byIdMap);
+    const names = chain.map(entry => cleanMatchText(entry?.name));
+
+    // Check if any closer category explicitly pins a non-cash subtype before a cash ancestor.
+    let firstSpecificIdx = -1;
+    let firstSpecificKey = null;
+    for (let i = 0; i < names.length; i++) {
+      const hit = matchRuleList(names[i],specificCategoryRules);
+      if (hit) {
+        firstSpecificIdx = i;
+        firstSpecificKey = hit;
+        break;
+      }
+    }
+    let firstCashIdx = -1;
+    for (let i = 0; i < names.length; i++) {
+      if (isCashCategoryText(names[i])) {
+        firstCashIdx = i;
+        break;
+      }
+    }
+
+    // 1. Cash & money-fund branch: prefer specific account name, then specific cash subcategory.
+    if (firstCashIdx !== -1 && (firstSpecificIdx === -1 || firstCashIdx < firstSpecificIdx)) {
+      const byAccount = matchRuleList(name,cashSubtypeRules);
+      if (byAccount) return byAccount;
+      for (let i = 0; i <= firstCashIdx; i++) {
+        if (isCompositeCashUmbrella(names[i])) continue;
+        const bySubcat = matchRuleList(names[i],cashCategoryRules);
+        if (bySubcat) return bySubcat;
+      }
+      return null;
+    }
+
+    // 2. Specific non-cash asset/liability category (most specific descendant wins).
+    if (firstSpecificKey) return firstSpecificKey;
+
+    // 3. Generic umbrella category or custom category: use account name as auxiliary signal.
+    const inBond = names.some(text => hasAnyKeyword(text,bondUmbrellaKeys));
+    const inLoan = names.some(text => hasAnyKeyword(text,loanUmbrellaKeys));
+    const inSecurities = names.some(text => hasAnyKeyword(text,securitiesUmbrellaKeys));
+    if (name) {
+      if (inLoan) {
+        const loanHit = matchRuleList(name,specificCategoryRules.slice(0,2));
+        if (loanHit) return loanHit;
+      }
+      if (inBond) {
+        const bondHit = matchRuleList(name,specificCategoryRules.slice(2,4));
+        if (bondHit) return bondHit;
+      }
+      if (inSecurities) {
+        const secHit = matchRuleList(name,specificCategoryRules.slice(2));
+        if (secHit) return secHit;
+        const fundCashHit = matchRuleList(name,cashSubtypeRules.slice(0,1));
+        if (fundCashHit) return fundCashHit;
+      }
+      if (!inBond && !inLoan && !inSecurities) {
+        const specificHit = matchRuleList(name,specificCategoryRules);
+        if (specificHit) return specificHit;
+        const cashHit = matchRuleList(name,cashSubtypeRules);
+        if (cashHit) return cashHit;
+      }
+    }
+
+    // 4. Parent / umbrella fallback.
+    if (inSecurities) return "securities";
+    return null;
+  }
+
+  function accountBadge(accountName,node,byIdMap,fallbackSvg) {
+    const key = matchAccountIcon(accountName,node,byIdMap);
+    const art = key ? accountIcons[key] : null;
+    if (art) {
+      return '<span class="bk-wallet bk-account-art" data-account-icon="' + key +
+        '" style="background:' + art.bg + ';color:' + art.color + '">' +
+        '<svg aria-hidden="true" class="bk-account-svg" viewBox="0 0 100 100">' + art.svg + '</svg></span>';
+    }
+    const color = node?.color || "var(--forest)";
+    return '<span class="bk-wallet" data-account-icon="default" style="color:' + color + '">' +
+      (fallbackSvg || "") + '</span>';
+  }
+
+  return {paths,libraries,tints,validImage,readImage,encode,bindCrop,bindCoverTone,accountIcons,matchAccountIcon,accountBadge};
 })();

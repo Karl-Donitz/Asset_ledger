@@ -195,7 +195,7 @@ test("仓位、示例数据、旧同名分类、备份校验与转移边界",asy
       if (demo.movements.filter(e=>e.bookId===row.id).length !== (row.to?2:1)) result.push(row.id);
       if (row.planId && !demo.cashbook.plans.some(plan=>plan.id===row.planId)) result.push(row.planId);
     }
-    const old = cleanDemoRecord(buildDemoRecord(new Date(),true));
+    const old = cleanDemoRecord(buildDemoRecord(new Date(),"3.1.8.3"));
     if (!old.positions.liability) result.push("demo migration");
     const custom = {id:"custom-0000000000000142",parent:null,name:"负债"};
     const migrated = cleanRecord({categories:{added:[custom]},amounts:{[custom.id]:100}});
@@ -835,4 +835,62 @@ test("还款备注独立撤销不恢复已清空的动账，删除还款再支�
     return [...result,undoAmountEdits.length,redoAmountEdits.length,load().personal.amounts.cash];
   });
   assert.deepEqual(result,[[2,1,"新备注"],[2,1,"核对"],[2,1,"新备注"],0,0,990000]);
+});
+
+test("从 3.1.8.3 升级原样示例，保留用户修改，切账本不丢 3.2.0 负债",async t => {
+  // 历史数据来自实际发布代码，避免用改过的模板同时生成输入和预期。
+  const legacy = await ledger(t,false,"a95327023657b79230afb4aa437be2f28b7caee6");
+  const stable = await ledger(t,false,"f876feb2f03008a6cbe60f60add82291d1528d3b");
+  const demo = await legacy.evaluate(() => copy(state.demo));
+  const personal = await stable.evaluate(() => copy(state.demo));
+  assert.equal(demo.cashbook.entries.length,14);
+  assert.equal(personal.positions.liability.length,1);
+  const p = await ledger(t);
+  for (const custom of [false,true]) {
+    const input = structuredClone(demo);
+    if (custom) input.positions.cash[0].name = "我的活期";
+    await p.evaluate(data => localStorage.setItem(storageKey,JSON.stringify(data)),
+      {mode:"personal",demo:input,personal});
+    await p.reload();
+    await p.tap("#switch-mode");
+    await p.reload();
+    const saved = await p.evaluate(() => JSON.parse(localStorage.getItem(storageKey)));
+    assert.equal(saved.mode,"demo");
+    for (const key of ["positions","amounts","categories","cashbook","movements"]) {
+      assert.deepEqual(saved.personal[key],personal[key],key);
+    }
+    assert.equal(saved.demo.cashbook.entries.length,custom ? 14 : 22);
+    assert.equal(saved.demo.positions.liability?.length || 0,custom ? 0 : 1);
+    assert.equal(saved.demo.positions.cash.length,custom ? 3 : 6);
+    if (custom) assert.equal(saved.demo.positions.cash[0].name,"我的活期");
+  }
+});
+
+test("3.2.0 原样示例自动扩展现金项目，仅改名称或备注的示例保持完整",async t => {
+  const stable = await ledger(t,false,"f876feb2f03008a6cbe60f60add82291d1528d3b");
+  await stable.tap("#switch-mode");
+  const saved = await stable.evaluate(() => JSON.parse(localStorage.getItem(storageKey)));
+  assert.equal(saved.demo.positions.cash.length,3);
+  assert.equal(saved.demo.cashbook.entries.length,22);
+  const p = await ledger(t);
+  for (const field of ["none","name","note"]) {
+    const input = structuredClone(saved);
+    if (field === "name") input.demo.positions.cash[0].name = "我的活期";
+    if (field === "note") input.demo.cashbook.entries[0].note = "自定义备注";
+    await p.evaluate(data => localStorage.setItem(storageKey,JSON.stringify(data)),input);
+    await p.reload();
+    await p.tap("#switch-mode");
+    await p.reload();
+    const loaded = await p.evaluate(() => copy(state));
+    assert.equal(loaded.mode,"demo");
+    assert.deepEqual(loaded.personal,input.personal);
+    assert.equal(loaded.demo.cashbook.entries.length,22);
+    assert.deepEqual(loaded.demo.positions.liability,input.demo.positions.liability);
+    assert.deepEqual(loaded.demo.amounts,input.demo.amounts);
+    if (field !== "none") assert.deepEqual(loaded.demo,input.demo);
+    else {
+      assert.equal(loaded.demo.positions.cash.length,6);
+      assert.deepEqual(loaded.demo.positions.cash.slice(3).map(r => r.name),["招商银行储蓄卡","支付宝余额","手头备用现金"]);
+    }
+  }
 });
