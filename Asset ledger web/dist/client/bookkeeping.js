@@ -812,8 +812,11 @@ const bookkeeping = (() => {
   const local = date => new Date(+date - date.getTimezoneOffset()*60000).toISOString().slice(0,16);
   const thisMonth = () => local(new Date()).slice(0,7);
   let month, filterKind, origin, previous, kind, category, from, to, picking;
+  const periodOrder = ["day","week","year"];
   let activePeriod = "day";
+  let periodU = 0;
   let lastPeriodDateKey = "";
+  let periodGlide = null;
   let dcaEnabled = false, dcaFreq = "weekly", dcaDay = 1, dcaRepeatMode = "forever", dcaRepeatCount = 12;
   let wheelFreq = "weekly", wheelDay = 1;
   let selectedCategories;
@@ -911,16 +914,91 @@ const bookkeeping = (() => {
       }
     ];
   }
-  function setActivePeriodCard(targetId) {
-    if (!["day","week","year"].includes(targetId)) return;
-    activePeriod = targetId;
+  function periodIndex(id) {
+    const idx = periodOrder.indexOf(id);
+    return idx < 0 ? 0 : idx;
+  }
+  function applyPeriodProgress(u) {
+    const clamped = Math.max(0,Math.min(2,Number.isFinite(u) ? u : 0));
+    periodU = clamped;
+    const nearestIdx = Math.round(clamped);
+    activePeriod = periodOrder[nearestIdx];
     const row = el("book-period-row");
     if (!row) return;
-    row.querySelectorAll(".bk-period-card").forEach(card => {
-      const expanded = card.dataset.period === activePeriod;
+    const cards = row.querySelectorAll(".bk-period-card");
+    cards.forEach((card,i) => {
+      const e = Math.max(0,1 - Math.abs(clamped - i));
+      const expVis = Math.max(0,Math.min(1,(e - 0.44) / 0.56));
+      const colVis = Math.max(0,Math.min(1,(0.52 - e) / 0.52));
+      card.style.setProperty("--p-flex",(1 + e).toFixed(4));
+      card.style.setProperty("--p-exp",e.toFixed(4));
+      card.style.setProperty("--p-exp-vis",expVis.toFixed(4));
+      card.style.setProperty("--p-col-vis",colVis.toFixed(4));
+      const expanded = i === nearestIdx;
       card.classList.toggle("is-expanded",expanded);
       card.setAttribute("aria-selected",String(expanded));
     });
+  }
+  function setActivePeriodCard(targetId,opts = null) {
+    if (!periodOrder.includes(targetId)) return;
+    const idx = periodIndex(targetId);
+    if (opts?.animate && periodGlide) {
+      periodGlide(idx,{fadeOnEnd:true});
+      return;
+    }
+    applyPeriodProgress(idx);
+  }
+  function initGlassRefractMap() {
+    const disp = el("bk-glass-disp");
+    if (!disp || disp.dataset.ready) return;
+    try {
+      const w = 180, h = 136, r = 22, rim = 16;
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      const img = ctx.createImageData(w,h);
+      const data = img.data;
+      const cx = w / 2, cy = h / 2, bx = cx - r, by = cy - r;
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const px = x - cx, py = y - cy;
+          const qx = Math.abs(px) - bx, qy = Math.abs(py) - by;
+          const distOut = Math.hypot(Math.max(qx,0),Math.max(qy,0));
+          const distIn = Math.min(Math.max(qx,qy),0);
+          const sd = distOut + distIn - r;
+          const depth = Math.max(0,-sd);
+          let dx = 0, dy = 0;
+          if (depth < rim) {
+            const t = 1 - depth / rim;
+            const strength = Math.sin(t * Math.PI * 0.5) * Math.pow(t,0.85);
+            let nx = 0, ny = 0;
+            if (qx > 0 && qy > 0) {
+              const len = Math.hypot(qx,qy) || 1;
+              nx = Math.sign(px) * (qx / len);
+              ny = Math.sign(py) * (qy / len);
+            } else if (qx > qy) {
+              nx = Math.sign(px);
+            } else {
+              ny = Math.sign(py);
+            }
+            dx = -nx * strength;
+            dy = -ny * strength;
+          }
+          const idx = (y * w + x) * 4;
+          data[idx] = Math.round(128 + dx * 127);
+          data[idx + 1] = Math.round(128 + dy * 127);
+          data[idx + 2] = 128;
+          data[idx + 3] = 255;
+        }
+      }
+      ctx.putImageData(img,0,0);
+      const uri = canvas.toDataURL("image/png");
+      disp.setAttribute("href",uri);
+      disp.setAttributeNS("http://www.w3.org/1999/xlink","xlink:href",uri);
+      disp.dataset.ready = "1";
+    } catch {}
   }
   function renderPeriodCards(now = new Date()) {
     const row = el("book-period-row");
@@ -985,6 +1063,7 @@ const bookkeeping = (() => {
       colEl.textContent = expSmall;
       colEl.className = "bk-period-col-expense" + lengthClass(expSmall,7,9);
     });
+    applyPeriodProgress(periodU);
   }
   function renderSummary() {
     const key = thisMonth();
@@ -2252,31 +2331,32 @@ const bookkeeping = (() => {
     };
     const periodRow = el("book-period-row");
     if (periodRow) {
-      let lensActive = false;
-      let lensPointerId = null;
-      let lensLockedX = false;
-      let lensStartX = 0, lensLastX = 0, lensLastY = 0;
-      let lensX = 0, lensW = 0, lensH = 0, lensVx = 0, lensVw = 0, lensScale = 1;
-      let lensRaf = 0;
-      let lensFadeUntil = 0;
-      let lensHandledUntil = 0;
+      initGlassRefractMap();
+      let dragActive = false;
+      let dragMoved = false;
+      let dragPointerId = null;
+      let pressedIdx = null;
+      let startX = 0, startU = 0, anchorX = 0, anchorU = 0;
+      let glideRaf = 0;
+      let fadeTimer = 0;
+      let handledUntil = 0;
       const lensEl = () => periodRow.querySelector(".bk-period-lens");
       const lensOutset = () => (window.innerWidth || 390) <= 359 ? 5 : 6;
+      const rowGap = () => (window.innerWidth || 390) <= 359 ? 6 : 8;
       const lensReducedMotion = () => Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
-      const lensMetrics = periodId => {
-        const card = periodRow.querySelector('.bk-period-card[data-period="' + periodId + '"]');
-        if (!card || periodRow.offsetHeight <= 0) return null;
-        const o = lensOutset();
-        return {
-          x:card.offsetLeft - o,
-          y:-o,
-          w:card.offsetWidth + o * 2,
-          h:periodRow.offsetHeight + o * 2
-        };
+      const rowGeometry = () => {
+        const w = periodRow.offsetWidth;
+        const h = periodRow.offsetHeight;
+        if (w <= 0 || h <= 0) return null;
+        const gap = rowGap();
+        const outset = lensOutset();
+        const unit = (w - 2 * gap) / 4;
+        const step = unit + gap;
+        return {w,h,gap,outset,unit,step,lensW:unit * 2 + outset * 2,lensH:h + outset * 2};
       };
-      const setLensFocus = periodId => {
-        periodRow.querySelectorAll(".bk-period-card").forEach(card => {
-          card.classList.toggle("is-lens-focus",Boolean(periodId) && card.dataset.period === periodId);
+      const setLensFocus = idx => {
+        periodRow.querySelectorAll(".bk-period-card").forEach((card,i) => {
+          card.classList.toggle("is-lens-focus",idx !== null && i === idx);
         });
       };
       const resetLensGeometry = lens => {
@@ -2285,196 +2365,266 @@ const bookkeeping = (() => {
         lens.style.height = "0px";
         lens.style.transform = "translate3d(0,0,0)";
       };
-      const updateLensSpecular = (clientX,clientY) => {
+      const placeLens = (u,scale = 1) => {
         const lens = lensEl();
-        if (!lens) return;
+        const geo = rowGeometry();
+        if (!lens || !geo) return null;
+        const x = u * geo.step - geo.outset;
+        lens.style.width = geo.lensW.toFixed(1) + "px";
+        lens.style.height = geo.lensH.toFixed(1) + "px";
+        lens.style.transform = "translate3d(" + x.toFixed(1) + "px," + (-geo.outset) + "px,0) scale(" + scale.toFixed(4) + ")";
+        return {x,geo};
+      };
+      const updateLensSpecular = (clientX,clientY,placed) => {
+        const lens = lensEl();
+        if (!lens || !placed) return;
         const rect = periodRow.getBoundingClientRect();
         if (rect.width <= 0 || rect.height <= 0) return;
-        const localX = clientX - rect.left - lensX;
-        const localY = clientY - rect.top + lensOutset();
-        const gx = Math.max(10,Math.min(90,(localX / Math.max(1,lensW)) * 100));
-        const gy = Math.max(10,Math.min(90,(localY / Math.max(1,lensH)) * 100));
+        const localX = clientX - rect.left - placed.x;
+        const localY = clientY - rect.top + placed.geo.outset;
+        const gx = Math.max(10,Math.min(90,(localX / Math.max(1,placed.geo.lensW)) * 100));
+        const gy = Math.max(10,Math.min(90,(localY / Math.max(1,placed.geo.lensH)) * 100));
         lens.style.setProperty("--lens-gx",gx.toFixed(1) + "%");
         lens.style.setProperty("--lens-gy",gy.toFixed(1) + "%");
       };
-      const resolveScrubPeriod = clientX => {
-        const rect = periodRow.getBoundingClientRect();
-        if (rect.width <= 0) return activePeriod;
-        const rel = Math.max(0,Math.min(1,(clientX - rect.left) / rect.width));
-        if (activePeriod === "day") return rel > 0.76 ? "year" : rel > 0.51 ? "week" : "day";
-        if (activePeriod === "week") return rel < 0.24 ? "day" : rel > 0.76 ? "year" : "week";
-        return rel < 0.24 ? "day" : rel < 0.49 ? "week" : "year";
+      const stopGlide = () => {
+        if (glideRaf) {
+          cancelAnimationFrame(glideRaf);
+          glideRaf = 0;
+        }
       };
-      const stepLens = () => {
-        lensRaf = 0;
+      const clearFadeTimer = () => {
+        if (fadeTimer) {
+          clearTimeout(fadeTimer);
+          fadeTimer = 0;
+        }
+      };
+      const fadeOutLens = () => {
+        clearFadeTimer();
+        setLensFocus(null);
         const lens = lensEl();
-        const target = lensMetrics(activePeriod);
-        if (!lens || !target) {
-          if (lensActive) {
-            lensActive = false;
-            lensLockedX = false;
-            lensPointerId = null;
-            setLensFocus(null);
+        if (!lens) return;
+        const placed = placeLens(periodU,0.975);
+        lens.classList.remove("is-visible");
+        if (!placed) {
+          resetLensGeometry(lens);
+          return;
+        }
+        fadeTimer = setTimeout(() => {
+          fadeTimer = 0;
+          const cur = lensEl();
+          if (cur && !cur.classList.contains("is-visible") && !dragActive && !glideRaf) {
+            resetLensGeometry(cur);
           }
-          if (lens) {
-            lens.classList.remove("is-visible");
-            resetLensGeometry(lens);
+        },lensReducedMotion() ? 140 : 290);
+      };
+      const glideTo = (targetIdx,opts = {}) => {
+        const {fadeOnEnd = true,duration:customDur = null,easeOutOnly = false} = opts;
+        stopGlide();
+        clearFadeTimer();
+        const lens = lensEl();
+        const startVal = periodU;
+        const dist = Math.abs(targetIdx - startVal);
+        const reduced = lensReducedMotion();
+        if (reduced || dist < 0.002 || !rowGeometry()) {
+          applyPeriodProgress(targetIdx);
+          if (lens && !dragActive) {
+            if (fadeOnEnd) fadeOutLens();
+          } else if (lens) {
+            placeLens(targetIdx,1);
+            lens.classList.add("is-visible");
+            setLensFocus(targetIdx);
           }
           return;
         }
-        const reduced = lensReducedMotion();
-        let pullX = 0;
-        if (lensActive && lensLockedX && !reduced) {
-          const rect = periodRow.getBoundingClientRect();
-          const fingerX = lensLastX - rect.left;
-          const centerX = target.x + target.w / 2;
-          const rawPull = Math.max(-12,Math.min(12,(fingerX - centerX) * 0.12));
-          const minX = -lensOutset();
-          const maxX = Math.max(minX,periodRow.offsetWidth - target.w + lensOutset());
-          pullX = Math.max(minX - target.x,Math.min(maxX - target.x,rawPull));
+        const dur = customDur ?? Math.round(Math.max(180,Math.min(340,dist * 210 + 90)));
+        const t0 = performance.now();
+        if (lens) {
+          placeLens(startVal,1);
+          lens.classList.add("is-visible");
+          setLensFocus(Math.round(startVal));
         }
-        if (reduced) {
-          lensX = target.x;
-          lensW = target.w;
-          lensH = target.h;
-          lensVx = 0;
-          lensVw = 0;
-          lensScale = 1;
-        } else {
-          const ax = (target.x + pullX - lensX) * 0.26;
-          lensVx = (lensVx + ax) * 0.68;
-          lensX += lensVx;
-          const aw = (target.w - lensW) * 0.26;
-          lensVw = (lensVw + aw) * 0.68;
-          lensW += lensVw;
-          lensH += (target.h - lensH) * 0.36;
-          const targetScale = lensActive ? 1 : 0.985;
-          lensScale += (targetScale - lensScale) * 0.26;
-        }
-        const speed = Math.abs(lensVx) + Math.abs(lensVw) * 0.45;
-        const stretchX = reduced ? 1 : 1 + Math.min(0.055,speed * 0.0022);
-        const stretchY = reduced ? 1 : 1 - Math.min(0.032,speed * 0.0013);
-        lens.style.width = lensW.toFixed(1) + "px";
-        lens.style.height = lensH.toFixed(1) + "px";
-        lens.style.transform = "translate3d(" + lensX.toFixed(1) + "px," + target.y.toFixed(1) +
-          "px,0) scale(" + (lensScale * stretchX).toFixed(4) + "," + (lensScale * stretchY).toFixed(4) + ")";
-        if (lensActive) updateLensSpecular(lensLastX,lensLastY);
-        const moving = Math.abs(lensVx) > 0.08 || Math.abs(lensVw) > 0.08 ||
-          Math.abs(target.x - lensX) > 0.35 || Math.abs(target.w - lensW) > 0.35;
-        if (lensActive || moving || Date.now() < lensFadeUntil) {
-          lensRaf = requestAnimationFrame(stepLens);
-        } else if (!lens.classList.contains("is-visible")) {
-          resetLensGeometry(lens);
-        }
+        const tick = now => {
+          glideRaf = 0;
+          if (!rowGeometry()) {
+            applyPeriodProgress(targetIdx);
+            if (lens) {
+              lens.classList.remove("is-visible");
+              resetLensGeometry(lens);
+            }
+            setLensFocus(null);
+            return;
+          }
+          const raw = Math.max(0,Math.min(1,(now - t0) / dur));
+          // 平滑匀速感缓动（无弹簧卡滞/回弹）
+          const eased = easeOutOnly
+            ? 1 - Math.pow(1 - raw,2.2)
+            : (raw < 0.5 ? 2 * raw * raw : 1 - Math.pow(-2 * raw + 2,2) / 2);
+          const u = startVal + (targetIdx - startVal) * eased;
+          applyPeriodProgress(u);
+          const placed = placeLens(u,1);
+          setLensFocus(Math.round(u));
+          if (placed) {
+            const lensNode = lensEl();
+            if (lensNode) {
+              lensNode.style.setProperty("--lens-gx",(28 + (u / 2) * 44).toFixed(1) + "%");
+              lensNode.style.setProperty("--lens-gy","22%");
+            }
+          }
+          if (raw < 1) {
+            glideRaf = requestAnimationFrame(tick);
+          } else {
+            applyPeriodProgress(targetIdx);
+            placeLens(targetIdx,1);
+            if (fadeOnEnd && !dragActive) fadeOutLens();
+          }
+        };
+        glideRaf = requestAnimationFrame(tick);
       };
-      const startLensLoop = () => {
-        if (!lensRaf) lensRaf = requestAnimationFrame(stepLens);
-      };
-      const releaseLens = markHandled => {
-        if (!lensActive) return;
-        const pid = lensPointerId;
-        lensActive = false;
-        lensLockedX = false;
-        lensPointerId = null;
-        if (markHandled) lensHandledUntil = Date.now() + 360;
-        setLensFocus(null);
-        const lens = lensEl();
-        if (lens) lens.classList.remove("is-visible");
-        lensFadeUntil = Date.now() + (lensReducedMotion() ? 150 : 380);
+      periodGlide = glideTo;
+      const abortInteraction = () => {
+        const pid = dragPointerId;
+        dragActive = false;
+        dragMoved = false;
+        dragPointerId = null;
+        pressedIdx = null;
+        stopGlide();
+        clearFadeTimer();
         if (pid !== null) {
           try { if (periodRow.hasPointerCapture?.(pid)) periodRow.releasePointerCapture(pid); } catch {}
         }
-        if (periodRow.offsetHeight <= 0) {
+        applyPeriodProgress(Math.round(periodU));
+        setLensFocus(null);
+        const lens = lensEl();
+        if (lens) {
+          lens.classList.remove("is-visible");
           resetLensGeometry(lens);
-          return;
         }
-        startLensLoop();
       };
       periodRow.addEventListener("pointerdown",event => {
         if (event.isPrimary === false) return;
         if (event.pointerType === "mouse" && event.button !== 0) return;
         const card = event.target.closest(".bk-period-card");
         const lens = lensEl();
-        if (!card || !lens) return;
-        const targetId = card.dataset.period;
-        const wasVisible = lens.classList.contains("is-visible");
-        if (targetId && targetId !== activePeriod) setActivePeriodCard(targetId);
-        const initial = lensMetrics(targetId || activePeriod);
-        if (initial && !wasVisible) {
-          lensX = initial.x;
-          lensW = initial.w;
-          lensH = initial.h;
-          lensVx = 0;
-          lensVw = 0;
-          lensScale = lensReducedMotion() ? 1 : 0.955;
-        }
-        lensActive = true;
-        lensPointerId = event.pointerId;
-        lensLockedX = false;
-        lensStartX = lensLastX = event.clientX;
-        lensLastY = event.clientY;
-        lensFadeUntil = 0;
-        try { periodRow.setPointerCapture?.(lensPointerId); } catch {}
-        setLensFocus(activePeriod);
-        updateLensSpecular(lensLastX,lensLastY);
-        stepLens();
+        if (!card || !lens || !rowGeometry()) return;
+        const hitIdx = periodIndex(card.dataset.period);
+        clearFadeTimer();
+        stopGlide();
+        dragActive = true;
+        dragMoved = false;
+        dragPointerId = event.pointerId;
+        pressedIdx = hitIdx;
+        startX = anchorX = event.clientX;
+        startU = anchorU = periodU;
+        try { periodRow.setPointerCapture?.(dragPointerId); } catch {}
+        const placed = placeLens(periodU,1);
+        updateLensSpecular(event.clientX,event.clientY,placed);
+        setLensFocus(Math.round(periodU));
         lens.classList.add("is-visible");
-        startLensLoop();
+        if (hitIdx !== Math.round(periodU)) {
+          glideTo(hitIdx,{fadeOnEnd:false,duration:Math.abs(hitIdx - periodU) > 1.2 ? 290 : 210});
+        }
       });
       const onLensMove = event => {
-        if (!lensActive || event.pointerId !== lensPointerId) return;
-        const dx = event.clientX - lensStartX;
-        if (!lensLockedX && Math.abs(dx) > 4) lensLockedX = true;
-        lensLastX = event.clientX;
-        lensLastY = event.clientY;
-        updateLensSpecular(lensLastX,lensLastY);
-        if (lensLockedX) {
-          const nextId = resolveScrubPeriod(lensLastX);
-          if (nextId !== activePeriod) {
-            setActivePeriodCard(nextId);
-            setLensFocus(nextId);
-          }
+        if (!dragActive || event.pointerId !== dragPointerId) return;
+        const geo = rowGeometry();
+        if (!geo) {
+          abortInteraction();
+          return;
         }
-        startLensLoop();
+        const dxFromStart = event.clientX - startX;
+        if (!dragMoved && Math.abs(dxFromStart) > 4) {
+          dragMoved = true;
+          const wasGliding = Boolean(glideRaf);
+          stopGlide();
+          anchorX = wasGliding ? event.clientX : startX;
+          anchorU = wasGliding ? periodU : startU;
+        }
+        if (dragMoved) {
+          // 1:1 严格跟手匀速移动，取消弹簧卡滞
+          const nextU = Math.max(0,Math.min(2,anchorU + (event.clientX - anchorX) / geo.step));
+          applyPeriodProgress(nextU);
+          const placed = placeLens(nextU,1);
+          setLensFocus(Math.round(nextU));
+          updateLensSpecular(event.clientX,event.clientY,placed);
+        } else {
+          const placed = placeLens(periodU,1);
+          updateLensSpecular(event.clientX,event.clientY,placed);
+        }
+      };
+      const finishPointer = commit => {
+        if (!dragActive) return;
+        const pid = dragPointerId;
+        const wasMoved = dragMoved;
+        const hitIdx = pressedIdx;
+        dragActive = false;
+        dragMoved = false;
+        dragPointerId = null;
+        pressedIdx = null;
+        if (commit) handledUntil = Date.now() + 360;
+        if (pid !== null) {
+          try { if (periodRow.hasPointerCapture?.(pid)) periodRow.releasePointerCapture(pid); } catch {}
+        }
+        if (!commit) {
+          abortInteraction();
+          return;
+        }
+        if (!wasMoved && hitIdx !== null) {
+          if (Math.abs(periodU - hitIdx) > 0.004 || glideRaf) {
+            glideTo(hitIdx,{fadeOnEnd:true});
+          } else {
+            applyPeriodProgress(hitIdx);
+            fadeOutLens();
+          }
+          return;
+        }
+        const targetIdx = Math.round(periodU);
+        const rem = Math.abs(targetIdx - periodU);
+        if (rem > 0.004) {
+          glideTo(targetIdx,{fadeOnEnd:true,duration:Math.max(90,Math.min(200,Math.round(rem * 210))),easeOutOnly:true});
+        } else {
+          applyPeriodProgress(targetIdx);
+          fadeOutLens();
+        }
       };
       const onLensUp = event => {
-        if (!lensActive || event.pointerId !== lensPointerId) return;
-        releaseLens(true);
+        if (!dragActive || event.pointerId !== dragPointerId) return;
+        finishPointer(true);
       };
       const onLensCancel = event => {
-        if (!lensActive || event.pointerId !== lensPointerId) return;
-        releaseLens(false);
+        if (!dragActive || event.pointerId !== dragPointerId) return;
+        finishPointer(false);
       };
-      const onLensBlur = () => releaseLens(false);
-      const onLensVisibility = () => { if (document.hidden) releaseLens(false); };
+      const onLensBlur = () => { if (dragActive || glideRaf) abortInteraction(); };
+      const onLensVisibility = () => { if (document.hidden && (dragActive || glideRaf)) abortInteraction(); };
       window.addEventListener("pointermove",onLensMove,{passive:true});
       window.addEventListener("pointerup",onLensUp,{passive:true});
       window.addEventListener("pointercancel",onLensCancel,{passive:true});
       window.addEventListener("blur",onLensBlur);
       document.addEventListener("visibilitychange",onLensVisibility);
       periodRow.addEventListener("lostpointercapture",event => {
-        if (!lensActive || event.pointerId !== lensPointerId) return;
-        releaseLens(true);
+        if (!dragActive || event.pointerId !== dragPointerId) return;
+        finishPointer(true);
       });
       for (const blocked of ["contextmenu","selectstart","dragstart"]) {
         periodRow.addEventListener(blocked,event => event.preventDefault());
       }
       periodRow.addEventListener("click",event => {
-        if (Date.now() < lensHandledUntil) return;
+        if (Date.now() < handledUntil) return;
         const card = event.target.closest(".bk-period-card");
         if (!card) return;
-        const targetId = card.dataset.period;
-        if (targetId && targetId !== activePeriod) setActivePeriodCard(targetId);
+        const targetIdx = periodIndex(card.dataset.period);
+        if (targetIdx !== Math.round(periodU)) {
+          glideTo(targetIdx,{fadeOnEnd:true});
+        }
       });
       periodRow.addEventListener("keydown",event => {
         if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-        const order = ["day","week","year"];
-        const idx = order.indexOf(activePeriod);
-        if (idx < 0) return;
+        const idx = periodIndex(activePeriod);
         event.preventDefault();
-        const nextId = order[(idx + (event.key === "ArrowRight" ? 1 : order.length - 1)) % order.length];
-        setActivePeriodCard(nextId);
-        periodRow.querySelector('[data-period="' + nextId + '"]')?.focus();
+        const nextIdx = (idx + (event.key === "ArrowRight" ? 1 : periodOrder.length - 1)) % periodOrder.length;
+        glideTo(nextIdx,{fadeOnEnd:true});
+        periodRow.querySelector('[data-period="' + periodOrder[nextIdx] + '"]')?.focus();
       });
     }
     document.addEventListener("visibilitychange",() => {

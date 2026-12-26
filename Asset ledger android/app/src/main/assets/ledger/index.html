@@ -1343,7 +1343,7 @@ body[data-dash-header-fit="true"] .brand .logo {
   user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; -webkit-tap-highlight-color:transparent;
 }
 .bk-period-card {
-  position:relative; z-index:1; flex:1 1 0%; min-width:0; height:100%;
+  position:relative; z-index:1; flex:var(--p-flex, 1) 1 0%; min-width:0; height:100%;
   border-radius:var(--dash-period-radius, 16px);
   background:linear-gradient(155deg, rgba(255,255,255,.78) 0%, rgba(244,250,246,.52) 48%, rgba(231,243,236,.64) 100%);
   border:1px solid rgba(255,255,255,.86);
@@ -1358,17 +1358,12 @@ body[data-dash-header-fit="true"] .brand .logo {
   backdrop-filter:blur(16px) saturate(1.65) brightness(1.03);
   cursor:pointer; overflow:hidden; text-align:left; font:inherit; padding:0;
   touch-action:none;
-  transition:
-    flex .42s cubic-bezier(.22,1,.36,1),
-    background .32s ease,
-    border-color .3s ease,
-    box-shadow .32s ease,
-    transform .22s cubic-bezier(.22,1,.36,1);
+  transition:background .22s ease, border-color .22s ease, box-shadow .22s ease;
 }
 .bk-period-card::after {
   content:""; position:absolute; inset:0; border-radius:inherit; pointer-events:none; z-index:1;
   background:linear-gradient(138deg, rgba(255,255,255,.72) 0%, rgba(255,255,255,.18) 36%, rgba(255,255,255,0) 60%, rgba(208,234,220,.24) 100%);
-  opacity:.9; transition:opacity .28s ease;
+  opacity:.9;
 }
 .bk-period-card:focus { outline:none }
 .bk-period-card:focus-visible { outline:2px solid #287b58; outline-offset:2px }
@@ -1376,9 +1371,9 @@ body[data-dash-header-fit="true"] .brand .logo {
   background:linear-gradient(155deg, rgba(255,255,255,.86) 0%, rgba(242,250,245,.62) 50%, rgba(226,241,233,.72) 100%);
   border-color:rgba(255,255,255,.95);
 }
-.bk-period-card:active { transform:scale(.988) }
 .bk-period-card.is-expanded {
-  flex:2 1 0%; z-index:2;
+  --p-flex:2; --p-exp:1; --p-exp-vis:1; --p-col-vis:0;
+  z-index:2;
   background:linear-gradient(148deg, rgba(255,255,255,.90) 0%, rgba(244,251,247,.68) 46%, rgba(224,242,233,.76) 100%);
   border:1px solid rgba(45,106,79,.30);
   box-shadow:
@@ -1393,67 +1388,63 @@ body[data-dash-header-fit="true"] .brand .logo {
   backdrop-filter:blur(20px) saturate(1.85) brightness(1.05);
   cursor:default;
 }
-.bk-period-card.is-lens-focus {
-  z-index:3;
-  transform:scale(1.016);
-}
+.bk-period-card.is-lens-focus { z-index:3 }
 .bk-period-card::before {
   content:""; position:absolute; top:0; left:50%; transform:translateX(-50%); z-index:3;
   width:28px; height:3px; border-radius:0 0 4px 4px;
   background:linear-gradient(90deg, rgba(45,106,79,.65), rgba(38,115,82,.95), rgba(45,106,79,.65));
   box-shadow:0 1px 4px rgba(38,115,82,.25);
-  opacity:0; transition:opacity .3s ease;
+  opacity:calc(var(--p-exp, 0) * .9);
 }
-.bk-period-card.is-expanded::before { opacity:.9 }
 .bk-period-expanded, .bk-period-collapsed {
   position:absolute; inset:0; width:100%; height:100%; z-index:2;
-  transition:opacity .26s ease, transform .32s cubic-bezier(.22,1,.36,1);
 }
 .bk-period-lens {
   position:absolute; top:0; left:0; width:0; height:0; z-index:6; pointer-events:none;
   border-radius:calc(var(--dash-period-radius, 16px) + 6px);
-  border:1.5px solid rgba(255,255,255,.95);
+  border:1.5px solid rgba(255,255,255,.96);
   background:
-    radial-gradient(125% 110% at var(--lens-gx, 32%) var(--lens-gy, 18%), rgba(255,255,255,.18) 0%, rgba(255,255,255,.03) 42%, rgba(214,238,225,.06) 76%, rgba(255,255,255,.20) 100%);
+    radial-gradient(120% 108% at var(--lens-gx, 32%) var(--lens-gy, 18%), rgba(255,255,255,.16) 0%, rgba(255,255,255,.02) 44%, rgba(214,238,225,.05) 78%, rgba(255,255,255,.22) 100%);
   box-shadow:
-    0 14px 32px rgba(17,60,48,.16),
-    0 4px 12px rgba(27,67,50,.10),
-    0 0 0 1px rgba(45,106,79,.24),
+    0 14px 30px rgba(17,60,48,.15),
+    0 4px 11px rgba(27,67,50,.09),
+    0 0 0 1px rgba(45,106,79,.20),
     inset 0 2.5px 3px rgba(255,255,255,.98),
-    inset 2px 0 3px rgba(255,255,255,.80),
-    inset -2px 0 3px rgba(255,255,255,.68),
-    inset 0 -3px 6px rgba(38,115,82,.19),
-    inset 0 0 12px rgba(255,255,255,.18);
-  -webkit-backdrop-filter:saturate(1.45) contrast(1.04) brightness(1.02);
-  backdrop-filter:saturate(1.45) contrast(1.04) brightness(1.02);
+    inset 2.5px 0 3.5px rgba(255,255,255,.82),
+    inset -2.5px 0 3.5px rgba(255,255,255,.72),
+    inset 0 -3px 6px rgba(38,115,82,.18),
+    inset 0 0 10px rgba(255,255,255,.16);
+  -webkit-backdrop-filter:saturate(1.38) brightness(1.03);
+  backdrop-filter:saturate(1.38) brightness(1.03);
+  -webkit-backdrop-filter:url(#bk-glass-refract) saturate(1.38) brightness(1.03);
+  backdrop-filter:url(#bk-glass-refract) saturate(1.38) brightness(1.03);
   opacity:0;
   will-change:transform, width, height, opacity;
   transform-origin:center center;
-  transition:opacity .34s cubic-bezier(.22,1,.36,1);
+  transition:opacity .26s ease-out;
 }
 .bk-period-lens::before {
   content:""; position:absolute; inset:0; border-radius:inherit; pointer-events:none;
-  background:radial-gradient(circle 84px at var(--lens-gx, 32%) var(--lens-gy, 22%), rgba(255,255,255,.42) 0%, rgba(255,255,255,.10) 42%, rgba(255,255,255,0) 72%);
+  background:radial-gradient(circle 80px at var(--lens-gx, 32%) var(--lens-gy, 22%), rgba(255,255,255,.36) 0%, rgba(255,255,255,.08) 44%, rgba(255,255,255,0) 72%);
   mix-blend-mode:soft-light;
 }
 .bk-period-lens::after {
   content:""; position:absolute; inset:1px; border-radius:inherit; pointer-events:none;
   background:
-    linear-gradient(180deg, rgba(255,255,255,.42) 0%, rgba(255,255,255,0) 18%, rgba(255,255,255,0) 82%, rgba(196,232,213,.22) 100%);
-  box-shadow:inset 0 0 0 .5px rgba(255,255,255,.78);
+    linear-gradient(180deg, rgba(255,255,255,.46) 0%, rgba(255,255,255,0) 17%, rgba(255,255,255,0) 83%, rgba(196,232,213,.24) 100%);
+  box-shadow:inset 0 0 0 .5px rgba(255,255,255,.80);
 }
 .bk-period-lens.is-visible {
   opacity:1;
-  transition:opacity .14s cubic-bezier(.22,1,.36,1);
+  transition:opacity .12s ease-out;
 }
 .bk-period-expanded {
   padding:calc(10px - var(--dash-compact, 0) * 3px) calc(12px - var(--dash-compact, 0) * 3px) calc(9px - var(--dash-compact, 0) * 2px);
   display:flex; flex-direction:column; justify-content:space-between;
-  opacity:0; pointer-events:none; transform:translateY(4px);
+  opacity:var(--p-exp-vis, 0); pointer-events:none;
+  transform:translateY(calc((1 - var(--p-exp-vis, 0)) * 4px));
 }
-.bk-period-card.is-expanded .bk-period-expanded {
-  opacity:1; pointer-events:auto; transform:translateY(0); transition-delay:.08s;
-}
+.bk-period-card.is-expanded .bk-period-expanded { pointer-events:auto }
 .bk-period-title {
   text-align:center; font-size:13px; font-weight:700; color:#1b4332;
   letter-spacing:.01em; white-space:nowrap; line-height:1.2;
@@ -1479,9 +1470,9 @@ body[data-dash-header-fit="true"] .brand .logo {
 .bk-period-collapsed {
   padding:calc(14px - var(--dash-compact, 0) * 4px) 5px calc(16px - var(--dash-compact, 0) * 5px);
   display:flex; flex-direction:column; align-items:center; justify-content:space-between;
-  opacity:1; transform:translateY(0);
+  opacity:var(--p-col-vis, 1); pointer-events:none;
+  transform:translateY(calc((1 - var(--p-col-vis, 1)) * -4px));
 }
-.bk-period-card.is-expanded .bk-period-collapsed { opacity:0; pointer-events:none; transform:translateY(-4px) }
 .bk-period-col-title {
   text-align:center; font-size:12.5px; font-weight:700; color:#1b4332;
   white-space:nowrap; line-height:1.25;
@@ -2327,6 +2318,14 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
           <button type="button" id="book-wallpaper" data-pick="cover" data-bk-icon="图片" aria-label="更换账单背景" title="更换账单背景"></button>
         </div>
         <div class="bk-period-row" id="book-period-row" role="tablist" aria-label="本日、本周、本年收支统计"></div>
+        <svg id="bk-glass-defs" aria-hidden="true" style="position:fixed;width:0;height:0;pointer-events:none;overflow:hidden">
+          <defs>
+            <filter id="bk-glass-refract" color-interpolation-filters="sRGB" x="0%" y="0%" width="100%" height="100%">
+              <feImage id="bk-glass-disp" result="disp" preserveAspectRatio="none" x="0%" y="0%" width="100%" height="100%"/>
+              <feDisplacementMap in="SourceGraphic" in2="disp" scale="20" xChannelSelector="R" yChannelSelector="G"/>
+            </filter>
+          </defs>
+        </svg>
       </div>
       <section class="card distribution" aria-labelledby="distribution-title">
         <div class="card-head">
@@ -2826,7 +2825,7 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
 <script src="./bill-file.js?v=3.1.7"></script>
 <script src="./bill-match.js?v=3.1.7"></script>
 <script src="./bill-import.js?v=3.1.7"></script>
-<script src="./bookkeeping.js?v=3.1.9-glass"></script>
+<script src="./bookkeeping.js?v=3.1.9-lens"></script>
 <script>
 "use strict";
 

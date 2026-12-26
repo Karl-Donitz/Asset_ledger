@@ -308,15 +308,18 @@ test("三卡具备液态玻璃材质，触碰与左右滑动时外圈大液态�
   const p = await openDash(t, 390, 844, "2026-12-26T14:00:00+08:00");
   await p.waitForTimeout(200);
 
-  // 1. 检查液态玻璃材质基础属性与初始隐藏的外圈透镜
+  // 1. 检查液态玻璃材质、边缘折射 SVG 滤镜与初始隐藏的外圈透镜
   const initGlass = await p.evaluate(() => {
     const row = el("book-period-row");
     const dayCard = row.querySelector('[data-period="day"]');
     const lens = row.querySelector(".bk-period-lens");
+    const disp = el("bk-glass-disp");
     const csCard = getComputedStyle(dayCard);
     const csLens = getComputedStyle(lens);
     return {
       cardBackdrop: csCard.backdropFilter || csCard.webkitBackdropFilter,
+      lensBackdrop: csLens.backdropFilter || csLens.webkitBackdropFilter,
+      dispHref: disp?.getAttribute("href") || "",
       cardShadow: csCard.boxShadow,
       lensExists: Boolean(lens),
       lensVisible: lens.classList.contains("is-visible"),
@@ -324,17 +327,20 @@ test("三卡具备液态玻璃材质，触碰与左右滑动时外圈大液态�
     };
   });
   assert.match(initGlass.cardBackdrop, /blur\(/, "卡片应启用液态玻璃背景模糊折射");
+  assert.match(initGlass.lensBackdrop, /bk-glass-refract/, "外圈液态玻璃应启用边缘光学折射滤镜");
+  assert.match(initGlass.dispHref, /^data:image\/png;base64,/, "边缘折射位移贴图应离线生成就绪");
   assert.match(initGlass.cardShadow, /inset/, "卡片应具备内壁高光边");
   assert.equal(initGlass.lensExists, true);
   assert.equal(initGlass.lensVisible, false);
   assert.equal(initGlass.lensOpacity, 0);
 
-  // 2. 模拟手指触碰并从 本日 -> 本周 -> 本年 横向滑动，外圈大玻璃应出现、大于卡片并随手指移动切换选中卡
+  // 2. 模拟手指触碰并从 本日(25%) -> 半程(37.5%) -> 本周(50%) -> 本年(75%) 1:1 匀速跟手滑动
   const rowBox = await p.locator("#book-period-row").boundingBox();
   const yMid = rowBox.y + rowBox.height / 2;
-  const xDay = rowBox.x + rowBox.width * 0.22;
-  const xWeek = rowBox.x + rowBox.width * 0.62;
-  const xYear = rowBox.x + rowBox.width * 0.88;
+  const xDay = rowBox.x + rowBox.width * 0.25;
+  const xHalf = rowBox.x + rowBox.width * 0.375;
+  const xWeek = rowBox.x + rowBox.width * 0.50;
+  const xYear = rowBox.x + rowBox.width * 0.75;
 
   const dispatchPointer = (type, x, y, pointerId = 7) => p.evaluate(({type, x, y, pointerId}) => {
     const target = type === "pointerdown" ? document.elementFromPoint(x, y) : window;
@@ -345,7 +351,7 @@ test("三卡具备液态玻璃材质，触碰与左右滑动时外圈大液态�
   }, {type, x, y, pointerId});
 
   await dispatchPointer("pointerdown", xDay, yMid);
-  await p.waitForTimeout(220);
+  await p.waitForTimeout(180);
   const atDay = await p.evaluate(() => {
     const row = el("book-period-row");
     const lens = row.querySelector(".bk-period-lens");
@@ -364,11 +370,22 @@ test("三卡具备液态玻璃材质，触碰与左右滑动时外圈大液态�
   assert.equal(atDay.focus, true, "当前触碰卡片应获得透镜聚焦态");
   assert.ok(atDay.lensW > atDay.cardW + 4 && atDay.lensH > atDay.cardH + 4, "外圈液态玻璃尺寸应包裹并大于卡片");
 
-  // 滑到本周
-  await dispatchPointer("pointermove", rowBox.x + rowBox.width * 0.36, yMid);
+  // 滑到半程（u ≈ 0.5）：三卡应连续展开折叠（约 1.5 : 1.5 : 1.0），无卡滞跳变
+  await dispatchPointer("pointermove", xHalf, yMid);
   await p.waitForTimeout(40);
+  const atHalf = await p.evaluate(() => {
+    const row = el("book-period-row");
+    const widths = [...row.querySelectorAll(".bk-period-card")].map(c => c.getBoundingClientRect().width);
+    const lensLeft = row.querySelector(".bk-period-lens").getBoundingClientRect().left;
+    return {widths, lensLeft};
+  });
+  assert.ok(Math.abs(atHalf.widths[0] - atHalf.widths[1]) < 14, `半程时本日与本周应近似等宽连续过渡: ${atHalf.widths}`);
+  assert.ok(atHalf.widths[0] > atHalf.widths[2] * 1.25, `半程时本日应宽于未展开本年: ${atHalf.widths}`);
+  assert.ok(atHalf.lensLeft > atDay.lensLeft + 30, "半程时外圈玻璃应 1:1 跟手右移");
+
+  // 滑到本周（u ≈ 1.0）
   await dispatchPointer("pointermove", xWeek, yMid);
-  await p.waitForTimeout(320);
+  await p.waitForTimeout(60);
   const atWeek = await p.evaluate(() => {
     const row = el("book-period-row");
     const lens = row.querySelector(".bk-period-lens");
@@ -377,11 +394,11 @@ test("三卡具备液态玻璃材质，触碰与左右滑动时外圈大液态�
   });
   assert.equal(atWeek.active, "week", "向右滑至中段应切换到本周");
   assert.equal(atWeek.visible, true);
-  assert.ok(atWeek.lensLeft > atDay.lensLeft + 30, "外圈玻璃应向右跟随至本周卡片");
+  assert.ok(atWeek.lensLeft > atHalf.lensLeft + 30, "外圈玻璃应匀速跟手右移至本周卡片");
 
-  // 继续滑到本年
+  // 继续滑到本年（u ≈ 2.0）
   await dispatchPointer("pointermove", xYear, yMid);
-  await p.waitForTimeout(320);
+  await p.waitForTimeout(60);
   const atYear = await p.evaluate(() => {
     const row = el("book-period-row");
     const lens = row.querySelector(".bk-period-lens");
@@ -389,11 +406,11 @@ test("三卡具备液态玻璃材质，触碰与左右滑动时外圈大液态�
     return {active, visible: lens.classList.contains("is-visible"), lensLeft: lens.getBoundingClientRect().left};
   });
   assert.equal(atYear.active, "year", "继续向右滑至右侧应切换到本年");
-  assert.ok(atYear.lensLeft > atWeek.lensLeft + 30, "外圈玻璃应向右跟随至本年卡片");
+  assert.ok(atYear.lensLeft > atWeek.lensLeft + 60, "外圈玻璃应继续跟手右移至本年卡片");
 
   // 3. 手指离开后外圈液态玻璃自然渐隐，本年保持展开
   await dispatchPointer("pointerup", xYear, yMid);
-  await p.waitForTimeout(480);
+  await p.waitForTimeout(420);
   const afterUp = await p.evaluate(() => {
     const row = el("book-period-row");
     const lens = row.querySelector(".bk-period-lens");
@@ -409,13 +426,13 @@ test("三卡具备液态玻璃材质，触碰与左右滑动时外圈大液态�
   assert.ok(afterUp.opacity < 0.05, `松手后外圈玻璃应自然渐隐至 0: opacity=${afterUp.opacity}`);
   assert.equal(afterUp.focusCount, 0);
 
-  // 4. 带轻微弧度的真机拇指左右滑选（略带纵向偏移）仍应稳定驱动外圈液态玻璃回滑切回本日
+  // 4. 带轻微弧度的真机拇指左右滑选（略带纵向偏移）仍应稳定跟手回滑切回本日
   await dispatchPointer("pointerdown", xYear, yMid, 8);
-  await p.waitForTimeout(80);
+  await p.waitForTimeout(40);
   await dispatchPointer("pointermove", xWeek, yMid - 14, 8);
-  await p.waitForTimeout(260);
+  await p.waitForTimeout(60);
   await dispatchPointer("pointermove", xDay, yMid + 12, 8);
-  await p.waitForTimeout(260);
+  await p.waitForTimeout(60);
   const afterBackScrub = await p.evaluate(() => ({
     visible: el("book-period-row").querySelector(".bk-period-lens").classList.contains("is-visible"),
     active: el("book-period-row").querySelector(".bk-period-card.is-expanded")?.dataset.period
@@ -424,6 +441,25 @@ test("三卡具备液态玻璃材质，触碰与左右滑动时外圈大液态�
   assert.equal(afterBackScrub.active, "day", "从本年向左连滑应顺滑切回本日");
   await dispatchPointer("pointerup", xDay, yMid + 12, 8);
   await p.waitForTimeout(420);
+
+  // 4b. 点击选项切换时，外圈液态玻璃应浮现并平滑移动至目标卡，到达后自然渐隐
+  await p.click('.bk-period-card[data-period="year"]');
+  await p.waitForTimeout(90);
+  const midClickGlide = await p.evaluate(() => ({
+    visible: el("book-period-row").querySelector(".bk-period-lens").classList.contains("is-visible")
+  }));
+  assert.equal(midClickGlide.visible, true, "点击切换选项途中外圈液态玻璃应可见并跟随移动");
+  await p.waitForTimeout(600);
+  const endClickGlide = await p.evaluate(() => ({
+    active: el("book-period-row").querySelector(".bk-period-card.is-expanded")?.dataset.period,
+    visible: el("book-period-row").querySelector(".bk-period-lens").classList.contains("is-visible"),
+    opacity: parseFloat(getComputedStyle(el("book-period-row").querySelector(".bk-period-lens")).opacity)
+  }));
+  assert.equal(endClickGlide.active, "year", "点击本年后应切换至本年展开");
+  assert.equal(endClickGlide.visible, false, "点击切换到达后外圈液态玻璃应自然渐隐");
+  assert.ok(endClickGlide.opacity < 0.05);
+  await p.click('.bk-period-card[data-period="day"]');
+  await p.waitForTimeout(650);
 
   // 5. 按住卡片期间发生窗口失焦（切后台），外圈玻璃立即撤销不滞留
   await dispatchPointer("pointerdown", xDay, yMid, 9);

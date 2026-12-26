@@ -44,27 +44,21 @@
 | **前景文字对比保护** | 确保金额与标签在玻璃上清晰锐利 | 维持 `#113c30` / `#143627` 深墨绿高对比主色与 `tabular-nums`，展开态顶部保留柔和折光指示胶囊 |
 
 ### 2. 交互式外圈大液态玻璃透镜（Touch & Scrubbing Lens）
-参考 iOS 26 标签栏/分段控件中“手指按住并左右滑动时浮现的放大液态玻璃气泡”交互：
+参考 iOS 26 日历/分段控件中“按住并左右匀速跟手滑动、边缘光学折射背景文字、点击也伴随玻璃移动”的液态玻璃胶囊交互：
 
-- **几何与层级**：
-  - 在三张卡片容器 `.bk-period-row` 上挂载一枚独立的 `.bk-period-lens` 覆盖层（`position: absolute; pointer-events: none; z-index: 6`）。
-  - 尺寸**大于当前目标卡片**（四周外扩约 `5–6px`，形成包裹卡片的“外圈大液态玻璃”轮廓），圆角按同心圆规则放大（`card-radius + outset`，遵循 Apple Concentricity 原则）。
-- **光学特征**：
-  - 更强的边缘折光亮环（`border: 1.5px solid rgba(255,255,255,.92)` + 双层 `inset` 亮白/浅青折光边缘 + 极通透折射玻璃体 `rgba(255,255,255,.16)` 与轻微 `backdrop-filter: blur(3px) saturate(1.45) contrast(1.03) brightness(1.05)`，既呈明显玻璃罩质感，又不糊掉下方卡片金额文字！）。
-  - 随手指 X/Y 实时移动的动态镜面高光斑（radial-gradient `--lens-gx` / `--lens-gy`），手指划过哪里，玻璃表面的高光与折光就流向哪里。
-- **触摸与滑动交互状态机**：
-  1. **手指按下（`pointerdown`）**：
-     - 立即定位到被触碰的卡片并**立刻激活展开该卡**（或保持已展开态），外圈液态玻璃以轻快弹簧从卡片轮廓微微放大浮现（`opacity: 0 → 1`，微弹放大），屏蔽 Android WebView 点击蓝框与长按选中。
-  2. **左右滑动（`pointermove`）**：
-     - 卡片带启用 `touch-action: none` 并在 `pointerdown` 时即时捕获指针（`setPointerCapture`），避免真机拇指横滑时因轻微纵向弧度被 Android WebView 原生滚页误中断；页面其余区域（总资产、本月收支、资产分布）保持原生纵向滚动。
-     - 横向在三张卡片之间移动时：
-       - 外圈大液态玻璃通过 `requestAnimationFrame` 弹簧物理引擎（临界阻尼弹簧 + 速度驱动微拉伸 `scaleX / scaleY`）在三张卡片之间丝滑跟随；
-       - 根据手指 X 坐标在整排 4 等分区间内的位置实时判定目标卡片（带少量滞回防边界抖动），跨越边界即切换展开卡（`2:1:1 ↔ 1:2:1 ↔ 1:1:2`），外圈透镜无缝包裹新选中的卡片。
-  3. **手指离开（`pointerup` / `pointercancel`）**：
-     - 外圈液态玻璃平滑回落至最终选中卡片轮廓，随后自然渐隐（`opacity → 0` 并轻柔收缩回卡片边缘），最终只保留三卡自身的液态玻璃静态美感。
-  4. **性能与防回归红线**：
-     - 动画循环中**严禁**修改 `left/top/width/height` 引起高频重排；优先在目标切换时读取卡片几何边界，帧循环仅更新 `transform: translate3d(...) scale(...)`、`--lens-gx/--lens-gy` 与 `opacity`（或在卡片 flex 过渡期间以低成本同步外圈目标盒）。
-     - 遵循 `AGENTS.md`：全端屏蔽 `-webkit-tap-highlight-color: transparent`、`user-select: none`、`-webkit-touch-callout: none`；尊重 `prefers-reduced-motion: reduce`。
+- **三卡连续展开折叠模型（`u ∈ [0, 2]`）**：
+  - 将「本日(`0`) / 本周(`1`) / 本年(`2`)」统一参数化为连续进度 `u ∈ [0, 2]`：每卡展开度 `e_i = max(0, 1 - |u - i|)`，三卡宽度权重 `flex_i = 1 + e_i` 恒定满足 `∑ flex_i = 4`；展开视图与收起视图随 `e_i` 连续交叉淡入淡出（避免半程重影露馅）。
+  - 外圈玻璃透镜宽度恒为 2 格卡片宽加外扩边距，横坐标线性映射 `x = u * (unit + gap) - outset`，确保从 `u = 0` 到 `u = 2` 全程匀速连续移动且始终贴合当前展开区。
+- **真实光学边缘折射（SVG `feDisplacementMap`）**：
+  - 在页面内联 `<svg id="bk-glass-defs">` 定义 `<filter id="bk-glass-refract">`，启动时由离屏 Canvas 一次性生成圆角矩形边缘法线位移贴图（中心区域为中性值 `RGB(128,128)` 保证金额文字零畸变锐利，外圈 `16px` 曲边呈凸透镜法线梯度），通过 `backdrop-filter: url(#bk-glass-refract) saturate(1.38) brightness(1.03)` 对穿过玻璃边缘的卡片边线与文字产生真实折射畸变，并叠加动态镜面高光斑 `--lens-gx / --lens-gy`。
+- **跟手滑动与点击移动状态机（无弹簧卡滞）**：
+  1. **手指按下与左右滑动（1:1 严格跟手）**：
+     - 卡片带启用 `touch-action: none` 并在 `pointerdown` 即时 `setPointerCapture`，避免真机拇指带轻微纵向弧度时被 Android WebView 原生滚页误拦截。
+     - 拖动期间取消弹簧阻尼与速度拉伸，直接按 `u = clamp(anchorU + Δx / (unit + gap), 0, 2)` 1:1 跟手匀速推进，三张卡片与外圈折射玻璃同步连续形变。
+  2. **点击选项平滑移动**：
+     - 点按（或键盘方向键）切换目标卡片时，外圈液态玻璃同样浮现并以无过冲平滑缓动连续滑过中间卡片抵达目标位，三卡同步连续展开折叠，落定后自然渐隐。
+  3. **手指离开与异常中断**：
+     - 松手后若停在中间态，以短时无回弹 ease-out 就近吸附至整数卡位并自然渐隐（`260ms`），隐藏后自动归零透镜几何尺寸防止污染 `scrollWidth`；`blur` / `visibilitychange` / `pointercancel` 立即中止并清理状态。
 
 ---
 
