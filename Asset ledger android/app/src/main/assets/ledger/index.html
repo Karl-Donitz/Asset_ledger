@@ -1342,7 +1342,7 @@ body[data-dash-header-fit="true"] .brand .logo {
 /* 首页本日/本周/本年四等分动态收支统计卡片（2:1:1 · iOS 26 液态玻璃材质 + 外圈滑动透镜） */
 .bk-period-row {
   position:relative; display:flex; gap:8px; width:100%; height:var(--dash-period-h, 124px);
-  overflow:visible; touch-action:pan-y; isolation:isolate; z-index:1;
+  overflow:visible; touch-action:none; isolation:isolate; z-index:1;
   user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; -webkit-tap-highlight-color:transparent;
 }
 .bk-period-row::before {
@@ -1369,7 +1369,7 @@ body[data-dash-header-fit="true"] .brand .logo {
   -webkit-backdrop-filter:blur(16px) saturate(1.65) brightness(1.03);
   backdrop-filter:blur(16px) saturate(1.65) brightness(1.03);
   cursor:pointer; overflow:hidden; text-align:left; font:inherit; padding:0;
-  touch-action:pan-y;
+  touch-action:none;
   transition:background .22s ease, border-color .22s ease, box-shadow .22s ease;
 }
 .bk-period-card::after {
@@ -2862,7 +2862,7 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
 <script src="./bill-file.js?v=3.1.7"></script>
 <script src="./bill-match.js?v=3.1.7"></script>
 <script src="./bill-import.js?v=3.2.0"></script>
-<script src="./bookkeeping.js?v=3.2.0-period-1"></script>
+<script src="./bookkeeping.js?v=3.2.0-period-2"></script>
 <script>
 "use strict";
 
@@ -2911,7 +2911,9 @@ function demoBillId(n) {
 function demoPlanId(n) {
   return "plan-" + String(n).padStart(32,"0");
 }
-function buildDemoRecord(now = new Date(),legacy = false) {
+function buildDemoRecord(now = new Date(),template = "current") {
+  const legacy = template === "3.1.8.3";
+  const oldCash = legacy || template === "3.2.0";
   const amounts = {cash:5200000,longBond:3600000,shortBond:2400000,dividend:3200000,growth:2500000,lowVol:1600000,csi300:2200000,gold:1400000,other:1900000};
   // Leave small unallocated balances in short bonds (420), growth (680) and gold (260) for the demo.
   const positions = {
@@ -2919,8 +2921,8 @@ function buildDemoRecord(now = new Date(),legacy = false) {
       demoPosition(101,"棠湾银行日常活期",1_280_000),
       demoPosition(102,"青屿日日盈货币 A",2_327_546),
       // 旧版示例按完整记录比对，保留当时的三个现金项目和金额。
-      demoPosition(103,"松露溪现金管理货币 B",legacy ? 1_592_454 : 792_454),
-      ...(legacy ? [] : [
+      demoPosition(103,"松露溪现金管理货币 B",oldCash ? 1_592_454 : 792_454),
+      ...(oldCash ? [] : [
         demoPosition(104,"招商银行储蓄卡",480_000),
         demoPosition(105,"支付宝余额",240_000),
         demoPosition(106,"手头备用现金",80_000)
@@ -3396,7 +3398,7 @@ function isUntouchedLegacyDemo(demo) {
     if (Object.keys(lay?.folders || {}).length || Object.keys(lay?.parents || {}).length || Object.keys(lay?.symbols || {}).length) return false;
   }
   if (Object.values(demo.cashbook.rules || {}).some(group => group && typeof group === "object" && Object.keys(group).length)) return false;
-  const demoRecord = buildDemoRecord(new Date(),true);
+  const demoRecord = buildDemoRecord(new Date(),"3.1.8.3");
   if (![...defaultCategoryIds].every(id => (demo.amounts[id] || 0) === (demoRecord.amounts[id] || 0))) return false;
   const limKeys = Object.keys(demo.limits);
   const defLimKeys = Object.keys(demoRecord.limits);
@@ -3421,16 +3423,18 @@ function isUntouchedLegacyDemo(demo) {
 
 function cleanDemoRecord(source) {
   const demo = cleanRecord(source);
-  // Older installations saved the exact untouched legacy demo even when only switching modes.
-  // Upgrade only when every field (positions, limits, pins, categories, cover) matches the old template.
-  // Reconstruct the 3.1.8 template at its own date, including the monthly
-  // plan whose next date depends on whether the creation time was before 10.
-  if (demo.cashbook.entries.length === 14 && !demo.categories.added.length) {
+  // 数量只用于筛选候选模板。按原创建日重建，完整匹配才可替换。
+  const count = demo.cashbook.entries.length;
+  const template = count === 14 && !demo.categories.added.length ? "3.1.8.3" :
+    count === 22 && demo.positions.cash?.length === 3 ? "3.2.0" : null;
+  if (template) {
     const anchor = demo.cashbook.entries.find(row => row.id === demoBillId(13));
+    // 15 日上午 10 点前后创建的月定投，下次执行月份不同。
     if (anchor) for (const hour of [8,12]) {
       const date = new Date(anchor.at);
       date.setHours(hour);
-      if (JSON.stringify(demo) === JSON.stringify(cleanRecord(buildDemoRecord(date,true)))) return cleanRecord(demoRecord);
+      const original = cleanRecord(buildDemoRecord(date,template));
+      if (JSON.stringify(demo) === JSON.stringify(original)) return cleanRecord(demoRecord);
     }
   }
   if (isUntouchedLegacyDemo(demo)) {

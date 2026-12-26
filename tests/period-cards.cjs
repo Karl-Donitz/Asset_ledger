@@ -305,7 +305,7 @@ test("资产分布按大类一屏完整，展开子类或按明细时保持所�
   assert.equal(groupsResized.overflow, null, "360x740 按大类应一屏完整");
 });
 
-test("三卡具备液态玻璃材质，触碰与左右滑动时外圈大液态玻璃跟随切换，松手后自然渐隐且不阻塞纵向滑动", async t => {
+test("三卡具备液态玻璃材质，触碰与左右滑动时外圈大液态玻璃跟随切换，松手后自然渐隐", async t => {
   const p = await openDash(t, 390, 844, "2026-12-26T14:00:00+08:00");
   await p.waitForTimeout(200);
 
@@ -410,8 +410,13 @@ test("三卡具备液态玻璃材质，触碰与左右滑动时外圈大液态�
   assert.ok(atYear.lensLeft > atWeek.lensLeft + 60, "外圈玻璃应继续跟手右移至本年卡片");
 
   // 3. 手指离开后外圈液态玻璃自然渐隐，本年保持展开
+  // 松手后先吸附再渐隐，等待浏览器实际完成渲染，避免固定延时采到过渡首帧。
+  const waitForFade = () => p.waitForFunction(() => {
+    const lens = document.querySelector(".bk-period-lens");
+    return !lens.classList.contains("is-visible") && parseFloat(getComputedStyle(lens).opacity) < 0.05;
+  },null,{timeout:1500});
   await dispatchPointer("pointerup", xYear, yMid);
-  await p.waitForTimeout(420);
+  await waitForFade();
   const afterUp = await p.evaluate(() => {
     const row = el("book-period-row");
     const lens = row.querySelector(".bk-period-lens");
@@ -441,7 +446,7 @@ test("三卡具备液态玻璃材质，触碰与左右滑动时外圈大液态�
   assert.equal(afterBackScrub.visible, true, "带轻微纵向弧度横滑时外圈玻璃不得被误取消");
   assert.equal(afterBackScrub.active, "day", "从本年向左连滑应顺滑切回本日");
   await dispatchPointer("pointerup", xDay, yMid + 12, 8);
-  await p.waitForTimeout(420);
+  await waitForFade();
 
   // 4b. 点击选项切换时，外圈液态玻璃应浮现并平滑移动至目标卡，到达后自然渐隐
   await p.click('.bk-period-card[data-period="year"]');
@@ -450,7 +455,7 @@ test("三卡具备液态玻璃材质，触碰与左右滑动时外圈大液态�
     visible: el("book-period-row").querySelector(".bk-period-lens").classList.contains("is-visible")
   }));
   assert.equal(midClickGlide.visible, true, "点击切换选项途中外圈液态玻璃应可见并跟随移动");
-  await p.waitForTimeout(600);
+  await waitForFade();
   const endClickGlide = await p.evaluate(() => ({
     active: el("book-period-row").querySelector(".bk-period-card.is-expanded")?.dataset.period,
     visible: el("book-period-row").querySelector(".bk-period-lens").classList.contains("is-visible"),
@@ -460,7 +465,7 @@ test("三卡具备液态玻璃材质，触碰与左右滑动时外圈大液态�
   assert.equal(endClickGlide.visible, false, "点击切换到达后外圈液态玻璃应自然渐隐");
   assert.ok(endClickGlide.opacity < 0.05);
   await p.click('.bk-period-card[data-period="day"]');
-  await p.waitForTimeout(650);
+  await waitForFade();
 
   // 5. 按住卡片期间发生窗口失焦（切后台），外圈玻璃立即撤销不滞留
   await dispatchPointer("pointerdown", xDay, yMid, 9);
@@ -566,9 +571,9 @@ test("首页持续前台跨年自动刷新日、周、年收支，次日继续�
   assert.match((await labels())[0],/1月2日/);
 });
 
-async function periodTouch(p) {
+async function periodTouch(p,selector = '[data-period="year"]') {
   const session = await p.context().newCDPSession(p);
-  const rect = await p.locator('[data-period="year"]').boundingBox();
+  const rect = await p.locator(selector).boundingBox();
   const x = Math.round(rect.x + rect.width/2), y = Math.round(rect.y + rect.height/2);
   return (type,dx = 0,dy = 0) => session.send("Input.dispatchTouchEvent", {
     type,touchPoints:type === "touchEnd" ? [] : [{x:x+dx,y:y+dy,id:1}]
@@ -592,23 +597,75 @@ test("按住本年到位后再左移 15px，透镜从当前帧接管，松手仍
   assert.equal(await active(),"year");
 });
 
-test("明细页从本年卡片竖滑可滚动，取消后还原本日且透镜消失",async t => {
+test("三卡内点按本年带 7px 指腹微移仍能切换",async t => {
+  const p = await openDash(t);
+  assert.ok(await p.evaluate(() => document.documentElement.scrollHeight <= innerHeight + 2));
+  const actions = await p.locator(".bk-period-row,.bk-period-card").evaluateAll(
+    nodes => nodes.map(node => getComputedStyle(node).touchAction));
+  assert.deepEqual(actions,["none","none","none","none"]);
+  const send = await periodTouch(p);
+  await send("touchStart");
+  await send("touchMove",2,7);
+  await p.waitForTimeout(60);
+  await send("touchEnd");
+  await p.waitForTimeout(450);
+  assert.equal(await p.locator(".bk-period-card.is-expanded").getAttribute("data-period"),"year");
+});
+
+test("三卡微弧起手后连续横滑十次，按大类与按明细都不误断",async t => {
+  const p = await openDash(t,390,844);
+  const active = () => p.locator(".bk-period-card.is-expanded").getAttribute("data-period");
+  const lens = p.locator(".bk-period-lens.is-visible");
+  for (const detail of [false,true]) {
+    if (detail) {
+      await p.tap('[data-chart="leaves"]');
+      await p.evaluate(() => scrollTo(0,0));
+      await p.waitForTimeout(350);
+    }
+    for (let i = 0;i < 5;i++) {
+      const right = await active() === "day";
+      const sign = right ? 1 : -1;
+      const send = await periodTouch(p,".bk-period-card.is-expanded");
+      await send("touchStart");
+      await send("touchMove",sign * (right ? 4 : 6),right ? 7 : -8);
+      await p.waitForTimeout(50);
+      assert.equal(await lens.count(),1);
+      for (const dx of [30,60,95,130,165,200]) {
+        await send("touchMove",sign * dx,sign * 12);
+        if (dx === 95) {
+          await p.waitForTimeout(60);
+          assert.equal(await lens.count(),1);
+          assert.equal(await active(),"week");
+        }
+      }
+      await send("touchEnd");
+      await p.waitForTimeout(320);
+      assert.equal(await active(),right ? "year" : "day");
+      assert.equal(await p.evaluate(() => scrollY),0);
+    }
+  }
+});
+
+test("明细页三卡内竖滑不滚页也不误选，卡片外竖滑正常滚页",async t => {
   const p = await openDash(t,360,700);
   await p.tap('[data-chart="leaves"]');
   await p.evaluate(() => scrollTo(0,0));
   await p.waitForTimeout(400);
-  const send = await periodTouch(p);
-  await send("touchStart");
-  await p.waitForTimeout(350);
-  for (let i = 1;i <= 10;i++) {
-    await send("touchMove",0,-13*i);
-    await p.waitForTimeout(24);
+  for (const selector of ['[data-period="year"]',".distribution"]) {
+    const send = await periodTouch(p,selector);
+    await send("touchStart");
+    await p.waitForTimeout(350);
+    for (let i = 1;i <= 10;i++) {
+      await send("touchMove",0,-13*i);
+      await p.waitForTimeout(24);
+    }
+    await send("touchEnd");
+    await p.waitForTimeout(500);
+    const y = await p.evaluate(() => scrollY);
+    assert.ok(selector === ".distribution" ? y > 40 : y === 0,selector + " scrollY=" + y);
+    assert.equal(await p.locator(".bk-period-card.is-expanded").getAttribute("data-period"),"day");
+    assert.equal(await p.locator(".bk-period-lens.is-visible").count(),0);
   }
-  await send("touchEnd");
-  await p.waitForTimeout(500);
-  assert.ok(await p.evaluate(() => scrollY > 40));
-  assert.equal(await p.locator(".bk-period-card.is-expanded").getAttribute("data-period"),"day");
-  assert.equal(await p.locator(".bk-period-lens.is-visible").count(),0);
 });
 
 test("减少动画时触摸本年，轻移后仍可沿微弧横滑到本周",async t => {
@@ -628,4 +685,27 @@ test("减少动画时触摸本年，轻移后仍可沿微弧横滑到本周",asy
   await p.waitForTimeout(200);
   assert.equal(await active(),"week");
   assert.equal(await p.evaluate(() => scrollY),0);
+});
+
+test("前台零点自动处理到期定投，恢复可见和重载均不重复记账",async t => {
+  const p = await openDash(t,390,844,"2026-07-14T23:59:30+08:00",true);
+  const before = await p.evaluate(() => {
+    const plan = record().cashbook.plans.find(v => v.active && v.freq === "daily");
+    plan.execTime = "00:00";
+    plan.nextAt = new Date(2026,6,15).getTime();
+    return {id:plan.id,count:plan.doneCount,amount:plan.amount,cash:record().amounts.cash,stock:record().amounts.csi300};
+  });
+  const read = () => p.evaluate(id => {
+    const r = record();
+    const plan = r.cashbook.plans.find(v => v.id === id);
+    const bills = r.cashbook.entries.filter(e => e.planId === id && e.planSlot === "2026-07-15");
+    return [plan.doneCount,bills.length,r.amounts.cash,r.amounts.csi300];
+  },before.id);
+  await p.clock.fastForward(35000);
+  const expected = [before.count + 1,1,before.cash - before.amount,before.stock + before.amount];
+  assert.deepEqual(await read(),expected);
+  await p.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  assert.deepEqual(await read(),expected);
+  await p.reload();
+  assert.deepEqual(await read(),expected);
 });

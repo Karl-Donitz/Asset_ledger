@@ -2915,10 +2915,7 @@ const bookkeeping = (() => {
         }
         const dxFromStart = event.clientX - startX;
         const dy = Math.abs(event.clientY - startY);
-        if (!dragMoved && dy > 6 && dy > Math.abs(dxFromStart)) {
-          abortInteraction();
-          return;
-        }
+        // 起手可能先纵向微移，再转入横滑，移动中始终保留指针。
         if (!dragMoved && Math.abs(dxFromStart) > 4 && Math.abs(dxFromStart) >= dy) {
           dragMoved = true;
           const wasGliding = Boolean(glideRaf);
@@ -2972,6 +2969,11 @@ const bookkeeping = (() => {
       };
       const onLensUp = event => {
         if (!dragActive || event.pointerId !== dragPointerId) return;
+        // 三卡内不滚页。只在松手时排除明显竖滑，避免误选非当前卡。
+        if (!dragMoved && Math.abs(event.clientY - startY) > 14) {
+          abortInteraction();
+          return;
+        }
         finishPointer();
       };
       const onLensCancel = event => {
@@ -3041,27 +3043,24 @@ const bookkeeping = (() => {
       if (document.hidden) return;
       const now = new Date();
       const next = new Date(now.getFullYear(),now.getMonth(),now.getDate() + 1);
-      midnightTimer = setTimeout(() => {
-        scheduleMidnight();
-        if (!document.hidden && page === "dashboard") renderSummary();
-      },next - now);
+      midnightTimer = setTimeout(refreshTimeSensitiveViews,next - now);
+    }
+    function refreshTimeSensitiveViews() {
+      scheduleMidnight();
+      if (document.hidden) return;
+      const ran = runDuePlans();
+      if (page === "dashboard") {
+        if (ran) renderDashboard();
+        else renderSummary();
+      } else if (page === "bills") renderBills();
+      else if (page === "dcaPlans") renderDcaPlans();
+      else if (page === "book" && editingPlanId) renderDcaControls();
+      else if (ran && page === "assets") renderAmounts();
+      else if (ran && page === "details") renderAssetDetails();
+      else if (ran && page === "history") renderMovementHistory();
     }
     scheduleMidnight();
-    document.addEventListener("visibilitychange",() => {
-      scheduleMidnight();
-      if (!document.hidden) {
-        const ran = runDuePlans();
-        if (page === "dashboard") {
-          if (ran) renderDashboard();
-          else renderSummary();
-        } else if (page === "bills") renderBills();
-        else if (page === "dcaPlans") renderDcaPlans();
-        else if (page === "book" && editingPlanId) renderDcaControls();
-        else if (ran && page === "assets") renderAmounts();
-        else if (ran && page === "details") renderAssetDetails();
-        else if (ran && page === "history") renderMovementHistory();
-      }
-    });
+    document.addEventListener("visibilitychange",refreshTimeSensitiveViews);
   }
   function formatYmd(ms) {
     const d = new Date(ms);
