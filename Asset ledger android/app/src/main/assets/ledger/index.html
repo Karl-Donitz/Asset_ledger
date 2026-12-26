@@ -1384,7 +1384,7 @@ body[data-dash-header-fit="true"] .brand .logo {
   border-color:rgba(255,255,255,.95);
 }
 .bk-period-card.is-expanded {
-  --p-flex:2; --p-exp:1; --p-exp-vis:1; --p-col-vis:0;
+  --p-flex:2; --p-exp:1; --p-exp-vis:1; --p-col-vis:0; --p-exp-num-vis:1; --p-col-num-vis:0;
   z-index:2;
   background:linear-gradient(148deg, rgba(255,255,255,.90) 0%, rgba(244,251,247,.68) 46%, rgba(224,242,233,.76) 100%);
   border:1px solid rgba(45,106,79,.30);
@@ -1453,19 +1453,23 @@ body[data-dash-header-fit="true"] .brand .logo {
 .bk-period-expanded {
   padding:calc(10px - var(--dash-compact, 0) * 3px) calc(12px - var(--dash-compact, 0) * 3px) calc(9px - var(--dash-compact, 0) * 2px);
   display:flex; flex-direction:column; justify-content:space-between;
-  opacity:var(--p-exp-vis, 0); pointer-events:none;
-  transform:translateY(calc((1 - var(--p-exp-vis, 0)) * 4px));
+  pointer-events:none;
 }
 .bk-period-card.is-expanded .bk-period-expanded { pointer-events:auto }
+.bk-period-title, .bk-period-label, .bk-period-foot {
+  opacity:var(--p-exp-vis, 0);
+  transform:translateY(calc((1 - var(--p-exp-vis, 0)) * 4px));
+}
 .bk-period-title {
   text-align:center; font-size:13px; font-weight:700; color:#1b4332;
   letter-spacing:.01em; white-space:nowrap; line-height:1.2;
 }
 .bk-period-middle { margin-top:2px; padding-left:1px; min-width:0 }
-.bk-period-label { font-size:10.5px; font-weight:500; color:#5c6f64; line-height:1.2 }
+.bk-period-label { font-size:10.5px; font-weight:500; color:#5c6f64; line-height:1.2; white-space:nowrap }
 .bk-period-expense {
-  font-size:20px; font-weight:700; color:#143627; letter-spacing:-.02em;
+  width:fit-content; font-size:20px; font-weight:700; color:#143627; letter-spacing:-.02em;
   line-height:1.2; margin-top:1px; white-space:nowrap; font-variant-numeric:tabular-nums;
+  transform-origin:0 50%; opacity:var(--p-exp-num-vis, 0); will-change:transform, opacity;
 }
 .bk-period-expense.is-long { font-size:17px }
 .bk-period-expense.is-xlong { font-size:15px }
@@ -1473,7 +1477,7 @@ body[data-dash-header-fit="true"] .brand .logo {
 .bk-period-bottom { display:flex; align-items:center; justify-content:space-between; gap:6px }
 .bk-period-metric { min-width:0 }
 .bk-period-metric.right { text-align:right }
-.bk-period-metric-label { font-size:10px; color:#7a8c82; line-height:1.2 }
+.bk-period-metric-label { font-size:10px; color:#7a8c82; line-height:1.2; white-space:nowrap }
 .bk-period-metric-val {
   font-size:11.5px; font-weight:600; color:#1b4332; line-height:1.25;
   margin-top:1px; white-space:nowrap; font-variant-numeric:tabular-nums;
@@ -1482,7 +1486,10 @@ body[data-dash-header-fit="true"] .brand .logo {
 .bk-period-collapsed {
   padding:calc(14px - var(--dash-compact, 0) * 4px) 5px calc(16px - var(--dash-compact, 0) * 5px);
   display:flex; flex-direction:column; align-items:center; justify-content:space-between;
-  opacity:var(--p-col-vis, 1); pointer-events:none;
+  pointer-events:none;
+}
+.bk-period-col-title, .bk-period-col-dot {
+  opacity:var(--p-col-vis, 1);
   transform:translateY(calc((1 - var(--p-col-vis, 1)) * -4px));
 }
 .bk-period-col-title {
@@ -1492,7 +1499,8 @@ body[data-dash-header-fit="true"] .brand .logo {
 .bk-period-col-wrap { display:flex; flex-direction:column; align-items:center; justify-content:center; flex:1; padding-top:4px; min-width:0; max-width:100% }
 .bk-period-col-expense {
   font-size:14px; font-weight:700; color:#143627; letter-spacing:-.02em;
-  white-space:nowrap; font-variant-numeric:tabular-nums;
+  line-height:1.2; white-space:nowrap; font-variant-numeric:tabular-nums;
+  transform-origin:50% 50%; opacity:var(--p-col-num-vis, 1); will-change:transform, opacity;
 }
 .bk-period-col-expense.is-long { font-size:12.5px }
 .bk-period-col-expense.is-xlong { font-size:11px }
@@ -1745,7 +1753,7 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/></svg>
       </button></li>
       <li><button type="button" class="settings-row" id="offline-api-settings" hidden>联网请求密钥</button></li>
-      <li><button type="button" class="settings-row" id="open-changelog">更新日志<span class="settings-version">3.2.1</span></button></li>
+      <li><button type="button" class="settings-row" id="open-changelog">更新日志<span class="settings-version">3.2.2</span></button></li>
     </ul>
     <input type="file" id="ledger-backup-file" accept="application/json,.json" hidden>
   </section>
@@ -1755,6 +1763,13 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
       <h2 id="changelog-heading" tabindex="-1">更新日志</h2>
     </div>
     <ol class="changelog" reversed>
+      <li class="card">
+        <div class="release-head"><h3>3.2.2</h3><time datetime="2026-12-27">2026-12-27</time></div>
+        <ul class="release-items">
+          <li>优化首页日、周、年收支卡片过渡动画，液态玻璃移出或移入时支出数字随卡片连续缩小或放大。</li>
+          <li>修复从卡片先上滑再缓慢右移到其他卡片时液态玻璃瞬移的问题，改为平滑动画过渡至目标卡片。</li>
+        </ul>
+      </li>
       <li class="card">
         <div class="release-head"><h3>3.2.1</h3><time datetime="2026-12-26">2026-12-26</time></div>
         <ul class="release-items">
@@ -2873,7 +2888,7 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
 <script src="./bill-file.js?v=3.1.7"></script>
 <script src="./bill-match.js?v=3.1.7"></script>
 <script src="./bill-import.js?v=3.2.0"></script>
-<script src="./bookkeeping.js?v=3.2.0-period-3"></script>
+<script src="./bookkeeping.js?v=3.2.2"></script>
 <script>
 "use strict";
 

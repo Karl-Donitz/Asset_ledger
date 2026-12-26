@@ -743,3 +743,152 @@ test("前台零点自动处理到期定投，恢复可见和重载均不重复�
   await p.reload();
   assert.deepEqual(await read(),expected);
 });
+
+test("液态玻璃移出卡片时支出数字连续缩小至折叠大小，移入卡片时连续放大至展开大小，其余渐隐渐显不变",async t => {
+  const p = await openDash(t,390,844,"2026-12-26T14:00:00+08:00");
+  await p.waitForTimeout(180);
+  const rowBox = await p.locator("#book-period-row").boundingBox();
+  const yMid = rowBox.y + rowBox.height / 2;
+  const xStart = rowBox.x + rowBox.width * 0.25;
+  const stepPx = (rowBox.width - 16) / 4 + 8;
+
+  const dispatchPointer = (type,x,y,pointerId = 19) => p.evaluate(({type,x,y,pointerId}) => {
+    const target = type === "pointerdown" ? document.elementFromPoint(x,y) : window;
+    target.dispatchEvent(new PointerEvent(type,{
+      bubbles:true,cancelable:true,isPrimary:true,pointerId,pointerType:"touch",
+      clientX:x,clientY:y,button:0,buttons:type === "pointerup" ? 0 : 1
+    }));
+  },{type,x,y,pointerId});
+
+  const sample = () => p.evaluate(() => ["day","week"].map(id => {
+    const card = el("book-period-row").querySelector('[data-period="' + id + '"]');
+    const cr = card.getBoundingClientRect();
+    const expEl = card.querySelector(".bk-period-expense");
+    const colEl = card.querySelector(".bk-period-col-expense");
+    const expOp = parseFloat(getComputedStyle(expEl).opacity);
+    const colOp = parseFloat(getComputedStyle(colEl).opacity);
+    const visEl = expOp >= colOp ? expEl : colEl;
+    const vr = visEl.getBoundingClientRect();
+    const visFontPx = parseFloat(getComputedStyle(visEl).fontSize) * (vr.height / Math.max(1,visEl.offsetHeight));
+    const er = expEl.getBoundingClientRect();
+    const colr = colEl.getBoundingClientRect();
+    return {
+      id,
+      expOp,colOp,
+      maxNumOp:Math.max(expOp,colOp),
+      visHeight:vr.height,
+      visFontPx,
+      prefixLeftGap:Math.abs(er.left - colr.left),
+      visLeftOk:vr.left >= cr.left - 1,
+      visRightOk:vr.right <= cr.right + 1,
+      labelOp:parseFloat(getComputedStyle(card.querySelector(".bk-period-label")).opacity),
+      footOp:parseFloat(getComputedStyle(card.querySelector(".bk-period-foot")).opacity),
+      dotOp:parseFloat(getComputedStyle(card.querySelector(".bk-period-col-dot")).opacity),
+      expTransform:expEl.style.transform,
+      colTransform:colEl.style.transform
+    };
+  }));
+
+  const restDay = await sample();
+  assert.equal(restDay[0].expOp,1);
+  assert.equal(restDay[0].colOp,0);
+  assert.equal(restDay[1].expOp,0);
+  assert.equal(restDay[1].colOp,1);
+  assert.equal(restDay[0].expTransform,"");
+  assert.equal(restDay[1].colTransform,"");
+  const bigFs = restDay[0].visFontPx;
+  const smallFs = restDay[1].visFontPx;
+  assert.ok(bigFs > smallFs * 1.25,`展开支出数字应明显大于折叠态: big=${bigFs}, small=${smallFs}`);
+
+  await dispatchPointer("pointerdown",xStart,yMid);
+  const daySizes = [bigFs];
+  const weekSizes = [smallFs];
+  for (const frac of [0.25,0.5,0.75,1.0]) {
+    await dispatchPointer("pointermove",xStart + stepPx * frac,yMid);
+    await p.waitForTimeout(30);
+    const s = await sample();
+    daySizes.push(s[0].visFontPx);
+    weekSizes.push(s[1].visFontPx);
+    assert.ok(s[0].maxNumOp >= 0.55,`本日在 u=${frac} 时支出数字应保持清晰可见: op=${s[0].maxNumOp}`);
+    assert.ok(s[1].maxNumOp >= 0.55,`本周在 u=${frac} 时支出数字应保持清晰可见: op=${s[1].maxNumOp}`);
+    assert.equal(s[0].visLeftOk && s[0].visRightOk,true,`本日在 u=${frac} 时支出数字不越界`);
+    assert.equal(s[1].visLeftOk && s[1].visRightOk,true,`本周在 u=${frac} 时支出数字不越界`);
+    if (frac === 0.5) {
+      assert.ok(s[0].prefixLeftGap <= 1.2,`本日中段交接前缀应左对齐无重影: gap=${s[0].prefixLeftGap}`);
+      assert.ok(s[1].prefixLeftGap <= 1.2,`本周中段交接前缀应左对齐无重影: gap=${s[1].prefixLeftGap}`);
+      // 其它元素的渐隐渐显曲线保持原样（e=0.5 时 label/foot 与 dot 均处于低透明过渡态）
+      assert.ok(s[0].labelOp < 0.25 && s[0].footOp < 0.25,`本日其它展开元素保持原渐隐: ${s[0].labelOp}/${s[0].footOp}`);
+      assert.ok(s[1].dotOp < 0.15,`本周底部横条保持原渐隐: ${s[1].dotOp}`);
+    }
+  }
+  await dispatchPointer("pointerup",xStart + stepPx,yMid);
+  await p.waitForTimeout(450);
+
+  // 本日支出数字从大到小单调缩小，本周支出数字从小到大单调放大
+  for (let i = 1; i < daySizes.length; i++) {
+    assert.ok(daySizes[i] < daySizes[i - 1] - 0.5,`本日移出应逐步缩小: ${daySizes.map(v => v.toFixed(1))}`);
+    assert.ok(weekSizes[i] > weekSizes[i - 1] + 0.5,`本周移入应逐步放大: ${weekSizes.map(v => v.toFixed(1))}`);
+  }
+  const restWeek = await sample();
+  assert.equal(restWeek[0].colTransform,"","停稳后本日应清空过渡 transform");
+  assert.equal(restWeek[1].expTransform,"","停稳后本周应清空过渡 transform");
+});
+
+test("从卡片先上滑或斜上滑再缓慢右移到其他卡片时，液态玻璃平滑动画移动不发生瞬移",async t => {
+  const p = await openDash(t,390,844,"2026-12-26T14:00:00+08:00");
+  await p.waitForTimeout(180);
+  const lensX = () => p.locator(".bk-period-lens").evaluate(el => new DOMMatrixReadOnly(el.style.transform).m41);
+  const active = () => p.locator(".bk-period-card.is-expanded").getAttribute("data-period");
+
+  // 场景 1：鼠标/手指从本日先垂直上滑 120px，再以每步 6px 缓慢右移 192px 到本年，全程无瞬移
+  const dayBox = await p.locator('[data-period="day"]').boundingBox();
+  const sx = Math.round(dayBox.x + dayBox.width * 0.45), sy = Math.round(dayBox.y + dayBox.height / 2);
+  await p.mouse.move(sx,sy);
+  await p.mouse.down();
+  await p.waitForTimeout(40);
+  const startX = await lensX();
+  for (let y = 1; y <= 10; y++) {
+    await p.mouse.move(sx,sy - y * 12);
+    await p.waitForTimeout(16);
+  }
+  assert.ok(Math.abs(await lensX() - startX) < 1,"纯上滑阶段透镜保持在原位");
+  let prev = await lensX();
+  let maxStepJump = 0;
+  for (let x = 6; x <= 192; x += 6) {
+    await p.mouse.move(sx + x,sy - 120);
+    await p.waitForTimeout(16);
+    const cur = await lensX();
+    maxStepJump = Math.max(maxStepJump,Math.abs(cur - prev));
+    prev = cur;
+  }
+  assert.ok(maxStepJump < 16,`先上滑再慢右移不得发生瞬移: maxStepJump=${maxStepJump.toFixed(1)}px`);
+  assert.equal(await active(),"year","缓慢右移到位后应停在本年");
+  await p.mouse.up();
+  await p.waitForTimeout(450);
+  assert.equal(await active(),"year");
+
+  // 切回本日，测场景 2：先沿陡斜角上滑 (dx=+95, dy=-150)，再缓慢右移触发平滑追赶动画，同样不得瞬移
+  await p.tap('[data-period="day"]');
+  await p.waitForTimeout(500);
+  assert.equal(await active(),"day");
+  const send = await periodTouch(p,'[data-period="day"]');
+  await send("touchStart",0,0);
+  await p.waitForTimeout(40);
+  const s2Start = await lensX();
+  for (let i = 1; i <= 5; i++) {
+    await send("touchMove",i * 19,-i * 30);
+    await p.waitForTimeout(18);
+  }
+  // 转入水平慢移，触发平滑追赶而非单帧跳 95px
+  await send("touchMove",103,-150);
+  await p.waitForTimeout(20);
+  const immediateX = await lensX();
+  assert.ok(immediateX - s2Start < 45,`斜上滑转横移首帧应平滑起步而非瞬移: jump=${(immediateX - s2Start).toFixed(1)}px`);
+  await p.waitForTimeout(320);
+  const caughtUpX = await lensX();
+  assert.ok(caughtUpX - s2Start > 80,`平滑追赶动画应连续抵达目标位: moved=${(caughtUpX - s2Start).toFixed(1)}px`);
+  assert.equal(await active(),"week");
+  await send("touchEnd");
+  await p.waitForTimeout(400);
+  assert.equal(await active(),"week");
+});

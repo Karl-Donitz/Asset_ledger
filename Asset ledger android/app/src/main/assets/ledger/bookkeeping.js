@@ -1190,6 +1190,53 @@ const bookkeeping = (() => {
     const idx = periodOrder.indexOf(id);
     return idx < 0 ? 0 : idx;
   }
+  function offsetInCard(node,card) {
+    let left = 0, top = 0, cur = node;
+    while (cur && cur !== card) {
+      left += cur.offsetLeft || 0;
+      top += cur.offsetTop || 0;
+      cur = cur.offsetParent;
+    }
+    return {left,top};
+  }
+  function syncPeriodMorphMetrics(row,cards,rowW,rowH) {
+    if (rowW <= 0 || rowH <= 0) return;
+    const gap = (window.innerWidth || 390) <= 359 ? 6 : 8;
+    const unit = (rowW - 2 * gap) / 4;
+    const baseKey = Math.round(rowW) + "x" + Math.round(rowH);
+    cards.forEach(card => {
+      const expEl = card.querySelector(".bk-period-expense");
+      const colEl = card.querySelector(".bk-period-col-expense");
+      if (!expEl || !colEl) return;
+      const key = baseKey + "|" + expEl.className + "|" + expEl.textContent + "|" + colEl.className + "|" + colEl.textContent;
+      if (card._morphKey === key && card._morph) {
+        card._morph.unit = unit;
+        return;
+      }
+      const expFs = parseFloat(getComputedStyle(expEl).fontSize) || 20;
+      const colFs = parseFloat(getComputedStyle(colEl).fontSize) || 14;
+      const ratio = Math.max(0.45,Math.min(0.95,colFs / expFs));
+      const expPos = offsetInCard(expEl,card);
+      const colPos = offsetInCard(colEl,card);
+      const expW = expEl.offsetWidth;
+      const expH = expEl.offsetHeight;
+      const colW = colEl.offsetWidth;
+      const colH = colEl.offsetHeight;
+      if (expW <= 0 || colW <= 0) return;
+      const expText = expEl.textContent || "";
+      const colText = colEl.textContent || "";
+      card._morphKey = key;
+      card._morph = {
+        unit,ratio,
+        sharedPrefix:Boolean(colText) && expText.startsWith(colText),
+        expLeft:expPos.left,
+        expCy:expPos.top + expH * 0.5,
+        expW,
+        colCy:colPos.top + colH * 0.5,
+        colW
+      };
+    });
+  }
   function applyPeriodProgress(u) {
     const clamped = Math.max(0,Math.min(2,Number.isFinite(u) ? u : 0));
     periodU = clamped;
@@ -1198,14 +1245,43 @@ const bookkeeping = (() => {
     const row = el("book-period-row");
     if (!row) return;
     const cards = row.querySelectorAll(".bk-period-card");
+    // Single batched read pass before style writes to keep 60fps drag free of layout thrash.
+    const rowW = row.offsetWidth, rowH = row.offsetHeight;
+    syncPeriodMorphMetrics(row,cards,rowW,rowH);
     cards.forEach((card,i) => {
       const e = Math.max(0,1 - Math.abs(clamped - i));
       const expVis = Math.max(0,Math.min(1,(e - 0.44) / 0.56));
       const colVis = Math.max(0,Math.min(1,(0.52 - e) / 0.52));
+      const numMix = Math.max(0,Math.min(1,(e - 0.36) / 0.28));
+      const expNumVis = numMix <= 0 ? 0 : numMix >= 1 ? 1 : Math.pow(numMix,0.72);
+      const colNumVis = numMix <= 0 ? 1 : numMix >= 1 ? 0 : Math.pow(1 - numMix,0.72);
       card.style.setProperty("--p-flex",(1 + e).toFixed(4));
       card.style.setProperty("--p-exp",e.toFixed(4));
       card.style.setProperty("--p-exp-vis",expVis.toFixed(4));
       card.style.setProperty("--p-col-vis",colVis.toFixed(4));
+      card.style.setProperty("--p-exp-num-vis",expNumVis.toFixed(4));
+      card.style.setProperty("--p-col-num-vis",colNumVis.toFixed(4));
+      const expEl = card.querySelector(".bk-period-expense");
+      const colEl = card.querySelector(".bk-period-col-expense");
+      const m = card._morph;
+      if (expEl && colEl && m) {
+        if (e <= 0.0005 || e >= 0.9995) {
+          expEl.style.transform = "";
+          colEl.style.transform = "";
+        } else {
+          const cardW = m.unit * (1 + e) - 2;
+          const sExp = m.ratio + (1 - m.ratio) * e;
+          const sCol = sExp / m.ratio;
+          const txExp = m.sharedPrefix
+            ? (1 - e) * (cardW * 0.5 - m.colW * sCol * 0.5 - m.expLeft)
+            : (1 - e) * (cardW * 0.5 - m.expLeft - m.expW * sExp * 0.5);
+          const tyExp = (1 - e) * (m.colCy - m.expCy);
+          const txCol = e * (m.expLeft + m.colW * sCol * 0.5 - cardW * 0.5);
+          const tyCol = e * (m.expCy - m.colCy);
+          expEl.style.transform = "translate3d(" + txExp.toFixed(2) + "px," + tyExp.toFixed(2) + "px,0) scale(" + sExp.toFixed(4) + ")";
+          colEl.style.transform = "translate3d(" + txCol.toFixed(2) + "px," + tyCol.toFixed(2) + "px,0) scale(" + sCol.toFixed(4) + ")";
+        }
+      }
       const expanded = i === nearestIdx;
       card.classList.toggle("is-expanded",expanded);
       card.setAttribute("aria-selected",String(expanded));
@@ -2712,6 +2788,9 @@ const bookkeeping = (() => {
       let dragMoved = false;
       let dragPointerId = null;
       let startX = 0, startY = 0, startU = 0, anchorX = 0, anchorU = 0;
+      let prevX = 0, prevY = 0, horizRun = 0;
+      let dragChasing = false, dragTargetU = 0, dragLastX = 0, dragLastY = 0;
+      let dragChaseRaf = 0, dragChaseLastTime = 0;
       let glideRaf = 0;
       let fadeTimer = 0;
       let handledUntil = 0;
@@ -2764,11 +2843,54 @@ const bookkeeping = (() => {
         lens.style.setProperty("--lens-gx",gx.toFixed(1) + "%");
         lens.style.setProperty("--lens-gy",gy.toFixed(1) + "%");
       };
+      const stopDragChase = () => {
+        dragChasing = false;
+        if (dragChaseRaf) {
+          cancelAnimationFrame(dragChaseRaf);
+          dragChaseRaf = 0;
+        }
+      };
       const stopGlide = () => {
+        stopDragChase();
         if (glideRaf) {
           cancelAnimationFrame(glideRaf);
           glideRaf = 0;
         }
+      };
+      const startDragChase = () => {
+        dragChasing = true;
+        if (dragChaseRaf) return;
+        dragChaseLastTime = performance.now();
+        const step = now => {
+          dragChaseRaf = 0;
+          if (!dragActive || !dragChasing) return;
+          const geo = rowGeometry();
+          if (!geo) {
+            abortInteraction();
+            return;
+          }
+          const dt = Math.max(4,Math.min(48,now - dragChaseLastTime));
+          dragChaseLastTime = now;
+          const diff = dragTargetU - periodU;
+          if (Math.abs(diff) <= 0.005) {
+            dragChasing = false;
+            applyPeriodProgress(dragTargetU);
+            const placed = placeLens(dragTargetU,1);
+            setLensFocus(Math.round(dragTargetU));
+            updateLensSpecular(dragLastX,dragLastY,placed);
+            return;
+          }
+          const maxStep = (dt / 1000) * 6.5;
+          const easeStep = Math.max(Math.abs(diff) * (1 - Math.exp(-dt / 55)),0.004);
+          const delta = Math.sign(diff) * Math.min(Math.abs(diff),easeStep,maxStep);
+          const nextU = Math.max(0,Math.min(2,periodU + delta));
+          applyPeriodProgress(nextU);
+          const placed = placeLens(nextU,1);
+          setLensFocus(Math.round(nextU));
+          updateLensSpecular(dragLastX,dragLastY,placed);
+          dragChaseRaf = requestAnimationFrame(step);
+        };
+        dragChaseRaf = requestAnimationFrame(step);
       };
       const clearFadeTimer = () => {
         if (fadeTimer) {
@@ -2790,7 +2912,7 @@ const bookkeeping = (() => {
         fadeTimer = setTimeout(() => {
           fadeTimer = 0;
           const cur = lensEl();
-          if (cur && !cur.classList.contains("is-visible") && !dragActive && !glideRaf) {
+          if (cur && !cur.classList.contains("is-visible") && !dragActive && !glideRaf && !dragChaseRaf) {
             resetLensGeometry(cur);
           }
         },lensReducedMotion() ? 140 : 290);
@@ -2891,9 +3013,10 @@ const bookkeeping = (() => {
         dragActive = true;
         dragMoved = false;
         dragPointerId = event.pointerId;
-        startX = event.clientX;
-        startY = event.clientY;
-        startU = periodU;
+        startX = prevX = dragLastX = event.clientX;
+        startY = prevY = dragLastY = event.clientY;
+        startU = dragTargetU = periodU;
+        horizRun = 0;
         try { periodRow.setPointerCapture?.(dragPointerId); } catch {}
         const placed = placeLens(periodU,1);
         updateLensSpecular(event.clientX,event.clientY,placed);
@@ -2912,18 +3035,41 @@ const bookkeeping = (() => {
         }
         const dxFromStart = event.clientX - startX;
         const dy = Math.abs(event.clientY - startY);
-        // 起手可能先纵向微移，再转入横滑，移动中始终保留指针。
-        if (!dragMoved && Math.abs(dxFromStart) > 4 && Math.abs(dxFromStart) >= dy) {
-          dragMoved = true;
-          const wasGliding = Boolean(glideRaf);
-          stopGlide();
-          anchorX = wasGliding ? event.clientX : startX;
-          // 自动滑行可能已结束，拖动从当前画面接管，起按位置仅用于取消。
-          anchorU = periodU;
+        const stepDx = event.clientX - prevX;
+        const stepDy = event.clientY - prevY;
+        prevX = event.clientX;
+        prevY = event.clientY;
+        dragLastX = event.clientX;
+        dragLastY = event.clientY;
+        if (!dragMoved) {
+          if (Math.abs(stepDx) >= Math.abs(stepDy)) {
+            horizRun = (horizRun !== 0 && Math.sign(stepDx) !== Math.sign(horizRun)) ? stepDx : horizRun + stepDx;
+          } else if (Math.abs(stepDy) > Math.abs(stepDx) * 1.5) {
+            horizRun = 0;
+          }
+          // 起手先上滑/纵移后再转入横移，或总体横移超过纵移时即接管；落差较大时平滑动画追上，避免瞬移。
+          const horizIntent = (Math.abs(dxFromStart) > 4 && Math.abs(dxFromStart) >= dy) ||
+            (Math.abs(horizRun) > 6 && Math.abs(dxFromStart) > 4);
+          if (horizIntent) {
+            dragMoved = true;
+            const wasGliding = Boolean(glideRaf);
+            stopGlide();
+            anchorX = wasGliding ? event.clientX : startX;
+            // 自动滑行可能已结束，拖动从当前画面接管，起按位置仅用于取消。
+            anchorU = periodU;
+            const rawTarget = Math.max(0,Math.min(2,anchorU + (event.clientX - anchorX) / geo.step));
+            if (!lensReducedMotion() && dy > 16 && Math.abs(rawTarget - periodU) > 0.12) {
+              dragTargetU = rawTarget;
+              startDragChase();
+              return;
+            }
+          }
         }
         if (dragMoved) {
           // 1:1 严格跟手匀速移动，取消弹簧卡滞
           const nextU = Math.max(0,Math.min(2,anchorU + (event.clientX - anchorX) / geo.step));
+          dragTargetU = nextU;
+          if (dragChasing) return;
           applyPeriodProgress(nextU);
           const placed = placeLens(nextU,1);
           setLensFocus(Math.round(nextU));
@@ -2937,9 +3083,12 @@ const bookkeeping = (() => {
         if (!dragActive) return;
         const pid = dragPointerId;
         const wasMoved = dragMoved;
+        const wasChasing = dragChasing;
+        const chaseTarget = dragTargetU;
         dragActive = false;
         dragMoved = false;
         dragPointerId = null;
+        stopDragChase();
         handledUntil = Date.now() + 360;
         if (pid !== null) {
           try { if (periodRow.hasPointerCapture?.(pid)) periodRow.releasePointerCapture(pid); } catch {}
@@ -2949,10 +3098,10 @@ const bookkeeping = (() => {
           if (!glideRaf) fadeOutLens();
           return;
         }
-        const targetIdx = Math.round(periodU);
+        const targetIdx = Math.round(wasChasing ? chaseTarget : periodU);
         const rem = Math.abs(targetIdx - periodU);
         if (rem > 0.004) {
-          glideTo(targetIdx,{duration:Math.max(90,Math.min(200,Math.round(rem * 210))),easeOutOnly:true});
+          glideTo(targetIdx,{duration:Math.max(90,Math.min(240,Math.round(rem * 210))),easeOutOnly:true});
         } else {
           applyPeriodProgress(targetIdx);
           fadeOutLens();
@@ -2966,8 +3115,8 @@ const bookkeeping = (() => {
         if (!dragActive || event.pointerId !== dragPointerId) return;
         abortInteraction();
       };
-      const onLensBlur = () => { if (dragActive || glideRaf) abortInteraction(); };
-      const onLensVisibility = () => { if (document.hidden && (dragActive || glideRaf)) abortInteraction(); };
+      const onLensBlur = () => { if (dragActive || glideRaf || dragChaseRaf) abortInteraction(); };
+      const onLensVisibility = () => { if (document.hidden && (dragActive || glideRaf || dragChaseRaf)) abortInteraction(); };
       window.addEventListener("pointermove",onLensMove,{passive:true});
       window.addEventListener("pointerup",onLensUp,{passive:true});
       window.addEventListener("pointercancel",onLensCancel,{passive:true});
