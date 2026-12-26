@@ -2254,9 +2254,8 @@ const bookkeeping = (() => {
     if (periodRow) {
       let lensActive = false;
       let lensPointerId = null;
-      let lensTargetId = null;
       let lensLockedX = false;
-      let lensStartX = 0, lensStartY = 0, lensLastX = 0, lensLastY = 0;
+      let lensStartX = 0, lensLastX = 0, lensLastY = 0;
       let lensX = 0, lensW = 0, lensH = 0, lensVx = 0, lensVw = 0, lensScale = 1;
       let lensRaf = 0;
       let lensFadeUntil = 0;
@@ -2309,14 +2308,12 @@ const bookkeeping = (() => {
       const stepLens = () => {
         lensRaf = 0;
         const lens = lensEl();
-        const focusId = lensActive && lensTargetId ? lensTargetId : activePeriod;
-        const target = lensMetrics(focusId);
+        const target = lensMetrics(activePeriod);
         if (!lens || !target) {
           if (lensActive) {
             lensActive = false;
             lensLockedX = false;
             lensPointerId = null;
-            lensTargetId = null;
             setLensFocus(null);
           }
           if (lens) {
@@ -2373,21 +2370,13 @@ const bookkeeping = (() => {
       const startLensLoop = () => {
         if (!lensRaf) lensRaf = requestAnimationFrame(stepLens);
       };
-      const releaseLens = commitTap => {
+      const releaseLens = markHandled => {
         if (!lensActive) return;
         const pid = lensPointerId;
-        const pendingId = lensTargetId;
-        const wasLockedX = lensLockedX;
         lensActive = false;
         lensLockedX = false;
         lensPointerId = null;
-        lensTargetId = null;
-        if (commitTap) {
-          lensHandledUntil = Date.now() + 360;
-          if (!wasLockedX && pendingId && pendingId !== activePeriod) {
-            setActivePeriodCard(pendingId);
-          }
-        }
+        if (markHandled) lensHandledUntil = Date.now() + 360;
         setLensFocus(null);
         const lens = lensEl();
         if (lens) lens.classList.remove("is-visible");
@@ -2407,9 +2396,10 @@ const bookkeeping = (() => {
         const card = event.target.closest(".bk-period-card");
         const lens = lensEl();
         if (!card || !lens) return;
-        const targetId = card.dataset.period || activePeriod;
+        const targetId = card.dataset.period;
         const wasVisible = lens.classList.contains("is-visible");
-        const initial = lensMetrics(targetId);
+        if (targetId && targetId !== activePeriod) setActivePeriodCard(targetId);
+        const initial = lensMetrics(targetId || activePeriod);
         if (initial && !wasVisible) {
           lensX = initial.x;
           lensW = initial.w;
@@ -2420,12 +2410,12 @@ const bookkeeping = (() => {
         }
         lensActive = true;
         lensPointerId = event.pointerId;
-        lensTargetId = targetId;
         lensLockedX = false;
         lensStartX = lensLastX = event.clientX;
-        lensStartY = lensLastY = event.clientY;
+        lensLastY = event.clientY;
         lensFadeUntil = 0;
-        setLensFocus(lensTargetId);
+        try { periodRow.setPointerCapture?.(lensPointerId); } catch {}
+        setLensFocus(activePeriod);
         updateLensSpecular(lensLastX,lensLastY);
         stepLens();
         lens.classList.add("is-visible");
@@ -2434,18 +2424,7 @@ const bookkeeping = (() => {
       const onLensMove = event => {
         if (!lensActive || event.pointerId !== lensPointerId) return;
         const dx = event.clientX - lensStartX;
-        const dy = event.clientY - lensStartY;
-        if (!lensLockedX && Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx) * 1.15) {
-          releaseLens(false);
-          return;
-        }
-        if (!lensLockedX && Math.abs(dx) > 5 && Math.abs(dx) >= Math.abs(dy)) {
-          lensLockedX = true;
-          try { periodRow.setPointerCapture?.(lensPointerId); } catch {}
-          if (lensTargetId && lensTargetId !== activePeriod) {
-            setActivePeriodCard(lensTargetId);
-          }
-        }
+        if (!lensLockedX && Math.abs(dx) > 4) lensLockedX = true;
         lensLastX = event.clientX;
         lensLastY = event.clientY;
         updateLensSpecular(lensLastX,lensLastY);
@@ -2453,9 +2432,8 @@ const bookkeeping = (() => {
           const nextId = resolveScrubPeriod(lensLastX);
           if (nextId !== activePeriod) {
             setActivePeriodCard(nextId);
+            setLensFocus(nextId);
           }
-          lensTargetId = nextId;
-          setLensFocus(nextId);
         }
         startLensLoop();
       };

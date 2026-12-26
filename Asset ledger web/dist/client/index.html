@@ -1330,7 +1330,7 @@ body[data-dash-header-fit="true"] .brand .logo {
 /* 首页本日/本周/本年四等分动态收支统计卡片（2:1:1 · iOS 26 液态玻璃材质 + 外圈滑动透镜） */
 .bk-period-row {
   position:relative; display:flex; gap:8px; width:100%; height:var(--dash-period-h, 124px);
-  overflow:visible; touch-action:pan-y; isolation:isolate; z-index:1;
+  overflow:visible; touch-action:none; isolation:isolate; z-index:1;
   user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; -webkit-tap-highlight-color:transparent;
 }
 .bk-period-row::before {
@@ -1357,7 +1357,7 @@ body[data-dash-header-fit="true"] .brand .logo {
   -webkit-backdrop-filter:blur(16px) saturate(1.65) brightness(1.03);
   backdrop-filter:blur(16px) saturate(1.65) brightness(1.03);
   cursor:pointer; overflow:hidden; text-align:left; font:inherit; padding:0;
-  touch-action:pan-y;
+  touch-action:none;
   transition:
     flex .42s cubic-bezier(.22,1,.36,1),
     background .32s ease,

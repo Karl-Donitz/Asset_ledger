@@ -409,24 +409,21 @@ test("三卡具备液态玻璃材质，触碰与左右滑动时外圈大液态�
   assert.ok(afterUp.opacity < 0.05, `松手后外圈玻璃应自然渐隐至 0: opacity=${afterUp.opacity}`);
   assert.equal(afterUp.focusCount, 0);
 
-  // 4. 纵向滑动意图应立即释放外圈玻璃，且不得误切起手落点的收起卡片
-  await p.tap('[data-period="day"]');
-  await p.waitForTimeout(200);
-  const weekBox = await p.locator('.bk-period-card[data-period="week"]').boundingBox();
-  const wx = weekBox.x + weekBox.width / 2;
-  const wy = weekBox.y + weekBox.height / 2;
-  await dispatchPointer("pointerdown", wx, wy, 8);
-  await p.waitForTimeout(40);
-  await dispatchPointer("pointermove", wx, wy - 32, 8);
-  await p.waitForTimeout(60);
-  await dispatchPointer("pointerup", wx, wy - 32, 8);
+  // 4. 带轻微弧度的真机拇指左右滑选（略带纵向偏移）仍应稳定驱动外圈液态玻璃回滑切回本日
+  await dispatchPointer("pointerdown", xYear, yMid, 8);
   await p.waitForTimeout(80);
-  const afterVert = await p.evaluate(() => ({
+  await dispatchPointer("pointermove", xWeek, yMid - 14, 8);
+  await p.waitForTimeout(260);
+  await dispatchPointer("pointermove", xDay, yMid + 12, 8);
+  await p.waitForTimeout(260);
+  const afterBackScrub = await p.evaluate(() => ({
     visible: el("book-period-row").querySelector(".bk-period-lens").classList.contains("is-visible"),
     active: el("book-period-row").querySelector(".bk-period-card.is-expanded")?.dataset.period
   }));
-  assert.equal(afterVert.visible, false, "纵向滑动时外圈玻璃应主动取消");
-  assert.equal(afterVert.active, "day", "从收起态本周卡起手纵向滚动不得误切选中卡");
+  assert.equal(afterBackScrub.visible, true, "带轻微纵向弧度横滑时外圈玻璃不得被误取消");
+  assert.equal(afterBackScrub.active, "day", "从本年向左连滑应顺滑切回本日");
+  await dispatchPointer("pointerup", xDay, yMid + 12, 8);
+  await p.waitForTimeout(420);
 
   // 5. 按住卡片期间发生窗口失焦（切后台），外圈玻璃立即撤销不滞留
   await dispatchPointer("pointerdown", xDay, yMid, 9);
