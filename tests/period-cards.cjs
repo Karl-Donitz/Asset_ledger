@@ -646,7 +646,41 @@ test("三卡微弧起手后连续横滑十次，按大类与按明细都不误�
   }
 });
 
-test("明细页三卡内竖滑不滚页也不误选，卡片外竖滑正常滚页",async t => {
+test("三卡纯竖滑在动画途中松手，透镜沿原轨迹滑至按下的周期",async t => {
+  const p = await openDash(t,390,844,"2026-12-26T10:30:00+08:00",true);
+  await p.clock.pauseAt(new Date("2026-12-26T10:31:00+08:00"));
+  const read = () => p.evaluate(() => {
+    const lens = document.querySelector(".bk-period-lens");
+    return {
+      x:new DOMMatrixReadOnly(lens.style.transform).m41,
+      visible:lens.classList.contains("is-visible"),
+      selected:document.querySelector(".bk-period-card.is-expanded").dataset.period
+    };
+  });
+  for (const [target,direction,dy] of [["year",1,-80],["week",-1,60],["day",-1,-40]]) {
+    const send = await periodTouch(p,'[data-period="' + target + '"]');
+    await send("touchStart");
+    const start = await read();
+    await p.clock.runFor(80);
+    await send("touchMove",0,dy);
+    const moving = await read();
+    assert.ok(direction * (moving.x - start.x) > 0);
+    await send("touchEnd");
+    assert.deepEqual(await read(),moving,"松手当帧位置、透镜和当前高亮连续");
+    await p.clock.runFor(32);
+    const next = await read();
+    assert.ok(direction * (next.x - moving.x) > 1,"松手后继续向触碰的卡片移动");
+    await p.clock.runFor(208);
+    const end = await read();
+    assert.equal(end.selected,target);
+    assert.equal(end.visible,false,"原滑行动画按时结束，松手不重启动画");
+    assert.ok(direction * (end.x - next.x) > 0);
+    await p.clock.runFor(320);
+    assert.equal((await read()).selected,target);
+  }
+});
+
+test("明细页三卡内竖滑选中触碰的本年且不滚页，卡片外竖滑正常滚页",async t => {
   const p = await openDash(t,360,700);
   await p.tap('[data-chart="leaves"]');
   await p.evaluate(() => scrollTo(0,0));
@@ -663,7 +697,7 @@ test("明细页三卡内竖滑不滚页也不误选，卡片外竖滑正常滚�
     await p.waitForTimeout(500);
     const y = await p.evaluate(() => scrollY);
     assert.ok(selector === ".distribution" ? y > 40 : y === 0,selector + " scrollY=" + y);
-    assert.equal(await p.locator(".bk-period-card.is-expanded").getAttribute("data-period"),"day");
+    assert.equal(await p.locator(".bk-period-card.is-expanded").getAttribute("data-period"),"year");
     assert.equal(await p.locator(".bk-period-lens.is-visible").count(),0);
   }
 });

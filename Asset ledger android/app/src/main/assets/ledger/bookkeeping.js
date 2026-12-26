@@ -1215,7 +1215,7 @@ const bookkeeping = (() => {
     if (!periodOrder.includes(targetId)) return;
     const idx = periodIndex(targetId);
     if (opts?.animate && periodGlide) {
-      periodGlide(idx,{fadeOnEnd:true});
+      periodGlide(idx);
       return;
     }
     applyPeriodProgress(idx);
@@ -2711,7 +2711,6 @@ const bookkeeping = (() => {
       let dragActive = false;
       let dragMoved = false;
       let dragPointerId = null;
-      let pressedIdx = null;
       let startX = 0, startY = 0, startU = 0, anchorX = 0, anchorU = 0;
       let glideRaf = 0;
       let fadeTimer = 0;
@@ -2797,7 +2796,7 @@ const bookkeeping = (() => {
         },lensReducedMotion() ? 140 : 290);
       };
       const glideTo = (targetIdx,opts = {}) => {
-        const {fadeOnEnd = true,duration:customDur = null,easeOutOnly = false} = opts;
+        const {duration:customDur = null,easeOutOnly = false} = opts;
         stopGlide();
         clearFadeTimer();
         const lens = lensEl();
@@ -2807,7 +2806,7 @@ const bookkeeping = (() => {
         if (reduced || dist < 0.002 || !rowGeometry()) {
           applyPeriodProgress(targetIdx);
           if (lens && !dragActive) {
-            if (fadeOnEnd) fadeOutLens();
+            fadeOutLens();
           } else if (lens) {
             placeLens(targetIdx,1);
             lens.classList.add("is-visible");
@@ -2854,7 +2853,7 @@ const bookkeeping = (() => {
           } else {
             applyPeriodProgress(targetIdx);
             placeLens(targetIdx,1);
-            if (fadeOnEnd && !dragActive) fadeOutLens();
+            if (!dragActive) fadeOutLens();
           }
         };
         glideRaf = requestAnimationFrame(tick);
@@ -2867,7 +2866,6 @@ const bookkeeping = (() => {
         dragActive = false;
         dragMoved = false;
         dragPointerId = null;
-        pressedIdx = null;
         stopGlide();
         clearFadeTimer();
         if (pid !== null) {
@@ -2893,7 +2891,6 @@ const bookkeeping = (() => {
         dragActive = true;
         dragMoved = false;
         dragPointerId = event.pointerId;
-        pressedIdx = hitIdx;
         startX = event.clientX;
         startY = event.clientY;
         startU = periodU;
@@ -2902,8 +2899,8 @@ const bookkeeping = (() => {
         updateLensSpecular(event.clientX,event.clientY,placed);
         setLensFocus(Math.round(periodU));
         lens.classList.add("is-visible");
-        if (hitIdx !== Math.round(periodU)) {
-          glideTo(hitIdx,{fadeOnEnd:false,duration:Math.abs(hitIdx - periodU) > 1.2 ? 290 : 210});
+        if (hitIdx !== periodU) {
+          glideTo(hitIdx,{duration:Math.abs(hitIdx - periodU) > 1.2 ? 290 : 210});
         }
       });
       const onLensMove = event => {
@@ -2940,28 +2937,22 @@ const bookkeeping = (() => {
         if (!dragActive) return;
         const pid = dragPointerId;
         const wasMoved = dragMoved;
-        const hitIdx = pressedIdx;
         dragActive = false;
         dragMoved = false;
         dragPointerId = null;
-        pressedIdx = null;
         handledUntil = Date.now() + 360;
         if (pid !== null) {
           try { if (periodRow.hasPointerCapture?.(pid)) periodRow.releasePointerCapture(pid); } catch {}
         }
-        if (!wasMoved && hitIdx !== null) {
-          if (Math.abs(periodU - hitIdx) > 0.004 || glideRaf) {
-            glideTo(hitIdx,{fadeOnEnd:true});
-          } else {
-            applyPeriodProgress(hitIdx);
-            fadeOutLens();
-          }
+        if (!wasMoved) {
+          // 轻点和纯竖滑都选中按下的卡片。仍在滑行时由原动画负责到位和淡出。
+          if (!glideRaf) fadeOutLens();
           return;
         }
         const targetIdx = Math.round(periodU);
         const rem = Math.abs(targetIdx - periodU);
         if (rem > 0.004) {
-          glideTo(targetIdx,{fadeOnEnd:true,duration:Math.max(90,Math.min(200,Math.round(rem * 210))),easeOutOnly:true});
+          glideTo(targetIdx,{duration:Math.max(90,Math.min(200,Math.round(rem * 210))),easeOutOnly:true});
         } else {
           applyPeriodProgress(targetIdx);
           fadeOutLens();
@@ -2969,11 +2960,6 @@ const bookkeeping = (() => {
       };
       const onLensUp = event => {
         if (!dragActive || event.pointerId !== dragPointerId) return;
-        // 三卡内不滚页。只在松手时排除明显竖滑，避免误选非当前卡。
-        if (!dragMoved && Math.abs(event.clientY - startY) > 14) {
-          abortInteraction();
-          return;
-        }
         finishPointer();
       };
       const onLensCancel = event => {
@@ -2997,7 +2983,7 @@ const bookkeeping = (() => {
         if (!card) return;
         const targetIdx = periodIndex(card.dataset.period);
         if (targetIdx !== Math.round(periodU)) {
-          glideTo(targetIdx,{fadeOnEnd:true});
+          glideTo(targetIdx);
         }
       });
       periodRow.addEventListener("keydown",event => {
@@ -3005,7 +2991,7 @@ const bookkeeping = (() => {
         const idx = periodIndex(activePeriod);
         event.preventDefault();
         const nextIdx = (idx + (event.key === "ArrowRight" ? 1 : periodOrder.length - 1)) % periodOrder.length;
-        glideTo(nextIdx,{fadeOnEnd:true});
+        glideTo(nextIdx);
         periodRow.querySelector('[data-period="' + periodOrder[nextIdx] + '"]')?.focus();
       });
     }
