@@ -49,8 +49,12 @@
 - **三卡连续展开折叠模型（`u ∈ [0, 2]`）**：
   - 将「本日(`0`) / 本周(`1`) / 本年(`2`)」统一参数化为连续进度 `u ∈ [0, 2]`：每卡展开度 `e_i = max(0, 1 - |u - i|)`，三卡宽度权重 `flex_i = 1 + e_i` 恒定满足 `∑ flex_i = 4`；展开视图与收起视图随 `e_i` 连续交叉淡入淡出（避免半程重影露馅）。
   - 外圈玻璃透镜宽度恒为 2 格卡片宽加外扩边距，横坐标线性映射 `x = u * (unit + gap) - outset`，确保从 `u = 0` 到 `u = 2` 全程匀速连续移动且始终贴合当前展开区。
-- **真实光学边缘折射（SVG `feDisplacementMap`）**：
-  - 在页面内联 `<svg id="bk-glass-defs">` 定义 `<filter id="bk-glass-refract">`，启动时由离屏 Canvas 一次性生成圆角矩形边缘法线位移贴图（中心区域为中性值 `RGB(128,128)` 保证金额文字零畸变锐利，外圈 `16px` 曲边呈凸透镜法线梯度），通过 `backdrop-filter: url(#bk-glass-refract) saturate(1.38) brightness(1.03)` 对穿过玻璃边缘的卡片边线与文字产生真实折射畸变，并叠加动态镜面高光斑 `--lens-gx / --lens-gy`。
+- **真实斯涅尔光学透镜边缘折射（SVG `feDisplacementMap` + `objectBoundingBox` 多 DPR 一致性）**：
+  - 在页面内联 `<svg id="bk-glass-defs">` 定义 `<filter id="bk-glass-refract" filterUnits="objectBoundingBox" primitiveUnits="objectBoundingBox" x="0" y="0" width="1" height="1">`，规避 Chromium 在 `2x`/`3x` 高分屏上 `userSpaceOnUse` 像素贴图坐标偏移导致的整片背景左上偏移与边线错位。
+  - 由离屏 2× 超采样 Canvas 基于平滑圆角矩形有向距离场（smooth-max SDF）与斯涅尔折射定律 $\Delta(d) = H(d)\cdot\tan(\theta_i - \arcsin(\sin\theta_i / n))$（$n = 1.53$，曲边宽度 $B \approx 18.5\text{px}$）生成位移贴图：
+    - **外边界严格归零（$H(0)=0 \Rightarrow \Delta(0)=0$）**：保证玻璃内外两侧的卡片上下边线在穿过玻璃边缘时呈 C1 平滑弯曲对齐，无阶跃断层；
+    - **上下与左右曲边对称折光**：背景卡片上下边缘及边缘文字随透镜曲率平滑弯曲，严格单调（$1 + \Delta'(d) > 0$）避免双影折叠；
+    - **中心清透零畸变（$d \ge B \Rightarrow \Delta = 0$）**：避免整体均匀放大，保持核心金额数字锐利清晰，并按透镜实际尺寸动态适配位移贴图与 `scale` 量化范围。
 - **跟手滑动与点击移动状态机（无弹簧卡滞）**：
   1. **手指按下与左右滑动（1:1 严格跟手）**：
      - 卡片带启用 `touch-action: none` 并在 `pointerdown` 即时 `setPointerCapture`，避免真机拇指带轻微纵向弧度时被 Android WebView 原生滚页误拦截。

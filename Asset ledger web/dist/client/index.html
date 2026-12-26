@@ -1402,22 +1402,22 @@ body[data-dash-header-fit="true"] .brand .logo {
 .bk-period-lens {
   position:absolute; top:0; left:0; width:0; height:0; z-index:6; pointer-events:none;
   border-radius:calc(var(--dash-period-radius, 16px) + 6px);
-  border:1.5px solid rgba(255,255,255,.96);
+  border:1.35px solid rgba(255,255,255,.96);
   background:
-    radial-gradient(120% 108% at var(--lens-gx, 32%) var(--lens-gy, 18%), rgba(255,255,255,.16) 0%, rgba(255,255,255,.02) 44%, rgba(214,238,225,.05) 78%, rgba(255,255,255,.22) 100%);
+    radial-gradient(120% 108% at var(--lens-gx, 32%) var(--lens-gy, 18%), rgba(255,255,255,.11) 0%, rgba(255,255,255,.01) 46%, rgba(214,238,225,.035) 78%, rgba(255,255,255,.14) 100%);
   box-shadow:
-    0 14px 30px rgba(17,60,48,.15),
-    0 4px 11px rgba(27,67,50,.09),
-    0 0 0 1px rgba(45,106,79,.20),
-    inset 0 2.5px 3px rgba(255,255,255,.98),
-    inset 2.5px 0 3.5px rgba(255,255,255,.82),
-    inset -2.5px 0 3.5px rgba(255,255,255,.72),
-    inset 0 -3px 6px rgba(38,115,82,.18),
-    inset 0 0 10px rgba(255,255,255,.16);
-  -webkit-backdrop-filter:saturate(1.38) brightness(1.03);
-  backdrop-filter:saturate(1.38) brightness(1.03);
-  -webkit-backdrop-filter:url(#bk-glass-refract) saturate(1.38) brightness(1.03);
-  backdrop-filter:url(#bk-glass-refract) saturate(1.38) brightness(1.03);
+    0 12px 26px rgba(17,60,48,.14),
+    0 3px 9px rgba(27,67,50,.08),
+    0 0 0 .5px rgba(45,106,79,.22),
+    inset 0 2px 2.5px rgba(255,255,255,.96),
+    inset 2px 0 3px rgba(255,255,255,.76),
+    inset -2px 0 3px rgba(255,255,255,.68),
+    inset 0 -2px 4px rgba(38,115,82,.14),
+    inset 0 0 8px rgba(255,255,255,.10);
+  -webkit-backdrop-filter:saturate(1.34) brightness(1.02);
+  backdrop-filter:saturate(1.34) brightness(1.02);
+  -webkit-backdrop-filter:url(#bk-glass-refract) saturate(1.34) brightness(1.02);
+  backdrop-filter:url(#bk-glass-refract) saturate(1.34) brightness(1.02);
   opacity:0;
   will-change:transform, width, height, opacity;
   transform-origin:center center;
@@ -1425,14 +1425,14 @@ body[data-dash-header-fit="true"] .brand .logo {
 }
 .bk-period-lens::before {
   content:""; position:absolute; inset:0; border-radius:inherit; pointer-events:none;
-  background:radial-gradient(circle 80px at var(--lens-gx, 32%) var(--lens-gy, 22%), rgba(255,255,255,.36) 0%, rgba(255,255,255,.08) 44%, rgba(255,255,255,0) 72%);
+  background:radial-gradient(circle 80px at var(--lens-gx, 32%) var(--lens-gy, 22%), rgba(255,255,255,.32) 0%, rgba(255,255,255,.06) 44%, rgba(255,255,255,0) 72%);
   mix-blend-mode:soft-light;
 }
 .bk-period-lens::after {
   content:""; position:absolute; inset:1px; border-radius:inherit; pointer-events:none;
   background:
-    linear-gradient(180deg, rgba(255,255,255,.46) 0%, rgba(255,255,255,0) 17%, rgba(255,255,255,0) 83%, rgba(196,232,213,.24) 100%);
-  box-shadow:inset 0 0 0 .5px rgba(255,255,255,.80);
+    linear-gradient(180deg, rgba(255,255,255,.24) 0%, rgba(255,255,255,0) 13%, rgba(255,255,255,0) 87%, rgba(196,232,213,.13) 100%);
+  box-shadow:inset 0 0 0 .5px rgba(255,255,255,.75);
 }
 .bk-period-lens.is-visible {
   opacity:1;
@@ -2320,9 +2320,9 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
         <div class="bk-period-row" id="book-period-row" role="tablist" aria-label="本日、本周、本年收支统计"></div>
         <svg id="bk-glass-defs" aria-hidden="true" style="position:fixed;width:0;height:0;pointer-events:none;overflow:hidden">
           <defs>
-            <filter id="bk-glass-refract" color-interpolation-filters="sRGB" x="0%" y="0%" width="100%" height="100%">
-              <feImage id="bk-glass-disp" result="disp" preserveAspectRatio="none" x="0%" y="0%" width="100%" height="100%"/>
-              <feDisplacementMap in="SourceGraphic" in2="disp" scale="20" xChannelSelector="R" yChannelSelector="G"/>
+            <filter id="bk-glass-refract" filterUnits="objectBoundingBox" primitiveUnits="objectBoundingBox" color-interpolation-filters="sRGB" x="0" y="0" width="1" height="1">
+              <feImage id="bk-glass-disp" result="disp" preserveAspectRatio="none" x="0" y="0" width="1" height="1"/>
+              <feDisplacementMap id="bk-glass-map" in="SourceGraphic" in2="disp" scale="0.08" xChannelSelector="R" yChannelSelector="G"/>
             </filter>
           </defs>
         </svg>

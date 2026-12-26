@@ -948,55 +948,92 @@ const bookkeeping = (() => {
     }
     applyPeriodProgress(idx);
   }
-  function initGlassRefractMap() {
+  function initGlassRefractMap(targetW = 185,targetH = 136,targetR = 22) {
     const disp = el("bk-glass-disp");
-    if (!disp || disp.dataset.ready) return;
+    const mapNode = el("bk-glass-map");
+    if (!disp) return;
+    const cssW = Math.max(96,Math.min(480,Math.round(targetW / 8) * 8));
+    const cssH = Math.max(72,Math.min(260,Math.round(targetH / 8) * 8));
+    const cssR = Math.max(12,Math.min(Math.floor(Math.min(cssW,cssH) * 0.42),Math.round(targetR)));
+    const cacheKey = cssW + "x" + cssH + "r" + cssR;
+    if (disp.dataset.key === cacheKey) return;
     try {
-      const w = 180, h = 136, r = 22, rim = 16;
+      const mapScale = 2;
+      const W = cssW * mapScale, H = cssH * mapScale;
       const canvas = document.createElement("canvas");
-      canvas.width = w;
-      canvas.height = h;
+      canvas.width = W;
+      canvas.height = H;
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
-      const img = ctx.createImageData(w,h);
+      const img = ctx.createImageData(W,H);
       const data = img.data;
-      const cx = w / 2, cy = h / 2, bx = cx - r, by = cy - r;
-      for (let y = 0; y < h; y++) {
-        for (let x = 0; x < w; x++) {
-          const px = x - cx, py = y - cy;
-          const qx = Math.abs(px) - bx, qy = Math.abs(py) - by;
-          const distOut = Math.hypot(Math.max(qx,0),Math.max(qy,0));
-          const distIn = Math.min(Math.max(qx,qy),0);
-          const sd = distOut + distIn - r;
+      const cx = cssW / 2, cy = cssH / 2, bx = cx - cssR, by = cy - cssR;
+      // Snell's-law plano-convex meniscus bevel:
+      // H(0)=0 ensures exact zero displacement at outer boundary (C1 seamless alignment with outer card edges),
+      // while curved bevel B refracts both top/bottom borders & side glyphs symmetrically into a flat clear center.
+      const B = Math.min(18.5,Math.min(cssW,cssH) * 0.20);
+      const Hmax = B * 0.86;
+      const ior = 1.53;
+      const pow = 0.74;
+      const smoothK = 8;
+      const eps = 0.35;
+      const smoothRRectSD = (px,py) => {
+        const qx = Math.abs(px) - bx, qy = Math.abs(py) - by;
+        const out = Math.hypot(Math.max(qx,0),Math.max(qy,0));
+        const h = Math.max(smoothK - Math.abs(qx - qy),0) / smoothK;
+        const smax = Math.max(qx,qy) + h * h * smoothK * 0.25;
+        return out + Math.min(smax,0) - cssR;
+      };
+      const snellDelta = depth => {
+        if (depth <= 0 || depth >= B) return 0;
+        const t = depth / B;
+        const s = 1 - (1 - t) * (1 - t);
+        const hVal = Hmax * Math.pow(s,pow);
+        const dHdd = (Hmax / B) * pow * Math.pow(Math.max(1e-6,s),pow - 1) * 2 * (1 - t);
+        const ti = Math.atan(dHdd);
+        const tt = Math.asin(Math.sin(ti) / ior);
+        return hVal * Math.tan(ti - tt);
+      };
+      let maxDisp = 0;
+      for (let i = 1; i < 64; i++) {
+        const v = snellDelta((i / 64) * B);
+        if (v > maxDisp) maxDisp = v;
+      }
+      const filterScale = Math.max(0.05,Math.min(0.14,(maxDisp * 2.18) / Math.min(cssW,cssH)));
+      const halfRangeX = filterScale * cssW * 0.5;
+      const halfRangeY = filterScale * cssH * 0.5;
+      for (let pyi = 0; pyi < H; pyi++) {
+        const y = (pyi + 0.5) / mapScale;
+        const py = y - cy;
+        for (let pxi = 0; pxi < W; pxi++) {
+          const x = (pxi + 0.5) / mapScale;
+          const px = x - cx;
+          const sd = smoothRRectSD(px,py);
           const depth = Math.max(0,-sd);
-          let dx = 0, dy = 0;
-          if (depth < rim) {
-            const t = 1 - depth / rim;
-            const strength = Math.sin(t * Math.PI * 0.5) * Math.pow(t,0.85);
-            let nx = 0, ny = 0;
-            if (qx > 0 && qy > 0) {
-              const len = Math.hypot(qx,qy) || 1;
-              nx = Math.sign(px) * (qx / len);
-              ny = Math.sign(py) * (qy / len);
-            } else if (qx > qy) {
-              nx = Math.sign(px);
-            } else {
-              ny = Math.sign(py);
-            }
-            dx = -nx * strength;
-            dy = -ny * strength;
+          let dispX = 0, dispY = 0;
+          if (depth > 0 && depth < B) {
+            const sdx = smoothRRectSD(px + eps,py) - smoothRRectSD(px - eps,py);
+            const sdy = smoothRRectSD(px,py + eps) - smoothRRectSD(px,py - eps);
+            const glen = Math.hypot(sdx,sdy) || 1;
+            const delta = snellDelta(depth);
+            dispX = (-sdx / glen) * delta;
+            dispY = (-sdy / glen) * delta;
           }
-          const idx = (y * w + x) * 4;
-          data[idx] = Math.round(128 + dx * 127);
-          data[idx + 1] = Math.round(128 + dy * 127);
+          const nx = Math.max(-1,Math.min(1,dispX / halfRangeX));
+          const ny = Math.max(-1,Math.min(1,dispY / halfRangeY));
+          const idx = (pyi * W + pxi) * 4;
+          data[idx] = Math.round(128 + nx * 127);
+          data[idx + 1] = Math.round(128 + ny * 127);
           data[idx + 2] = 128;
           data[idx + 3] = 255;
         }
       }
       ctx.putImageData(img,0,0);
       const uri = canvas.toDataURL("image/png");
+      if (mapNode) mapNode.setAttribute("scale",filterScale.toFixed(4));
       disp.setAttribute("href",uri);
       disp.setAttributeNS("http://www.w3.org/1999/xlink","xlink:href",uri);
+      disp.dataset.key = cacheKey;
       disp.dataset.ready = "1";
     } catch {}
   }
@@ -2369,6 +2406,8 @@ const bookkeeping = (() => {
         const lens = lensEl();
         const geo = rowGeometry();
         if (!lens || !geo) return null;
+        const cardR = parseFloat(getComputedStyle(periodRow).getPropertyValue("--dash-period-radius")) || 16;
+        initGlassRefractMap(geo.lensW,geo.lensH,cardR + geo.outset);
         const x = u * geo.step - geo.outset;
         lens.style.width = geo.lensW.toFixed(1) + "px";
         lens.style.height = geo.lensH.toFixed(1) + "px";
