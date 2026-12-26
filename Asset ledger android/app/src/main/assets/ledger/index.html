@@ -1745,7 +1745,7 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/></svg>
       </button></li>
       <li><button type="button" class="settings-row" id="offline-api-settings" hidden>联网请求密钥</button></li>
-      <li><button type="button" class="settings-row" id="open-changelog">更新日志<span class="settings-version">3.2.0</span></button></li>
+      <li><button type="button" class="settings-row" id="open-changelog">更新日志<span class="settings-version">3.2.1</span></button></li>
     </ul>
     <input type="file" id="ledger-backup-file" accept="application/json,.json" hidden>
   </section>
@@ -1755,6 +1755,17 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
       <h2 id="changelog-heading" tabindex="-1">更新日志</h2>
     </div>
     <ol class="changelog" reversed>
+      <li class="card">
+        <div class="release-head"><h3>3.2.1</h3><time datetime="2026-12-26">2026-12-26</time></div>
+        <ul class="release-items">
+          <li>首页新增本日、本周、本年收支卡片，轻点或横滑即可查看各周期的支出、收入和结余。</li>
+          <li>收支卡片支持液态玻璃滑动效果，竖滑也会选中按下的卡片，松手后动画平滑完成。</li>
+          <li>展开资产分布或切换到明细时，首页保持原有显示比例，可从收支卡片外上下滚动。</li>
+          <li>记账时根据账户名称和资产分类自动匹配图标。</li>
+          <li>示例账本新增储蓄卡、支付宝余额和备用现金，升级时保留已修改的示例。</li>
+          <li>应用在前台跨过零点时自动刷新收支统计并检查到期定投。</li>
+        </ul>
+      </li>
       <li class="card">
         <div class="release-head"><h3>3.2.0</h3><time datetime="2026-12-22">2026-12-22</time></div>
         <ul class="release-items">
