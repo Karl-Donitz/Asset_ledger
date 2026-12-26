@@ -1068,6 +1068,10 @@ const bookkeeping = (() => {
   const local = date => new Date(+date - date.getTimezoneOffset()*60000).toISOString().slice(0,16);
   const thisMonth = () => local(new Date()).slice(0,7);
   let month, filterKind, origin, previous, kind, category, from, to, picking;
+  const periodOrder = ["day","week","year"];
+  let activePeriod = "day";
+  let periodU = 0;
+  let periodGlide = null;
   let dcaEnabled = false, dcaFreq = "weekly", dcaDay = 1, dcaRepeatMode = "forever", dcaRepeatCount = 12;
   let wheelFreq = "weekly", wheelDay = 1;
   let selectedCategories;
@@ -1101,11 +1105,280 @@ const bookkeeping = (() => {
     container.innerHTML = [["总支出",expense],["总收入",income],["结余",income-expense]].map(([label,value]) =>
       '<span>' + label + '<strong>' + (value < 0 ? signedMoney(value) : money(value)) + '</strong></span>').join("");
   }
+  // ISO 8601 (GB/T 7408) calendar week (Monday–Sunday): matches annual Chinese calendar week numbering.
+  function calendarWeekInfo(now = new Date()) {
+    const d = new Date(now.getFullYear(),now.getMonth(),now.getDate());
+    const dayOfWeek = (d.getDay() + 6) % 7; // Monday = 0 ... Sunday = 6
+    const weekStart = new Date(d.getFullYear(),d.getMonth(),d.getDate() - dayOfWeek,0,0,0,0);
+    const weekEnd = new Date(weekStart.getFullYear(),weekStart.getMonth(),weekStart.getDate() + 7,0,0,0,0);
+    const thu = new Date(weekStart.getFullYear(),weekStart.getMonth(),weekStart.getDate() + 3);
+    const diffDays = Math.round((Date.UTC(thu.getFullYear(),thu.getMonth(),thu.getDate()) - Date.UTC(thu.getFullYear(),0,1)) / 86400000);
+    const weekNo = Math.floor(diffDays / 7) + 1;
+    return {start:weekStart.getTime(),end:weekEnd.getTime(),weekNo,weekYear:thu.getFullYear()};
+  }
+  function trimDecimal(value,maxDigits) {
+    return Number(value.toFixed(maxDigits)).toString();
+  }
+  function formatPeriodLarge(cents) {
+    const abs = Math.abs(cents);
+    const sign = cents < 0 ? "−" : "";
+    if (Math.round(abs / 10_000) >= 1_000_000) return sign + "¥" + trimDecimal(abs / 10_000_000_000,2) + "亿";
+    if (abs >= 10_000_000) return sign + "¥" + trimDecimal(abs / 1_000_000,2) + "万";
+    if (abs >= 1_000_000 && abs % 100 === 0) return sign + "¥" + Math.round(abs / 100).toLocaleString("zh-CN");
+    return sign + money(abs);
+  }
+  function formatPeriodSub(cents) {
+    const abs = Math.abs(cents);
+    const sign = cents < 0 ? "−" : "";
+    if (abs === 0) return "¥0.00";
+    if (Math.round(abs / 10_000) >= 1_000_000) return sign + "¥" + trimDecimal(abs / 10_000_000_000,2) + "亿";
+    if (abs >= 1_000_000) return sign + "¥" + trimDecimal(abs / 1_000_000,2) + "万";
+    if (abs >= 100_000 && abs % 100 === 0) return sign + "¥" + Math.round(abs / 100).toLocaleString("zh-CN");
+    return sign + money(abs);
+  }
+  function formatPeriodSmall(cents) {
+    const abs = Math.abs(cents);
+    const sign = cents < 0 ? "−" : "";
+    if (abs === 0) return "¥0";
+    if (Math.round(abs / 10_000) >= 1_000_000) return sign + "¥" + trimDecimal(abs / 10_000_000_000,2) + "亿";
+    if (Math.round(abs / 10) >= 100_000) return sign + "¥" + trimDecimal(abs / 1_000_000,2) + "万";
+    if (abs >= 100_000) {
+      const rounded = Math.round(abs / 10) / 10;
+      return sign + "¥" + rounded.toLocaleString("zh-CN",{maximumFractionDigits:1});
+    }
+    return sign + "¥" + trimDecimal(abs / 100,2);
+  }
+  function lengthClass(text,longAt,xlongAt) {
+    const len = text.length;
+    return len >= xlongAt ? " is-xlong" : len >= longAt ? " is-long" : "";
+  }
+  function computePeriodStats(now = new Date()) {
+    const y = now.getFullYear(), m = now.getMonth(), d = now.getDate();
+    const dayStart = new Date(y,m,d,0,0,0,0).getTime();
+    const dayEnd = new Date(y,m,d + 1,0,0,0,0).getTime();
+    const week = calendarWeekInfo(now);
+    const yearStart = new Date(y,0,1,0,0,0,0).getTime();
+    const yearEnd = new Date(y + 1,0,1,0,0,0,0).getTime();
+    const acc = {
+      day:{expense:0,income:0},
+      week:{expense:0,income:0},
+      year:{expense:0,income:0}
+    };
+    for (const row of entries()) {
+      if (row.kind !== "income" && row.kind !== "expense") continue;
+      const t = row.at;
+      if (t >= dayStart && t < dayEnd) acc.day[row.kind] += row.amount;
+      if (t >= week.start && t < week.end) acc.week[row.kind] += row.amount;
+      if (t >= yearStart && t < yearEnd) acc.year[row.kind] += row.amount;
+    }
+    return [
+      {
+        id:"day",periodName:"本日",title:(m + 1) + "月" + d + "日",
+        expense:acc.day.expense,income:acc.day.income,balance:acc.day.income - acc.day.expense
+      },
+      {
+        id:"week",periodName:"本周",title:"第" + week.weekNo + "周",
+        expense:acc.week.expense,income:acc.week.income,balance:acc.week.income - acc.week.expense
+      },
+      {
+        id:"year",periodName:"本年",title:y + "年",
+        expense:acc.year.expense,income:acc.year.income,balance:acc.year.income - acc.year.expense
+      }
+    ];
+  }
+  function periodIndex(id) {
+    const idx = periodOrder.indexOf(id);
+    return idx < 0 ? 0 : idx;
+  }
+  function applyPeriodProgress(u) {
+    const clamped = Math.max(0,Math.min(2,Number.isFinite(u) ? u : 0));
+    periodU = clamped;
+    const nearestIdx = Math.round(clamped);
+    activePeriod = periodOrder[nearestIdx];
+    const row = el("book-period-row");
+    if (!row) return;
+    const cards = row.querySelectorAll(".bk-period-card");
+    cards.forEach((card,i) => {
+      const e = Math.max(0,1 - Math.abs(clamped - i));
+      const expVis = Math.max(0,Math.min(1,(e - 0.44) / 0.56));
+      const colVis = Math.max(0,Math.min(1,(0.52 - e) / 0.52));
+      card.style.setProperty("--p-flex",(1 + e).toFixed(4));
+      card.style.setProperty("--p-exp",e.toFixed(4));
+      card.style.setProperty("--p-exp-vis",expVis.toFixed(4));
+      card.style.setProperty("--p-col-vis",colVis.toFixed(4));
+      const expanded = i === nearestIdx;
+      card.classList.toggle("is-expanded",expanded);
+      card.setAttribute("aria-selected",String(expanded));
+    });
+  }
+  function setActivePeriodCard(targetId,opts = null) {
+    if (!periodOrder.includes(targetId)) return;
+    const idx = periodIndex(targetId);
+    if (opts?.animate && periodGlide) {
+      periodGlide(idx,{fadeOnEnd:true});
+      return;
+    }
+    applyPeriodProgress(idx);
+  }
+  function initGlassRefractMap(targetW = 185,targetH = 136,targetR = 22) {
+    const disp = el("bk-glass-disp");
+    const mapNode = el("bk-glass-map");
+    if (!disp) return;
+    const cssW = Math.max(96,Math.min(480,Math.round(targetW / 8) * 8));
+    const cssH = Math.max(72,Math.min(260,Math.round(targetH / 8) * 8));
+    const cssR = Math.max(12,Math.min(Math.floor(Math.min(cssW,cssH) * 0.42),Math.round(targetR)));
+    const cacheKey = cssW + "x" + cssH + "r" + cssR;
+    if (disp.dataset.key === cacheKey) return;
+    try {
+      const mapScale = 2;
+      const W = cssW * mapScale, H = cssH * mapScale;
+      const canvas = document.createElement("canvas");
+      canvas.width = W;
+      canvas.height = H;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      const img = ctx.createImageData(W,H);
+      const data = img.data;
+      const cx = cssW / 2, cy = cssH / 2, bx = cx - cssR, by = cy - cssR;
+      // Snell's-law plano-convex meniscus bevel:
+      // H(0)=0 ensures exact zero displacement at outer boundary (C1 seamless alignment with outer card edges),
+      // while curved bevel B refracts both top/bottom borders & side glyphs symmetrically into a flat clear center.
+      const B = Math.min(18.5,Math.min(cssW,cssH) * 0.20);
+      const Hmax = B * 0.86;
+      const ior = 1.53;
+      const pow = 0.74;
+      const smoothK = 8;
+      const eps = 0.35;
+      const smoothRRectSD = (px,py) => {
+        const qx = Math.abs(px) - bx, qy = Math.abs(py) - by;
+        const out = Math.hypot(Math.max(qx,0),Math.max(qy,0));
+        const h = Math.max(smoothK - Math.abs(qx - qy),0) / smoothK;
+        const smax = Math.max(qx,qy) + h * h * smoothK * 0.25;
+        return out + Math.min(smax,0) - cssR;
+      };
+      const snellDelta = depth => {
+        if (depth <= 0 || depth >= B) return 0;
+        const t = depth / B;
+        const s = 1 - (1 - t) * (1 - t);
+        const hVal = Hmax * Math.pow(s,pow);
+        const dHdd = (Hmax / B) * pow * Math.pow(Math.max(1e-6,s),pow - 1) * 2 * (1 - t);
+        const ti = Math.atan(dHdd);
+        const tt = Math.asin(Math.sin(ti) / ior);
+        return hVal * Math.tan(ti - tt);
+      };
+      let maxDisp = 0;
+      for (let i = 1; i < 64; i++) {
+        const v = snellDelta((i / 64) * B);
+        if (v > maxDisp) maxDisp = v;
+      }
+      const filterScale = Math.max(0.05,Math.min(0.14,(maxDisp * 2.18) / Math.min(cssW,cssH)));
+      const halfRangeX = filterScale * cssW * 0.5;
+      const halfRangeY = filterScale * cssH * 0.5;
+      for (let pyi = 0; pyi < H; pyi++) {
+        const y = (pyi + 0.5) / mapScale;
+        const py = y - cy;
+        for (let pxi = 0; pxi < W; pxi++) {
+          const x = (pxi + 0.5) / mapScale;
+          const px = x - cx;
+          const sd = smoothRRectSD(px,py);
+          const depth = Math.max(0,-sd);
+          let dispX = 0, dispY = 0;
+          if (depth > 0 && depth < B) {
+            const sdx = smoothRRectSD(px + eps,py) - smoothRRectSD(px - eps,py);
+            const sdy = smoothRRectSD(px,py + eps) - smoothRRectSD(px,py - eps);
+            const glen = Math.hypot(sdx,sdy) || 1;
+            const delta = snellDelta(depth);
+            dispX = (-sdx / glen) * delta;
+            dispY = (-sdy / glen) * delta;
+          }
+          const nx = Math.max(-1,Math.min(1,dispX / halfRangeX));
+          const ny = Math.max(-1,Math.min(1,dispY / halfRangeY));
+          const idx = (pyi * W + pxi) * 4;
+          data[idx] = Math.round(128 + nx * 127);
+          data[idx + 1] = Math.round(128 + ny * 127);
+          data[idx + 2] = 128;
+          data[idx + 3] = 255;
+        }
+      }
+      ctx.putImageData(img,0,0);
+      const uri = canvas.toDataURL("image/png");
+      if (mapNode) mapNode.setAttribute("scale",filterScale.toFixed(4));
+      disp.setAttribute("href",uri);
+      disp.setAttributeNS("http://www.w3.org/1999/xlink","xlink:href",uri);
+      disp.dataset.key = cacheKey;
+      disp.dataset.ready = "1";
+    } catch {}
+  }
+  function renderPeriodCards(now = new Date()) {
+    const row = el("book-period-row");
+    if (!row) return;
+    const items = computePeriodStats(now);
+    const existing = row.querySelectorAll(".bk-period-card");
+    if (existing.length !== 3) {
+      row.innerHTML = items.map(item => {
+        const expanded = item.id === activePeriod;
+        return '<button type="button" class="bk-period-card' + (expanded ? " is-expanded" : "") +
+          '" data-period="' + item.id + '" role="tab" aria-selected="' + expanded + '">' +
+            '<div class="bk-period-expanded">' +
+              '<div class="bk-period-title"></div>' +
+              '<div class="bk-period-middle">' +
+                '<div class="bk-period-label">支出</div>' +
+                '<div class="bk-period-expense"></div>' +
+              '</div>' +
+              '<div class="bk-period-foot">' +
+                '<div class="bk-period-divider"></div>' +
+                '<div class="bk-period-bottom">' +
+                  '<div class="bk-period-metric"><div class="bk-period-metric-label">收入</div><div class="bk-period-metric-val" data-field="income"></div></div>' +
+                  '<div class="bk-period-metric right"><div class="bk-period-metric-label">结余</div><div class="bk-period-metric-val" data-field="balance"></div></div>' +
+                '</div>' +
+              '</div>' +
+            '</div>' +
+            '<div class="bk-period-collapsed">' +
+              '<div class="bk-period-col-title"></div>' +
+              '<div class="bk-period-col-wrap">' +
+                '<div class="bk-period-col-expense"></div>' +
+                '<div class="bk-period-col-dot" aria-hidden="true"></div>' +
+              '</div>' +
+            '</div>' +
+          '</button>';
+      }).join("") + '<div class="bk-period-lens" aria-hidden="true"></div>';
+    }
+    const cards = row.querySelectorAll(".bk-period-card");
+    items.forEach((item,index) => {
+      const card = cards[index];
+      if (!card) return;
+      const expanded = item.id === activePeriod;
+      const expLarge = formatPeriodLarge(item.expense);
+      const expSmall = formatPeriodSmall(item.expense);
+      const incText = formatPeriodSub(item.income);
+      const balText = formatPeriodSub(item.balance);
+      card.classList.toggle("is-expanded",expanded);
+      card.setAttribute("aria-selected",String(expanded));
+      card.setAttribute("aria-label",item.periodName + "（" + item.title + "）支出 " + money(item.expense) +
+        "，收入 " + money(item.income) + "，结余 " + (item.balance < 0 ? signedMoney(item.balance) : money(item.balance)));
+      card.querySelector(".bk-period-title").textContent = item.title;
+      card.querySelector(".bk-period-col-title").textContent = item.title;
+      const expEl = card.querySelector(".bk-period-expense");
+      expEl.textContent = expLarge;
+      expEl.className = "bk-period-expense" + lengthClass(expLarge,9,11);
+      const incEl = card.querySelector('[data-field="income"]');
+      incEl.textContent = incText;
+      incEl.className = "bk-period-metric-val" + lengthClass(incText,8,10);
+      const balEl = card.querySelector('[data-field="balance"]');
+      balEl.textContent = balText;
+      balEl.className = "bk-period-metric-val" + lengthClass(balText,8,10);
+      const colEl = card.querySelector(".bk-period-col-expense");
+      colEl.textContent = expSmall;
+      colEl.className = "bk-period-col-expense" + lengthClass(expSmall,7,9);
+    });
+    applyPeriodProgress(periodU);
+  }
   function renderSummary() {
     const key = thisMonth();
     setCover("book-banner",record().cashbook.cover);
     setCover("bill-cover",record().cashbook.cover);
     summary(el("book-summary"),inMonth(key));
+    renderPeriodCards();
   }
   function activeDcaPlans() {
     return (record().cashbook.plans || []).filter(p => p.active);
@@ -1908,7 +2181,7 @@ const bookkeeping = (() => {
       const pinned = pins.includes(id);
       return '<div class="bk-account" style="--level:' + depth + '">' +
         '<button data-account="' + id + '" aria-pressed="' + (selected === id) + '">' +
-        '<span class="bk-wallet" style="color:' + node.color + '">' + icon("wallet") + '</span>' +
+        bookArt.accountBadge(name,node,byId,icon("wallet")) +
         '<span>' + escapeHtml(name) + '<small>' + money(balance) +
         (shortcut ? " · " + escapeHtml(group) : "") + '</small></span></button>' +
         '<button data-pin="' + id + '" aria-label="' + (pinned ? "取消置顶" : "置顶") + escapeHtml(name) +
@@ -2432,6 +2705,308 @@ const bookkeeping = (() => {
       showPage("bills");
       renderBills();
     };
+    const periodRow = el("book-period-row");
+    if (periodRow) {
+      initGlassRefractMap();
+      let dragActive = false;
+      let dragMoved = false;
+      let dragPointerId = null;
+      let pressedIdx = null;
+      let startX = 0, startY = 0, startU = 0, anchorX = 0, anchorU = 0;
+      let glideRaf = 0;
+      let fadeTimer = 0;
+      let handledUntil = 0;
+      const lensEl = () => periodRow.querySelector(".bk-period-lens");
+      const lensOutset = () => (window.innerWidth || 390) <= 359 ? 5 : 6;
+      const rowGap = () => (window.innerWidth || 390) <= 359 ? 6 : 8;
+      const lensReducedMotion = () => Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
+      const rowGeometry = () => {
+        const w = periodRow.offsetWidth;
+        const h = periodRow.offsetHeight;
+        if (w <= 0 || h <= 0) return null;
+        const gap = rowGap();
+        const outset = lensOutset();
+        const unit = (w - 2 * gap) / 4;
+        const step = unit + gap;
+        return {w,h,gap,outset,unit,step,lensW:unit * 2 + outset * 2,lensH:h + outset * 2};
+      };
+      const setLensFocus = idx => {
+        periodRow.querySelectorAll(".bk-period-card").forEach((card,i) => {
+          card.classList.toggle("is-lens-focus",idx !== null && i === idx);
+        });
+      };
+      const resetLensGeometry = lens => {
+        if (!lens) return;
+        lens.style.width = "0px";
+        lens.style.height = "0px";
+        lens.style.transform = "translate3d(0,0,0)";
+      };
+      const placeLens = (u,scale = 1) => {
+        const lens = lensEl();
+        const geo = rowGeometry();
+        if (!lens || !geo) return null;
+        const cardR = parseFloat(getComputedStyle(periodRow).getPropertyValue("--dash-period-radius")) || 16;
+        initGlassRefractMap(geo.lensW,geo.lensH,cardR + geo.outset);
+        const x = u * geo.step - geo.outset;
+        lens.style.width = geo.lensW.toFixed(1) + "px";
+        lens.style.height = geo.lensH.toFixed(1) + "px";
+        lens.style.transform = "translate3d(" + x.toFixed(1) + "px," + (-geo.outset) + "px,0) scale(" + scale.toFixed(4) + ")";
+        return {x,geo};
+      };
+      const updateLensSpecular = (clientX,clientY,placed) => {
+        const lens = lensEl();
+        if (!lens || !placed) return;
+        const rect = periodRow.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return;
+        const localX = clientX - rect.left - placed.x;
+        const localY = clientY - rect.top + placed.geo.outset;
+        const gx = Math.max(10,Math.min(90,(localX / Math.max(1,placed.geo.lensW)) * 100));
+        const gy = Math.max(10,Math.min(90,(localY / Math.max(1,placed.geo.lensH)) * 100));
+        lens.style.setProperty("--lens-gx",gx.toFixed(1) + "%");
+        lens.style.setProperty("--lens-gy",gy.toFixed(1) + "%");
+      };
+      const stopGlide = () => {
+        if (glideRaf) {
+          cancelAnimationFrame(glideRaf);
+          glideRaf = 0;
+        }
+      };
+      const clearFadeTimer = () => {
+        if (fadeTimer) {
+          clearTimeout(fadeTimer);
+          fadeTimer = 0;
+        }
+      };
+      const fadeOutLens = () => {
+        clearFadeTimer();
+        setLensFocus(null);
+        const lens = lensEl();
+        if (!lens) return;
+        const placed = placeLens(periodU,0.975);
+        lens.classList.remove("is-visible");
+        if (!placed) {
+          resetLensGeometry(lens);
+          return;
+        }
+        fadeTimer = setTimeout(() => {
+          fadeTimer = 0;
+          const cur = lensEl();
+          if (cur && !cur.classList.contains("is-visible") && !dragActive && !glideRaf) {
+            resetLensGeometry(cur);
+          }
+        },lensReducedMotion() ? 140 : 290);
+      };
+      const glideTo = (targetIdx,opts = {}) => {
+        const {fadeOnEnd = true,duration:customDur = null,easeOutOnly = false} = opts;
+        stopGlide();
+        clearFadeTimer();
+        const lens = lensEl();
+        const startVal = periodU;
+        const dist = Math.abs(targetIdx - startVal);
+        const reduced = lensReducedMotion();
+        if (reduced || dist < 0.002 || !rowGeometry()) {
+          applyPeriodProgress(targetIdx);
+          if (lens && !dragActive) {
+            if (fadeOnEnd) fadeOutLens();
+          } else if (lens) {
+            placeLens(targetIdx,1);
+            lens.classList.add("is-visible");
+            setLensFocus(targetIdx);
+          }
+          return;
+        }
+        const dur = customDur ?? Math.round(Math.max(180,Math.min(340,dist * 210 + 90)));
+        const t0 = performance.now();
+        if (lens) {
+          placeLens(startVal,1);
+          lens.classList.add("is-visible");
+          setLensFocus(Math.round(startVal));
+        }
+        const tick = now => {
+          glideRaf = 0;
+          if (!rowGeometry()) {
+            applyPeriodProgress(targetIdx);
+            if (lens) {
+              lens.classList.remove("is-visible");
+              resetLensGeometry(lens);
+            }
+            setLensFocus(null);
+            return;
+          }
+          const raw = Math.max(0,Math.min(1,(now - t0) / dur));
+          // 平滑匀速感缓动（无弹簧卡滞/回弹）
+          const eased = easeOutOnly
+            ? 1 - Math.pow(1 - raw,2.2)
+            : (raw < 0.5 ? 2 * raw * raw : 1 - Math.pow(-2 * raw + 2,2) / 2);
+          const u = startVal + (targetIdx - startVal) * eased;
+          applyPeriodProgress(u);
+          const placed = placeLens(u,1);
+          setLensFocus(Math.round(u));
+          if (placed) {
+            const lensNode = lensEl();
+            if (lensNode) {
+              lensNode.style.setProperty("--lens-gx",(28 + (u / 2) * 44).toFixed(1) + "%");
+              lensNode.style.setProperty("--lens-gy","22%");
+            }
+          }
+          if (raw < 1) {
+            glideRaf = requestAnimationFrame(tick);
+          } else {
+            applyPeriodProgress(targetIdx);
+            placeLens(targetIdx,1);
+            if (fadeOnEnd && !dragActive) fadeOutLens();
+          }
+        };
+        glideRaf = requestAnimationFrame(tick);
+      };
+      periodGlide = glideTo;
+      const abortInteraction = () => {
+        const restore = Math.round(dragActive ? startU : periodU);
+        if (dragActive) handledUntil = Date.now() + 360;
+        const pid = dragPointerId;
+        dragActive = false;
+        dragMoved = false;
+        dragPointerId = null;
+        pressedIdx = null;
+        stopGlide();
+        clearFadeTimer();
+        if (pid !== null) {
+          try { if (periodRow.hasPointerCapture?.(pid)) periodRow.releasePointerCapture(pid); } catch {}
+        }
+        applyPeriodProgress(restore);
+        setLensFocus(null);
+        const lens = lensEl();
+        if (lens) {
+          lens.classList.remove("is-visible");
+          resetLensGeometry(lens);
+        }
+      };
+      periodRow.addEventListener("pointerdown",event => {
+        if (event.isPrimary === false) return;
+        if (event.pointerType === "mouse" && event.button !== 0) return;
+        const card = event.target.closest(".bk-period-card");
+        const lens = lensEl();
+        if (!card || !lens || !rowGeometry()) return;
+        const hitIdx = periodIndex(card.dataset.period);
+        clearFadeTimer();
+        stopGlide();
+        dragActive = true;
+        dragMoved = false;
+        dragPointerId = event.pointerId;
+        pressedIdx = hitIdx;
+        startX = event.clientX;
+        startY = event.clientY;
+        startU = periodU;
+        try { periodRow.setPointerCapture?.(dragPointerId); } catch {}
+        const placed = placeLens(periodU,1);
+        updateLensSpecular(event.clientX,event.clientY,placed);
+        setLensFocus(Math.round(periodU));
+        lens.classList.add("is-visible");
+        if (hitIdx !== Math.round(periodU)) {
+          glideTo(hitIdx,{fadeOnEnd:false,duration:Math.abs(hitIdx - periodU) > 1.2 ? 290 : 210});
+        }
+      });
+      const onLensMove = event => {
+        if (!dragActive || event.pointerId !== dragPointerId) return;
+        const geo = rowGeometry();
+        if (!geo) {
+          abortInteraction();
+          return;
+        }
+        const dxFromStart = event.clientX - startX;
+        const dy = Math.abs(event.clientY - startY);
+        if (!dragMoved && dy > 6 && dy > Math.abs(dxFromStart)) {
+          abortInteraction();
+          return;
+        }
+        if (!dragMoved && Math.abs(dxFromStart) > 4 && Math.abs(dxFromStart) >= dy) {
+          dragMoved = true;
+          const wasGliding = Boolean(glideRaf);
+          stopGlide();
+          anchorX = wasGliding ? event.clientX : startX;
+          // 自动滑行可能已结束，拖动从当前画面接管，起按位置仅用于取消。
+          anchorU = periodU;
+        }
+        if (dragMoved) {
+          // 1:1 严格跟手匀速移动，取消弹簧卡滞
+          const nextU = Math.max(0,Math.min(2,anchorU + (event.clientX - anchorX) / geo.step));
+          applyPeriodProgress(nextU);
+          const placed = placeLens(nextU,1);
+          setLensFocus(Math.round(nextU));
+          updateLensSpecular(event.clientX,event.clientY,placed);
+        } else {
+          const placed = placeLens(periodU,1);
+          updateLensSpecular(event.clientX,event.clientY,placed);
+        }
+      };
+      const finishPointer = () => {
+        if (!dragActive) return;
+        const pid = dragPointerId;
+        const wasMoved = dragMoved;
+        const hitIdx = pressedIdx;
+        dragActive = false;
+        dragMoved = false;
+        dragPointerId = null;
+        pressedIdx = null;
+        handledUntil = Date.now() + 360;
+        if (pid !== null) {
+          try { if (periodRow.hasPointerCapture?.(pid)) periodRow.releasePointerCapture(pid); } catch {}
+        }
+        if (!wasMoved && hitIdx !== null) {
+          if (Math.abs(periodU - hitIdx) > 0.004 || glideRaf) {
+            glideTo(hitIdx,{fadeOnEnd:true});
+          } else {
+            applyPeriodProgress(hitIdx);
+            fadeOutLens();
+          }
+          return;
+        }
+        const targetIdx = Math.round(periodU);
+        const rem = Math.abs(targetIdx - periodU);
+        if (rem > 0.004) {
+          glideTo(targetIdx,{fadeOnEnd:true,duration:Math.max(90,Math.min(200,Math.round(rem * 210))),easeOutOnly:true});
+        } else {
+          applyPeriodProgress(targetIdx);
+          fadeOutLens();
+        }
+      };
+      const onLensUp = event => {
+        if (!dragActive || event.pointerId !== dragPointerId) return;
+        finishPointer();
+      };
+      const onLensCancel = event => {
+        if (!dragActive || event.pointerId !== dragPointerId) return;
+        abortInteraction();
+      };
+      const onLensBlur = () => { if (dragActive || glideRaf) abortInteraction(); };
+      const onLensVisibility = () => { if (document.hidden && (dragActive || glideRaf)) abortInteraction(); };
+      window.addEventListener("pointermove",onLensMove,{passive:true});
+      window.addEventListener("pointerup",onLensUp,{passive:true});
+      window.addEventListener("pointercancel",onLensCancel,{passive:true});
+      window.addEventListener("blur",onLensBlur);
+      document.addEventListener("visibilitychange",onLensVisibility);
+      periodRow.addEventListener("lostpointercapture",onLensCancel);
+      for (const blocked of ["contextmenu","selectstart","dragstart"]) {
+        periodRow.addEventListener(blocked,event => event.preventDefault());
+      }
+      periodRow.addEventListener("click",event => {
+        if (Date.now() < handledUntil) return;
+        const card = event.target.closest(".bk-period-card");
+        if (!card) return;
+        const targetIdx = periodIndex(card.dataset.period);
+        if (targetIdx !== Math.round(periodU)) {
+          glideTo(targetIdx,{fadeOnEnd:true});
+        }
+      });
+      periodRow.addEventListener("keydown",event => {
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+        const idx = periodIndex(activePeriod);
+        event.preventDefault();
+        const nextIdx = (idx + (event.key === "ArrowRight" ? 1 : periodOrder.length - 1)) % periodOrder.length;
+        glideTo(nextIdx,{fadeOnEnd:true});
+        periodRow.querySelector('[data-period="' + periodOrder[nextIdx] + '"]')?.focus();
+      });
+    }
     el("bill-month").onchange = event => {
       const value = event.target.value;
       if (/^\d{4}-(0[1-9]|1[0-2])$/.test(value) && value >= "1970-01") month = value;
@@ -2459,7 +3034,21 @@ const bookkeeping = (() => {
     bindDcaPlansPage();
     bindDateTimePicker();
     runDuePlans();
+    // 每次按本地日历重算下一次零点，避免跨月、跨年或夏令时偏移。
+    let midnightTimer;
+    function scheduleMidnight() {
+      clearTimeout(midnightTimer);
+      if (document.hidden) return;
+      const now = new Date();
+      const next = new Date(now.getFullYear(),now.getMonth(),now.getDate() + 1);
+      midnightTimer = setTimeout(() => {
+        scheduleMidnight();
+        if (!document.hidden && page === "dashboard") renderSummary();
+      },next - now);
+    }
+    scheduleMidnight();
     document.addEventListener("visibilitychange",() => {
+      scheduleMidnight();
       if (!document.hidden) {
         const ran = runDuePlans();
         if (page === "dashboard") {
@@ -3689,6 +4278,7 @@ const bookkeeping = (() => {
     });
   }
   return {clean,bind,monthly,replayRepayment,validateMovement,renderSummary,runDuePlans,back,openFor,validBillId,movementTitle,
+    calendarWeekInfo,computePeriodStats,setActivePeriodCard,
     editBill:row => openEntry(row),deleteBill:row => {
       const pid = row?.planId || null;
       const next = copy(state), active = next[state.mode], touched = new Set();
