@@ -538,9 +538,10 @@ const bookkeeping = (() => {
   }
 
   // Account permissions are shared by the form, import, posting and restoration.
-  function allowed(mode,role,account,otherId,plan = false) {
+  function allowed(mode,role,account,otherId,plan = false,refundId = null) {
     if (!account || account.id === otherId) return false;
     if (role === "to") return mode === "repay" ? account.isLiability : mode === "transfer" && !account.isLiability;
+    if (mode === "income" && role === "from" && !plan && validBillId(refundId)) return true;
     if (mode === "income" || mode === "repay" || plan) return !account.isLiability;
     return mode === "expense" || mode === "transfer";
   }
@@ -552,10 +553,7 @@ const bookkeeping = (() => {
     for (const row of rows) {
       if (!row.refundOf) continue;
       const expense = expenses.get(row.refundOf);
-      if (row.kind !== "income" || !expense || expense.account.id !== row.account.id ||
-          expense.account.isLiability !== row.account.isLiability) {
-        throw Error("请先改关联条目或删除退款，再更改支出类型或付款账户。");
-      }
+      if (row.kind !== "income" || !expense) throw Error("退款必须关联有效支出，请核对关联条目。");
       row.categoryId = expense.categoryId;
     }
     for (const [id,sum] of refundTotals(rows)) {
@@ -570,7 +568,9 @@ const bookkeeping = (() => {
   function validateDirection(mode,row) {
     if (row.refundOf) {
       if (!validBillId(row.refundOf) || row.kind !== "income" || mode !== "income" || row.to ||
-          row.planId || row.repaymentId) throw Error("退款关联无效");
+          row.planId || row.repaymentId || !allowed(mode,"from",row.account,null,false,row.refundOf)) {
+        throw Error("退款关联无效");
+      }
       return "none";
     }
     const send = mode === "transfer" || mode === "repay";
@@ -1649,13 +1649,12 @@ const bookkeeping = (() => {
     const list = accounts(record());
     const original = refundOf && entries().find(r => r.id === refundOf && r.kind === "expense");
     el("refund-original").hidden = !refundOf;
-    el("book-accounts").hidden = !!refundOf;
+    if (!allowed(kind,"from",list.get(from),null,isPlanForm(),refundOf)) from = null;
     if (refundOf) {
-      from = original?.account.id;
       to = null;
       category = original?.categoryId;
       el("refund-preview").innerHTML = original ? billContent(original,refundTotals().get(refundOf),true) : "请选择支出";
-    } else if (!allowed(kind,"from",list.get(from),null,isPlanForm())) from = null;
+    }
     if (!allowed(kind,"to",list.get(to),from)) to = null;
     el("book-accounts").classList.toggle("repay",repay);
     el("book-amount-label").textContent = repay ? "还本：" : "金额：";
@@ -1668,7 +1667,7 @@ const bookkeeping = (() => {
     el("book-category-row").hidden = transfer || !!refundOf;
     el("book-category").innerHTML = transfer || refundOf ? "" : category ?
       badge(category,kind) + escapeHtml(categoryInfo(kind,category).name) : "请选择" + kinds[kind] + "分类";
-    el("book-from-label").textContent = repay ? "付款资产" : transfer ? "转出账户" : "账户";
+    el("book-from-label").textContent = refundOf ? "收款账户" : repay ? "付款资产" : transfer ? "转出账户" : "账户";
     el("book-to-row").hidden = !transfer;
     el("book-swap").hidden = !transfer || repay || !!list.get(from)?.isLiability;
     renderDcaControls();
@@ -1680,7 +1679,7 @@ const bookkeeping = (() => {
       const original = previous || currentEditingPlan();
       const old = key === "from" ? original?.account : original?.to;
       const deleted = !account && validPositionId(old?.id) && !list.has(old.id);
-      const placeholder = repay ? (key === "from" ? "请选择付款资产" : "请选择收款负债") :
+      const placeholder = refundOf ? "请选择收款账户" : repay ? (key === "from" ? "请选择付款资产" : "请选择收款负债") :
         transfer ? (key === "from" ? "请选择转出账户" : "请选择转入资产") :
         kind === "expense" ? "请选择付款账户" : "请选择具体资产";
       field.textContent = isMixedUnedited ? "各不相同（保留原账户）" :
@@ -1984,7 +1983,9 @@ const bookkeeping = (() => {
     if (!again) {
       kind = refundOf ? "income" : row?.repaymentId ? "repay" : row?.kind || "expense";
       const defaults = row ? null : lastUsedDefaults(record());
-      from = validPositionId(row?.account.id) ? row.account.id : (preset || defaults?.from || null);
+      // Default once. Rerendering a refund must preserve the chosen recipient.
+      from = refundOf ? (row ?? expense).account.id :
+        validPositionId(row?.account.id) ? row.account.id : (preset || defaults?.from || null);
       selectedCategories = row ? {} : {...(defaults?.categories || {})};
       category = row?.categoryId || (kind === "transfer" ? null : (selectedCategories[kind] || null));
       const defaultTo = defaults?.to && defaults.to !== from ? defaults.to : null;
@@ -2015,7 +2016,6 @@ const bookkeeping = (() => {
   function leaveEntry() {
     refundOf = null;
     el("refund-original").hidden = true;
-    el("book-accounts").hidden = false;
     setInterest(false);
     const wasPlan = Boolean(editingPlanId) || Boolean(batchEditingBills);
     editingPlanId = null;
@@ -2128,7 +2128,7 @@ const bookkeeping = (() => {
         if (old && old.id === id && list.has(id)) return {...old};
         return accountSnapshot(list.get(id));
       }
-      if (refundOf && !list.has(from)) throw Error("原付款账户已删除，请重新选择关联条目。");
+      if (refundOf && !list.has(from)) throw Error("请选择有效的退款收款账户。");
       const account = snapshot(from,previous?.account);
       const target = transfer ? snapshot(to,previous?.to) : null;
       if (target?.id === account.id) throw Error("转入和转出账户不能相同。");
@@ -2408,7 +2408,7 @@ const bookkeeping = (() => {
     const selected = picking === "from" ? from : to;
     const other = picking === "from" ? to : from;
     for (const [id,account] of list) {
-      if (!allowed(kind,picking,account,other,isPlanForm())) list.delete(id);
+      if (!allowed(kind,picking,account,other,isPlanForm(),refundOf)) list.delete(id);
     }
     const pins = record().cashbook.pins.filter(id => list.has(id));
     const counts = new Map();
@@ -2714,6 +2714,7 @@ const bookkeeping = (() => {
     let scrollTarget;
     const scopedNode = picking === "from" && focusGroup && byId[focusGroup] ? byId[focusGroup] : null;
     el("book-picker-title").textContent = scopedNode ? "选择「" + scopedNode.name + "」下的账户" :
+      account && refundOf ? "选择收款账户" :
       account ? "选择" + (kind !== "transfer" && kind !== "repay" ? "" : picking === "from" ? "转出" : "转入") +
       "账户" : picking === "delete" ? "删除这笔账？" : "选择" + kinds[kind] + "分类";
     el("book-hint").hidden = !account;
@@ -2861,7 +2862,10 @@ const bookkeeping = (() => {
       if (event.target === overlay || event.target.closest("#refund-close")) return close();
       const item = event.target.closest("[data-expense]");
       if (!item) return;
-      refundOf = item.dataset.expense;
+      if (refundOf !== item.dataset.expense) {
+        refundOf = item.dataset.expense;
+        from = entries().find(r => r.id === refundOf && r.kind === "expense")?.account.id ?? null;
+      }
       renderForm();
       close();
     };

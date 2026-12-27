@@ -1237,7 +1237,13 @@ for (const mobile of [false,true]) test((mobile ? "Android" : "Web")+" 账单快
   await holdBill(p,demoLine(13),"refund",2);
   assert.equal(await p.inputValue("#book-note"),"#退款#");
   assert.match(await p.innerText("#refund-preview"),/2026-12-26 10:15/);
-  for (const id of ["book-kinds","book-category-row","book-accounts","book-again"]) assert.equal(await p.isVisible("#"+id),false);
+  for (const id of ["book-kinds","book-category-row","book-again"]) assert.equal(await p.isVisible("#"+id),false);
+  assert.ok(await p.isVisible("#book-accounts"));
+  assert.equal(await p.innerText("#book-from-label"),"收款账户");
+  assert.ok(await p.evaluate(() => {
+    const source = record().cashbook.entries.find(r=>r.id===demoBillId(13));
+    return el("book-from").firstChild.textContent === source.account.name.split(" / ").pop();
+  }));
   await p.tap("#refund-original");
   assert.equal(await p.locator("#refund-list details[open]").count(),1);
   assert.equal(await p.innerText("#refund-list details[open] summary"),"2026年12月");
@@ -1309,7 +1315,7 @@ test("借债退款只能抵欠款，退款改单、删除和导入校验不丢�
       find(24).categoryId,find(24).refundOf===demoBillId(15),cleanRecord(record()).cashbook.entries.length];
     const rejected = [];
     for (const change of [
-      r=>r.refundOf=demoBillId(23),r=>r.refundOf=demoBillId(777),r=>r.refundOf=demoBillId(12),
+      r=>r.refundOf=demoBillId(23),r=>r.refundOf=demoBillId(777),r=>r.refundOf=r.id,
       r=>r.amount=3001,r=>r.refundOf="",r=>r.id=demoBillId(15),r=>delete r.refundOf
     ]) {
       const snapshot=copy(record());
@@ -1380,4 +1386,47 @@ test("周月年账单与定投明细共用快捷删除，取消不改账，单�
   await p.tap("#book-options [data-confirm]");
   await p.reload();
   assert.equal(await p.evaluate(id=>record().cashbook.entries.some(r=>r.id===id || r.id===demoBillId(24)),id),false);
+});
+
+for (const mobile of [false,true]) test((mobile ? "Android" : "Web")+" 退款可改收款账户，普通收入不能选负债",async t => {
+  const p = await openDash(t,360,780,undefined,false,mobile);
+  const result = await p.evaluate(() => {
+    const find = n => record().cashbook.entries.find(r => r.id === demoBillId(n));
+    const debt = find(15).account.id;
+    const original = find(12).account.id;
+    const receiver = () => el("book-from").firstChild.textContent;
+    const openPicker = () => el("book-accounts").querySelector('[data-pick="from"]').click();
+    const debtChoice = () => el("book-options").querySelector('[data-account="' + debt + '"]');
+    const cash = record().amounts.cash, liability = record().amounts.liability;
+    bookkeeping.editBill(find(23));
+    openPicker();
+    const excluded = !debtChoice();
+    el("book-close").click();
+    bookkeeping.back();
+    bookkeeping.editBill(find(24));
+    const initial = receiver() === find(12).account.name.split(" / ").pop();
+    openPicker();
+    debtChoice().click();
+    const selected = receiver() === find(15).account.name.split(" / ").pop();
+    el("book-amount").value = "10";
+    el("book-form").requestSubmit();
+    const row = find(24);
+    const moves = record().movements.filter(e=>e.bookId===row.id);
+    const restored = cleanRecord(record()).cashbook.entries.find(r=>r.id===row.id);
+    bookkeeping.editBill(row);
+    const retained = receiver() === find(15).account.name.split(" / ").pop();
+    el("refund-original").click();
+    el("refund-list").querySelector('[data-expense="'+demoBillId(13)+'"]').click();
+    const changed = receiver() === find(13).account.name.split(" / ").pop();
+    bookkeeping.back();
+    return [excluded,initial,selected,retained,changed,restored.account.id===debt,restored.refundOf===demoBillId(12),
+      record().amounts.cash-cash,record().amounts.liability-liability,
+      moves.length,moves[0].item===debt,find(12).account.id===original];
+  });
+  assert.deepEqual(result,[true,true,true,true,true,true,true,-2400,1000,1,true,true]);
+  await p.reload();
+  assert.ok(await p.evaluate(() => {
+    const find = n => record().cashbook.entries.find(r=>r.id===demoBillId(n));
+    return find(24).account.id === find(15).account.id && find(24).refundOf === find(12).id;
+  }));
 });
