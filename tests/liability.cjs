@@ -859,18 +859,21 @@ test("从 3.1.8.3 升级原样示例，保留用户修改，切账本不丢 3.2.
     for (const key of ["positions","amounts","categories","cashbook","movements"]) {
       assert.deepEqual(saved.personal[key],personal[key],key);
     }
-    assert.equal(saved.demo.cashbook.entries.length,custom ? 14 : 22);
+    assert.equal(saved.demo.cashbook.entries.length,custom ? 14 : 24);
     assert.equal(saved.demo.positions.liability?.length || 0,custom ? 0 : 1);
     assert.equal(saved.demo.positions.cash.length,custom ? 3 : 6);
     if (custom) assert.equal(saved.demo.positions.cash[0].name,"我的活期");
   }
 });
 
-test("3.2.0 原样示例自动扩展现金项目，仅改名称或备注的示例保持完整",async t => {
-  const stable = await ledger(t,false,"f876feb2f03008a6cbe60f60add82291d1528d3b");
+for (const [version,revision,cashCount] of [
+  ["3.2.0","f876feb2f03008a6cbe60f60add82291d1528d3b",3],
+  ["3.2.2","200dcf3cf6d32b50f1b3c03090d26f22d3ae09b9",6]
+]) test(version + " 原样示例补齐当日收入，仅改名称或备注的示例保持完整",async t => {
+  const stable = await ledger(t,false,revision);
   await stable.tap("#switch-mode");
   const saved = await stable.evaluate(() => JSON.parse(localStorage.getItem(storageKey)));
-  assert.equal(saved.demo.positions.cash.length,3);
+  assert.equal(saved.demo.positions.cash.length,cashCount);
   assert.equal(saved.demo.cashbook.entries.length,22);
   const p = await ledger(t);
   for (const field of ["none","name","note"]) {
@@ -884,12 +887,13 @@ test("3.2.0 原样示例自动扩展现金项目，仅改名称或备注的示�
     const loaded = await p.evaluate(() => copy(state));
     assert.equal(loaded.mode,"demo");
     assert.deepEqual(loaded.personal,input.personal);
-    assert.equal(loaded.demo.cashbook.entries.length,22);
+    assert.equal(loaded.demo.cashbook.entries.length,field === "none" ? 24 : 22);
     assert.deepEqual(loaded.demo.positions.liability,input.demo.positions.liability);
     assert.deepEqual(loaded.demo.amounts,input.demo.amounts);
     if (field !== "none") assert.deepEqual(loaded.demo,input.demo);
     else {
       assert.equal(loaded.demo.positions.cash.length,6);
+      assert.equal(loaded.demo.movements.length,38);
       assert.deepEqual(loaded.demo.positions.cash.slice(3).map(r => r.name),["招商银行储蓄卡","支付宝余额","手头备用现金"]);
     }
   }

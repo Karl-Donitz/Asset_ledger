@@ -296,6 +296,7 @@ function openMovementAction(row, button) {
     isTransferMovement(event) ?
     "确定删除这条转移记录？所记资产和当前余额会保留。" :
     "确定删除这条动账记录并扣回它对余额的影响？";
+  if (bill) el("movement-delete-copy").textContent += bookkeeping.refundDeleteNotice(bill);
   el("movement-value").value = ((after - before) / 100).toFixed(2);
   el("movement-error").hidden = true;
   el("movement-submit").className = deleting ? "danger" : "primary";
