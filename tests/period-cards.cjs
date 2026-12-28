@@ -881,12 +881,25 @@ test("从卡片先上滑或斜上滑再缓慢右移到其他卡片时，液态�
     await p.waitForTimeout(18);
   }
   // 转入水平慢移，触发平滑追赶而非单帧跳 95px
+  // CDP 往返和固定延时可能跨过多帧。在页面内采样，逐帧检查原来的 45px 上限。
+  await p.evaluate(start => {
+    const lens = document.querySelector(".bk-period-lens");
+    const samples = window.lensSamples = [start];
+    const sample = () => {
+      samples.push(new DOMMatrixReadOnly(lens.style.transform).m41);
+      window.lensFrame = requestAnimationFrame(sample);
+    };
+    sample();
+  },s2Start);
   await send("touchMove",103,-150);
-  await p.waitForTimeout(20);
-  const immediateX = await lensX();
-  assert.ok(immediateX - s2Start < 45,`斜上滑转横移首帧应平滑起步而非瞬移: jump=${(immediateX - s2Start).toFixed(1)}px`);
   await p.waitForTimeout(320);
-  const caughtUpX = await lensX();
+  const samples = await p.evaluate(() => {
+    cancelAnimationFrame(window.lensFrame);
+    return window.lensSamples;
+  });
+  const largest = Math.max(...samples.slice(1).map((x,i) => Math.abs(x - samples[i])));
+  assert.ok(largest < 45,`斜上滑转横移各帧都应平滑移动: jump=${largest.toFixed(1)}px`);
+  const caughtUpX = samples.at(-1);
   assert.ok(caughtUpX - s2Start > 80,`平滑追赶动画应连续抵达目标位: moved=${(caughtUpX - s2Start).toFixed(1)}px`);
   assert.equal(await active(),"week");
   await send("touchEnd");
@@ -1217,6 +1230,11 @@ async function holdBill(p,selector,action,guideCount) {
   assert.equal(await p.locator(".card-menu-action").count(),await target.locator(".bk-expense").count() ? 2 : 1);
   const clone = await p.locator(".card-menu-clone").boundingBox();
   assert.ok(Math.abs(clone.width-rect.width*1.024)<2);
+  assert.deepEqual(await p.locator(".card-menu-clone").evaluate(row => {
+    const style = getComputedStyle(row), plate = getComputedStyle(row,"::before");
+    return [style.backgroundColor,style.borderTopWidth,style.boxShadow,plate.borderRadius,
+      plate.opacity,getComputedStyle(row,"::after").content];
+  }),["rgba(0, 0, 0, 0)","0px","none","17px","1","none"]);
   const dest = await orb.boundingBox();
   assert.ok(dest.y < rect.y);
   await touch("touchMove",dest.x+dest.width/2,dest.y+dest.height/2);
@@ -1438,4 +1456,314 @@ for (const mobile of [false,true]) test((mobile ? "Android" : "Web")+" 普通退
     const find = n => record().cashbook.entries.find(r=>r.id===demoBillId(n));
     return find(24).account.id === find(13).account.id && find(24).refundOf === find(12).id;
   }));
+});
+
+for (const mobile of [false,true]) test((mobile?"Android 资源":"网页")+" 批量管理按可见范围全选，切换日期或筛选后不保留隐藏项",async t => {
+  const p = await openDash(t,mobile?320:390,760,undefined,false,mobile);
+  for (const id of ["day","week","year","month"]) {
+    if (id === "week" || id === "year") {
+      await p.tap(cardFor(id));
+      await p.waitForTimeout(550);
+    }
+    await p.tap(id==="month"?"#book-banner":cardFor(id));
+    assert.ok(await p.evaluate(() => {
+      const trigger = el("bill-month-label");
+      const arrows = [...document.querySelectorAll("[data-month-step]")];
+      return getComputedStyle(trigger,"::after").content!== "none" && arrows.length===2 &&
+        arrows.every(b=>getComputedStyle(b).backgroundColor==="rgba(0, 0, 0, 0)") &&
+        el("bill-import-open").previousElementSibling===el("bill-batch") && document.body.scrollWidth<=innerWidth;
+    }));
+    await p.tap("#bill-month-label");
+    assert.ok(await p.isVisible("#bill-picker"));
+    await p.keyboard.press("Escape");
+    await p.tap("#bill-batch");
+    await p.tap("#bill-batch-all");
+    assert.equal(await p.locator("#bill-days .selected").count(),await p.locator("#bill-days .bk-line").count());
+    assert.ok(await p.isDisabled("#bill-import-open"));
+    await p.tap('[data-filter-kind="expense"]');
+    assert.equal(await p.innerText("#bill-batch-count"),"已选 0 笔");
+    await p.tap(demoLine(13));
+    assert.ok(await p.evaluate(()=>el("bill-batch-all").indeterminate));
+    await p.tap('[data-month-step="-1"]');
+    assert.equal(await p.innerText("#bill-batch-count"),"已选 0 笔");
+    assert.ok(await p.isDisabled("#bill-batch-delete"));
+    await p.tap(billBack);
+    assert.ok(await p.isVisible("#bills-page"));
+    assert.equal(await p.getAttribute("#bill-batch","aria-pressed"),"false");
+    await p.tap(billBack);
+  }
+});
+
+for (const mobile of [false,true]) test((mobile?"Android 资源":"网页")+" 批量退款仅原路全退未退款支出，保留部分退款，取消和保存失败均不写账",async t => {
+  const p = await openDash(t,360,790,undefined,false,mobile);
+  await p.tap("#book-banner");
+  await p.tap("#bill-batch");
+  const snapshot = () => p.evaluate(() => {
+    const rec = record(), entries = rec.cashbook.entries;
+    const refunds = entries.filter(r=>r.refundOf);
+    const data = refunds.map(r=>{
+      const orig = entries.find(a=>a.id===r.refundOf);
+      return [Number(r.refundOf.slice(5)),r.amount,orig.account.id===r.account.id,
+        orig.categoryId===r.categoryId,rec.movements.filter(e=>e.bookId===r.id).length,r.note];
+    }).sort((a,b)=>a[0]-b[0]);
+    return {cash:rec.amounts.cash,data,n:cleanRecord(rec).cashbook.entries.length};
+  });
+  const initial = await snapshot();
+  await p.tap(demoLine(23));
+  assert.ok(await p.isDisabled("#bill-batch-refund"));
+  for (const i of [13,14,12]) await p.tap(demoLine(i));
+  await p.tap("#bill-batch-refund");
+  assert.match(await p.innerText("#bill-batch-copy"),/111\.50.*跳过 2 笔/);
+  await p.keyboard.press("Escape");
+  assert.deepEqual(await snapshot(),initial);
+  assert.equal(await p.innerText("#bill-batch-count"),"已选 4 笔");
+  await p.tap("#bill-batch-refund");
+  await p.evaluate(()=>{
+    const orig = Storage.prototype.setItem;
+    Storage.prototype.setItem = () => { throw Error("quota"); };
+    try { el("bill-batch-confirm").click(); } finally { Storage.prototype.setItem = orig; }
+  });
+  assert.ok(await p.isVisible("#bill-batch-error"));
+  assert.deepEqual(await snapshot(),initial);
+  await p.tap("#bill-batch-confirm");
+  const expected = {cash:initial.cash+11150,n:initial.n+2,data:[...initial.data,
+    [13,6650,true,true,1,"#退款#"],[14,4500,true,true,1,"#退款#"]]};
+  assert.deepEqual(await snapshot(),expected);
+  await p.reload();
+  assert.deepEqual(await snapshot(),expected);
+  await p.tap("#book-banner");
+  await p.tap("#bill-batch");
+  await p.tap(demoLine(13));
+  await p.tap("#bill-batch-refund");
+  assert.equal(await p.isVisible("#bill-batch-overlay"),false);
+  assert.deepEqual(await snapshot(),expected);
+});
+
+test("批量管理删除自动合并本息、跨筛选退款及定投，去重并核对动账和余额",async t => {
+  const p = await openDash(t);
+  await p.tap("#book-banner");
+  await p.tap("#bill-batch");
+  for (const n of [12,24,22,9]) await p.tap(demoLine(n));
+  const read = () => p.evaluate(()=>{
+    const r = record(), ids = [12,24,21,22,9].map(n=>demoBillId(n));
+    return [r.cashbook.entries.filter(e=>ids.includes(e.id)).length,
+      r.movements.filter(m=>ids.includes(m.bookId)).length,r.amounts.cash,r.amounts.liability,
+      r.cashbook.plans.find(plan=>plan.note==="沪深300 日定投").doneCount,cleanRecord(r).cashbook.entries.length];
+  });
+  const before = await read();
+  await p.tap("#bill-batch-delete");
+  assert.equal(await p.innerText("#bill-batch-title"),"删除 5 笔账单？");
+  assert.match(await p.innerText("#bill-batch-copy"),/1 笔关联还款本息.*定投/);
+  await p.tap("#bill-batch-dismiss");
+  assert.deepEqual(await read(),before);
+  await p.tap("#bill-batch-delete");
+  await p.tap("#bill-batch-confirm");
+  const expected = [0,0,before[2]+610400,before[3]-350000,1,before[5]-5];
+  assert.deepEqual(await read(),expected);
+  await p.reload();
+  assert.deepEqual(await read(),expected);
+});
+
+test("批量管理中负债退款不能变正，取消勾选后可重试，跨日期删除原支出连带退款",async t => {
+  const p = await openDash(t);
+  await p.tap(cardFor("year"));
+  await p.waitForTimeout(550);
+  await p.tap(cardFor("year"));
+  await p.tap("#bill-batch");
+  for (const i of [16,11]) await p.tap(demoLine(i));
+  const read = () => p.evaluate(()=>JSON.stringify(record()));
+  const before = await read();
+  await p.tap("#bill-batch-refund");
+  await p.tap("#bill-batch-confirm");
+  assert.ok(await p.isVisible("#bill-batch-error"));
+  assert.equal(await read(),before);
+  await p.tap("#bill-batch-dismiss");
+  await p.tap(demoLine(16));
+  await p.tap("#bill-batch-refund");
+  await p.tap("#bill-batch-confirm");
+  assert.equal(await p.innerText(demoLine(11)+" .refunded"),"已退320.00元");
+  await p.tap(billBack);
+  await p.tap(cardFor("day"));
+  await p.waitForTimeout(550);
+  await p.tap(cardFor("day"));
+  await p.tap('[data-month-step="-1"]');
+  await p.tap('[data-month-step="-1"]');
+  await p.tap("#bill-batch");
+  await p.tap(demoLine(11));
+  await p.tap("#bill-batch-delete");
+  assert.match(await p.innerText("#bill-batch-copy"),/1 笔关联退款/);
+  await p.tap("#bill-batch-confirm");
+  assert.ok(await p.evaluate(()=>!record().cashbook.entries.some(r=>r.id===demoBillId(11)||r.refundOf===demoBillId(11))));
+});
+
+test("批量管理长按不打开快捷菜单，负债原路全退后可重载并删除退款",async t => {
+  const p = await openDash(t,390,800);
+  await p.tap(cardFor("year"));
+  await p.waitForTimeout(550);
+  await p.tap(cardFor("year"));
+  await p.tap("#bill-batch");
+  await p.locator(demoLine(20)).click({delay:550});
+  assert.equal(await p.locator(".card-menu-action").count(),0);
+  assert.equal(await p.innerText("#bill-batch-count"),"已选 1 笔");
+  await p.tap("#bill-batch-delete");
+  await p.tap("#bill-batch-confirm");
+  await p.tap("#bill-batch");
+  await p.tap(demoLine(16));
+  await p.tap("#bill-batch-refund");
+  await p.tap("#bill-batch-confirm");
+  const status = () => p.evaluate(() => {
+    const r = record(), card = r.cashbook.entries.find(e=>e.id===demoBillId(16)).account;
+    const refunds = r.cashbook.entries.filter(e=>e.refundOf===demoBillId(16));
+    return [Object.values(r.positions).flat().find(a=>a.id===card.id).amount,
+      refunds.map(e=>[e.amount,e.account.id===card.id,e.account.isLiability])];
+  });
+  assert.deepEqual(await status(),[0,[[80000,true,true]]]);
+  await p.reload();
+  assert.deepEqual(await status(),[0,[[80000,true,true]]]);
+  await p.tap("#book-banner");
+  await p.tap("#bill-batch");
+  await p.locator("#bill-days .bk-line").filter({hasText:"+¥800.00"}).filter({hasText:"#退款#"}).tap();
+  await p.tap("#bill-batch-delete");
+  await p.tap("#bill-batch-confirm");
+  assert.deepEqual(await status(),[-80000,[]]);
+});
+
+async function openCashBatch(p) {
+  await p.evaluate(() => { showPage("assets"); openAssetDetails("cash"); });
+  await p.tap("#detail-batch");
+}
+
+test("排序引导只在前两次出现，交换不修改账户，减少动态效果时保留箭头但不移动", async t => {
+  const p = await openDash(t);
+  const snapshot = () => p.evaluate(() => JSON.stringify(record()));
+  const before = await snapshot();
+  await openCashBatch(p);
+  assert.equal(await p.locator(".position-swap-cue").count(),2);
+  const guide = await p.evaluate(() => {
+    const [a,b,c] = el("detail-items").children;
+    const veil = document.querySelector(".position-swap-backdrop");
+    const cues = [...document.querySelectorAll(".position-swap-cue")];
+    for (const node of [a,b,veil,...cues]) {
+      const [animation] = node.getAnimations();
+      animation.pause();
+      animation.currentTime = 1100;
+    }
+    const style = getComputedStyle(veil);
+    const z = node => Number(getComputedStyle(node).zIndex) || 0;
+    return {
+      swapped:a.getBoundingClientRect().top > b.getBoundingClientRect().top,
+      isolated:[a,b].every(row => z(row)>z(veil)) && z(c)<z(veil),
+      blurred:style.backdropFilter.includes("blur(") && style.opacity === "1",
+      arrows:cues.map(cue => [cue.style.getPropertyValue("--angle"),z(cue)>z(a),
+        !!cue.querySelector(".card-menu-arrow-glass"),!!cue.querySelector(".card-menu-arrow-stroke")])
+    };
+  });
+  assert.deepEqual(guide,{swapped:true,isolated:true,blurred:true,arrows:[
+    ["90.00deg",true,true,true],["-90.00deg",true,true,true]
+  ]});
+  assert.equal(await snapshot(),before);
+  await p.tap("#batch-cancel");
+  assert.equal(await p.locator(".position-swap-cue,.position-swap-backdrop,.swap-focus").count(),0);
+  await p.emulateMedia({reducedMotion:"reduce"});
+  await p.tap("#detail-batch");
+  assert.equal(await p.locator(".position-swap-cue").count(),2);
+  assert.equal(await p.locator(".position-card").first().evaluate(row => row.getAnimations().length),0);
+  await p.waitForSelector(".position-swap-cue",{state:"detached"});
+  assert.equal(await p.locator(".position-swap-backdrop,.swap-focus").count(),0);
+  assert.equal(await snapshot(),before);
+  await p.reload();
+  await openCashBatch(p);
+  assert.equal(await p.locator(".position-swap-cue,.position-swap-backdrop,.swap-focus").count(),0);
+});
+
+test("Android 排序引导自动结束后清除模糊、恢复两卡位置，滚动可立即中断", async t => {
+  const p = await openDash(t,320,710,undefined,false,true);
+  await openCashBatch(p);
+  const rows = p.locator("#detail-items .position-card");
+  const original = await rows.evaluateAll(nodes => nodes.map(n => [n.dataset.position,n.offsetTop]));
+  await p.waitForSelector(".position-swap-backdrop");
+  assert.equal(await p.locator(".swap-focus").count(),2);
+  await p.waitForSelector(".position-swap-backdrop",{state:"detached"});
+  assert.deepEqual(await rows.evaluateAll(nodes => nodes.map(n => [n.dataset.position,n.offsetTop])),original);
+  assert.ok(await rows.evaluateAll(nodes => nodes.every(n => getComputedStyle(n).transform === "none")));
+  await p.tap("#batch-cancel");
+  await p.tap("#detail-batch");
+  await p.waitForSelector(".position-swap-backdrop");
+  await p.evaluate(() => scrollBy(0,56));
+  await p.waitForSelector(".position-swap-backdrop",{state:"detached",timeout:1000});
+  assert.equal(await p.locator(".swap-focus,.position-swap-cue").count(),0);
+  assert.equal(await p.getAttribute("#detail-batch","aria-pressed"),"true");
+});
+
+for (const mobile of [false,true]) test((mobile ? "Android" : "Web")+" 账户排序保留勾选和金额草稿，取消不写入，记账同步且常用顺序独立", async t => {
+  const p = await openDash(t,mobile ? 320 : 810,800,undefined,false,mobile);
+  const before = await p.evaluate(() => {
+    const next = copy(state), rec = next[next.mode];
+    const [a,b] = rec.positions.cash;
+    rec.cashbook.pins = [a.id,b.id];
+    save(next,true);
+    return record();
+  });
+  const ids = before.positions.cash.map(item => item.id);
+  await openCashBatch(p);
+  await p.locator(".batch-choice input").first().check();
+  await p.evaluate(() => {
+    recordAmountEdit();
+    positionsDraft = copy(record().positions);
+    positionsDraft.cash[0].amount -= 100;
+  });
+  const client = await p.context().newCDPSession(p);
+  async function drag(end) {
+    const points = await p.locator(".position-grip").evaluateAll(rows => rows.map(r => {
+      const box = r.getBoundingClientRect();
+      return {x:box.left+box.width/2,y:box.top+box.height/2};
+    }));
+    const touch = (type,point) => client.send("Input.dispatchTouchEvent",{type,touchPoints:point ? [point] : []});
+    await touch("touchStart",points[0]);
+    await touch("touchMove",points[2]);
+    await p.waitForSelector(".position-card.lifted");
+    await touch(end);
+    await p.waitForTimeout(230);
+  }
+  await drag("touchCancel");
+  assert.deepEqual(await p.evaluate(() => record()),before);
+  await drag("touchEnd");
+  await client.detach();
+  const expected = structuredClone(before);
+  const rows = expected.positions.cash;
+  rows.splice(2,0,rows.shift());
+  const order = rows.map(item => item.id);
+  assert.deepEqual(await p.evaluate(() => record()),expected);
+  assert.ok(await p.locator(".batch-choice input").nth(2).isChecked());
+  assert.equal(await p.evaluate(() => positionsDraft.cash[2].amount),rows[2].amount-100);
+  await p.tap("#batch-cancel");
+  await p.tap("#detail-undo");
+  assert.deepEqual(await p.evaluate(() => draftPositions().cash),rows);
+  await p.tap("#detail-redo");
+  assert.equal(await p.evaluate(() => draftPositions().cash[2].amount),rows[2].amount-100);
+  await p.reload();
+  assert.deepEqual(await p.evaluate(() => record().positions.cash),rows);
+  await p.tap("#book-banner");
+  await p.tap("#bills-page .bk-head [data-book-open]");
+  await p.tap('#book-accounts [data-pick="from"]');
+  const pick = await p.locator("#book-options [data-account]").evaluateAll(buttons => buttons.map(b => b.dataset.account));
+  assert.deepEqual(pick.filter(id => ids.includes(id)),[...ids.slice(0,2),...order]);
+});
+
+test("账户排序保存失败时恢复原顺序，方向键可重试", async t => {
+  const p = await openDash(t);
+  await openCashBatch(p);
+  const before = await p.evaluate(() => {
+    Storage.prototype.setItem = () => { throw Error("quota"); };
+    return record().positions.cash.map(item => item.id);
+  });
+  const order = () => p.locator("#detail-items .position-card").evaluateAll(rows => rows.map(row => row.dataset.position));
+  const grip = p.locator(".position-grip").nth(1);
+  await grip.press("ArrowUp");
+  assert.deepEqual(await order(),before);
+  assert.deepEqual(await p.evaluate(() => record().positions.cash.map(item => item.id)),before);
+  await p.reload();
+  await openCashBatch(p);
+  await grip.press("ArrowUp");
+  assert.deepEqual(await order(),[before[1],before[0],...before.slice(2)]);
 });

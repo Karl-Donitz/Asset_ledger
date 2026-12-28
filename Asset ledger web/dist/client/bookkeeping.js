@@ -839,7 +839,8 @@ const bookkeeping = (() => {
     if (!oldRows.length) rows.push(...newRows);
     else {
       const index = rows.indexOf(oldRows[0]);
-      active.cashbook.entries = rows.filter(row => !oldRows.includes(row));
+      const removed = new Set(oldRows);
+      active.cashbook.entries = rows.filter(row => !removed.has(row));
       active.cashbook.entries.splice(index,0,...newRows);
     }
   }
@@ -965,6 +966,9 @@ const bookkeeping = (() => {
 
   const paths = {
     ...bookArt.paths,
+    batch:"m3 5 1.5 1.5L7 3.8M10 5.3h11M3 12l1.5 1.5L7 10.8M10 12.3h11M3 19l1.5 1.5L7 17.8M10 19.3h11",
+    batchDelete:"M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5",
+    batchRefund:"m8 3-5 5 5 5M3 8h12a6 6 0 0 1 0 12h-4M11 11l2 3 2-3m-4 4h4m-2-1v4",
     importBill:"M12 3v12m-5-5 5 5 5-5M3 15v4q0 2 2 2h14q2 0 2-2v-4",
     check:"M4 12l5 5L20 6", edit:"M14 5l5 5M4 20l5-1L21 7l-4-4L5 15z", tag:"M3 3h9l10 10-9 9L3 12zM8 8h.5",
     水果:"M12 8C1 1 1 22 10 21l2-1 2 1C23 22 23 1 12 8zM12 8q-1-5 5-6",
@@ -1606,6 +1610,166 @@ const bookkeeping = (() => {
       '</strong><b class="bk-' + row.kind + '">' + amount + '</b><small>' + escapeHtml(meta) + '</small>' +
       (row.note ? '<small>' + escapeHtml(row.note) + '</small>' : '') + status + '</span>';
   }
+  // Selection is limited to the visible period and filter. Keep stable IDs across refreshes.
+  const billCheck = '<span class="dca-bill-check" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-6.5"/></svg></span>';
+  let billSelection = null, batchRequest = null;
+  const billLines = () => el("bill-days").getElementsByClassName("bk-line");
+
+  function setBillBatch(enabled) {
+    billSelection = enabled ? new Map() : null;
+    el("bills-page").classList.toggle("batching",enabled);
+    el("bill-batch").setAttribute("aria-pressed",String(enabled));
+    el("bill-batch-bar").inert = !enabled;
+    el("bills-page").querySelector("[data-book-back]").setAttribute("aria-label",enabled ? "取消选择" : "返回总览");
+    renderBills();
+    if (!enabled) el("bill-batch").focus({preventScroll:true});
+  }
+
+  function markBill(line,selected) {
+    const id = line.dataset.billId;
+    if (selected) billSelection.set(id,entries()[line.dataset.bill].kind);
+    else billSelection.delete(id);
+    line.classList.toggle("selected",selected);
+    line.setAttribute("aria-pressed",String(selected));
+  }
+
+  function updateBillBar() {
+    const total = billLines().length, count = billSelection.size;
+    const all = el("bill-batch-all");
+    all.disabled = !total;
+    all.checked = count > 0 && count === total;
+    all.indeterminate = count > 0 && count < total;
+    el("bill-batch-count").textContent = "已选 " + count + " 笔";
+    el("bill-batch-delete").disabled = !count;
+    el("bill-batch-refund").disabled = ![...billSelection.values()].includes("expense");
+  }
+
+  function syncBillBatch(empty) {
+    el("bill-batch").disabled = !billSelection && empty;
+    for (const button of el("bills-page").querySelectorAll("#bill-import-open,[data-book-open],[data-open-dca-plans]")) {
+      button.disabled = !!billSelection;
+    }
+    if (!billSelection) return;
+    const previous = billSelection;
+    billSelection = new Map();
+    for (const line of billLines()) markBill(line,previous.has(line.dataset.billId));
+    if (previous.size !== billSelection.size) dismissBillBatch();
+    updateBillBar();
+  }
+
+  function billBatchRows(action) {
+    const rows = entries(), range = selectedRange();
+    const selected = rows.filter(r => billSelection.has(r.id) && containsTime(range,r.at) && (!filterKind || r.kind === filterKind));
+    if (selected.length !== billSelection.size) return [];
+    if (action === "refund") {
+      const refunded = refundTotals(rows);
+      return selected.filter(r => r.kind === "expense" && !refunded.has(r.id));
+    }
+    // A selected principal or interest includes the entire repayment. Include
+    // dependent refunds across periods, exactly once even if already selected.
+    const groups = new Set(selected.map(r => r.repaymentId).filter(Boolean));
+    const ids = new Set(billSelection.keys());
+    for (const row of rows) if (groups.has(row.repaymentId)) ids.add(row.id);
+    return rows.filter(row => ids.has(row.id) || ids.has(row.refundOf));
+  }
+
+  function dismissBillBatch() {
+    if (!batchRequest) return;
+    batchRequest = null;
+    hideDialog("bill-batch-overlay");
+  }
+
+  function askBillBatch(action) {
+    if (!billSelection?.size || batchRequest) return;
+    const rows = billBatchRows(action), count = rows.length;
+    const refund = action === "refund";
+    if (!count) return notify(refund ? "批量退款仅支持尚未退款的支出" : "账单已更新，请重新选择");
+    const diff = count - billSelection.size;
+    let message;
+    if (refund) {
+      const amount = rows.reduce((total,r) => total + r.amount,0);
+      if (!Number.isSafeInteger(amount)) return notify("退款总额过大，请分批处理");
+      message = "将按原金额退回各自的付款账户，合计 " + money(amount) + "，以当前时间记为收入。请核对金额，确认后无法批量撤销。";
+      if (diff) message += "已跳过 " + (-diff) + " 笔非支出或已有退款的账单。";
+    } else {
+      const refunds = rows.filter(r => !billSelection.has(r.id) && r.refundOf).length;
+      const linked = [];
+      if (diff > refunds) linked.push((diff - refunds) + " 笔关联还款本息");
+      if (refunds) linked.push(refunds + " 笔关联退款");
+      message = "已选 " + billSelection.size + " 笔" + (linked.length ? "，还将一并删除 " + linked.join("和") : "") +
+        "。账户余额和动账将同步更新。" + (rows.some(r => r.planId) ? "定投执行记录也会更新。" : "") + "删除后无法撤销。";
+    }
+    batchRequest = {action,snapshot:JSON.stringify(rows)};
+    el("bill-batch-title").textContent = refund ? "全额退回 " + count + " 笔支出？" : "删除 " + count + " 笔账单？";
+    el("bill-batch-copy").textContent = message;
+    el("bill-batch-error").hidden = true;
+    const confirm = el("bill-batch-confirm");
+    confirm.textContent = refund ? "确认全额退款" : "确认删除";
+    confirm.className = refund ? "primary" : "danger";
+    showDialog("bill-batch-overlay",el("bill-batch-" + action),"bill-batch-dismiss");
+  }
+
+  function confirmBillBatch() {
+    if (!batchRequest || !billSelection || page !== "bills") return;
+    const {action,snapshot} = batchRequest;
+    const rows = billBatchRows(action);
+    if (JSON.stringify(rows) !== snapshot) {
+      dismissBillBatch();
+      setBillBatch(false);
+      return notify("账单已更新，请重新选择");
+    }
+    try {
+      // Replay the final set once, so offsetting changes cannot fail halfway
+      // and no balance, plan or undo state is committed on a failed batch.
+      const next = copy(state), active = next[state.mode], touched = new Set();
+      if (action === "refund") {
+        const list = accounts(active), at = Date.now();
+        const refunds = rows.map(source => {
+          const account = list.get(source.account.id);
+          if (!account) throw Error("原付款账户已删除，无法原路退款。请取消勾选该笔支出。");
+          const row = {id:newBillId(),kind:"income",at,account:accountSnapshot(account),to:null,
+            amount:source.amount,categoryId:source.categoryId,refundOf:source.id,note:"#退款#"};
+          row.debtAction = validateDirection("income",row);
+          return row;
+        });
+        touched.refundSources = new Set(rows.map(r => r.id));
+        replaceRows(active,[],refunds,touched);
+      } else {
+        const ids = new Set(rows.map(r => r.id));
+        const removed = active.cashbook.entries.filter(r => ids.has(r.id));
+        // Note-only repayment snapshots have no categories. Invalidate them by
+        // bill ID before pruning, including both legs and any refund sources.
+        touched.refundSources = new Set(removed.flatMap(r => [r.id,r.refundOf]).filter(Boolean));
+        replaceRows(active,removed,[],touched);
+        for (const id of new Set(removed.map(r => r.planId).filter(Boolean))) syncPlanAfterBillDeleteOnDraft(active,id);
+      }
+      validateGroups(active.cashbook.entries);
+      validateRefunds(active.cashbook.entries);
+      commitBooks(next,touched);
+    } catch (error) {
+      el("bill-batch-error").textContent = error.message + (error.message.includes("保存") ? "" : " 本次操作未保存。");
+      el("bill-batch-error").hidden = false;
+      return;
+    }
+    dismissBillBatch();
+    setBillBatch(false);
+    notify((action === "refund" ? "已全额退款 " : "已删除 ") + rows.length + " 笔");
+  }
+
+  function bindBillBatch() {
+    el("bill-batch").onclick = () => setBillBatch(!billSelection);
+    el("bill-batch-cancel").onclick = () => setBillBatch(false);
+    el("bill-batch-all").onchange = event => {
+      for (const line of billLines()) markBill(line,event.target.checked);
+      updateBillBar();
+    };
+    el("bill-batch-delete").onclick = () => askBillBatch("delete");
+    el("bill-batch-refund").onclick = () => askBillBatch("refund");
+    el("bill-batch-close").onclick = el("bill-batch-dismiss").onclick = dismissBillBatch;
+    el("bill-batch-overlay").onclick = event => { if (event.target === event.currentTarget) dismissBillBatch(); };
+    el("bill-batch-confirm").onclick = confirmBillBatch;
+  }
+
   function renderBills() {
     const range = selectedRange();
     const rows = inRange(range);
@@ -1638,12 +1802,13 @@ const bookkeeping = (() => {
       html += '<section class="bk-day">' + head + '<div class="card">';
       for (const row of items) {
         html += '<button class="bk-line" data-bill="' + indexes.get(row) + '" data-bill-id="' + row.id + '">' +
-          billContent(row,totals.get(row.id)) + '</button>';
+          (billSelection ? billCheck : "") + billContent(row,totals.get(row.id)) + '</button>';
       }
       html += '</div></section>';
     }
     el("bill-days").innerHTML = html;
     el("bill-empty").hidden = dates.size > 0;
+    syncBillBatch(!dates.size);
   }
 
   function setInterest(on,value = "") {
@@ -2910,6 +3075,7 @@ const bookkeeping = (() => {
     };
   }
   function back() {
+    if (batchRequest) { dismissBillBatch(); return true; }
     if (!el("refund-overlay").hidden) { hideDialog("refund-overlay"); return true; }
     if (!el("bill-picker").hidden) { closeBillPicker(); return true; }
     if (page === "billImport") return billImport.back();
@@ -2929,6 +3095,7 @@ const bookkeeping = (() => {
       else if (viewingPlanId) { viewingPlanId = null; renderDcaPlans(); }
       else { showPage("bills"); renderBills(); }
     }
+    else if (page === "bills" && billSelection) setBillBatch(false);
     else if (page === "bills") showPage("dashboard");
     else return false;
     return true;
@@ -3426,6 +3593,7 @@ const bookkeeping = (() => {
         periodRow.querySelector('[data-period="' + periodOrder[nextIdx] + '"]')?.focus();
       });
     }
+    bindBillBatch();
     const refreshBillCalendar = bindBillPicker();
     document.querySelectorAll("[data-month-step]").forEach(button => button.onclick = () => {
       const date = stepDate(selectedRange(),Number(button.dataset.monthStep));
@@ -3435,14 +3603,18 @@ const bookkeeping = (() => {
     el("bill-filters").onclick = event => {
       const button = event.target.closest("button");
       if (!button) return;
+      if (filterKind !== button.dataset.filterKind) billSelection?.clear();
       filterKind = button.dataset.filterKind;
       renderBills();
     };
-    bindCardPress(el("bill-days"),"[data-bill-id]",() => page === "bills",openBillMenu);
+    bindCardPress(el("bill-days"),"[data-bill-id]",() => page === "bills" && !billSelection,openBillMenu);
     bindRefundPicker();
     el("bill-days").onclick = event => {
       const button = event.target.closest("[data-bill]");
-      if (button) openEntry(entries()[button.dataset.bill]);
+      if (!button) return;
+      if (!billSelection) return openEntry(entries()[button.dataset.bill]);
+      markBill(button,!billSelection.has(button.dataset.billId));
+      updateBillBar();
     };
     bindOptions();
     bindDcaControls();
@@ -4199,7 +4371,7 @@ const bookkeeping = (() => {
               const path = row.account.name + (row.to ? " → " + row.to.name : "");
               const selected = dcaSelectedBillIds.has(row.id);
               html += '<button class="bk-line' + (selected ? " selected" : "") + '" data-bill="' + indexes.get(row) + '" data-bill-id="' + row.id + '">' +
-                '<span class="dca-bill-check" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-6.5"/></svg></span>' +
+                billCheck +
                 badge(row.categoryId,row.kind) +
                 '<span><strong>' + escapeHtml(row.debtAction === "repay" ? "还本" : categoryInfo(row.kind,row.categoryId).name) + '</strong><b class="bk-' + row.kind + '">' + money(row.amount) + '</b>' +
                 '<small>' + local(new Date(row.at)).slice(11) + ' · ' + escapeHtml(path) + '</small>' +
