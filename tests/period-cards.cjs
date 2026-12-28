@@ -9,9 +9,9 @@ let browser;
 before(async () => { browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH}); });
 after(async () => browser?.close());
 
-async function openDash(t,width = 390,height = 844,fixedIso = "2026-12-26T10:30:00+08:00", ticking = false) {
+async function openDash(t,width = 390,height = 844,fixedIso = "2026-12-26T10:30:00+08:00", ticking = false, mobile = false, timezoneId = "Asia/Shanghai") {
   const page = await browser.newPage({
-    viewport:{width,height}, hasTouch:true, isMobile:true, timezoneId:"Asia/Shanghai", reducedMotion:"no-preference"
+    viewport:{width,height}, hasTouch:true, isMobile:true, timezoneId, reducedMotion:"no-preference"
   });
   t.after(() => page.close());
   page.setDefaultTimeout(10000);
@@ -19,7 +19,7 @@ async function openDash(t,width = 390,height = 844,fixedIso = "2026-12-26T10:30:
     const url = new URL(route.request().url());
     if (url.host !== "ledger.test" || !/^\/[\w.-]+\.(js|mjs|html)$/.test(url.pathname)) return route.abort();
     return route.fulfill({
-      body:readFileSync(join(__dirname,"../Asset ledger web/dist/client",url.pathname)),
+      body:readFileSync(join(__dirname,mobile ? "../Asset ledger android/app/src/main/assets/ledger" : "../Asset ledger web/dist/client",url.pathname)),
       contentType:url.pathname.endsWith(".html") ? "text/html; charset=utf-8" : "text/javascript"
     });
   });
@@ -169,7 +169,8 @@ test("窄屏 320px、常规 360px/390px 与 1.35x 大字号下三卡文字均无
       await p.waitForTimeout(150);
     }
     for (const id of ["day","week","year"]) {
-      await p.tap('.bk-period-card[data-period="' + id + '"]');
+      // Tapping the already expanded day now opens its bills.
+      if (id !== "day") await p.tap('.bk-period-card[data-period="' + id + '"]');
       await p.waitForTimeout(450);
       const check = await p.evaluate(activeId => {
         const cards = [...el("book-period-row").querySelectorAll(".bk-period-card")];
@@ -891,4 +892,550 @@ test("从卡片先上滑或斜上滑再缓慢右移到其他卡片时，液态�
   await send("touchEnd");
   await p.waitForTimeout(400);
   assert.equal(await active(),"week");
+});
+
+const cardFor = id => '.bk-period-card[data-period="' + id + '"]';
+const billBack = "#bills-page [data-book-back]";
+const prevPeriod = '[data-month-step="-1"]', nextPeriod = '[data-month-step="1"]';
+async function expandCard(p,id) {
+  await p.tap(cardFor(id));
+  await p.waitForTimeout(480);
+  assert.equal(await p.isVisible("#dashboard"),true);
+  assert.equal(await p.getAttribute(cardFor(id),"aria-selected"),"true");
+}
+
+for (const mobile of [false,true]) test((mobile ? "Android 资源" : "网页") + " 周期账单与首页金额一致，折叠只展开，返回保留选中，支持跨年切换",async t => {
+  const p = await openDash(t,320,720,"2026-12-31T14:00:00+08:00",false,mobile);
+  for (const [id,title] of [["day","日"],["week","周"],["year","年"],["month","月"]]) {
+    if (id === "week" || id === "year") await expandCard(p,id);
+    const expected = await p.evaluate(id => {
+      if (id === "month") return Array.from(document.querySelectorAll("#book-summary strong"),e => e.textContent);
+      const {expense,income,balance} = bookkeeping.computePeriodStats().find(x => x.id === id);
+      return [expense,income,balance].map(v => (v < 0 ? "−" : "") + "¥" +
+        (Math.abs(v)/100).toLocaleString("zh-CN",{minimumFractionDigits:2}));
+    },id);
+    await p.tap(id === "month" ? "#book-banner" : cardFor(id));
+    assert.equal(await p.innerText("#bill-heading"),title+"账单");
+    assert.deepEqual(await p.locator("#bill-summary strong").allTextContents(),expected);
+    await p.tap('[data-filter-kind="income"]');
+    assert.match(await p.innerText("#bill-days"),/货币基金收益到账/);
+    assert.deepEqual(await p.locator("#bill-summary strong").allTextContents(),expected);
+    if (id === "week") {
+      assert.equal(await p.innerText("#bill-month-label"),"2026 年 第 53 周");
+      assert.equal(await p.innerText("#bill-week-dates"),"2026年12月28日 – 2027年1月3日");
+      await p.tap("#bill-import-open");
+      await p.tap("#bi-back");
+      await p.tap("#bills-page [data-open-dca-plans]:visible");
+      await p.tap("#dca-plans-back");
+      assert.equal(await p.innerText("#bill-heading"),"周账单");
+    }
+    const before = await p.innerText("#bill-month-label");
+    await p.tap(nextPeriod);
+    assert.equal(await p.innerText("#bill-month-label"),{
+      day:"2027年1月1日",week:"2027 年 第 1 周",month:"2027 年 1 月",year:"2027 年"
+    }[id]);
+    assert.ok(await p.isVisible("#bill-empty"));
+    await p.tap(prevPeriod);
+    assert.equal(await p.innerText("#bill-month-label"),before);
+    if (id === "year") {
+      await p.tap("#bill-month");
+      assert.equal(await p.isVisible("#bill-wheel-month"),false);
+      await p.press("#bill-wheel-year","ArrowUp");
+      await p.press("#bill-wheel-year","ArrowUp");
+      await p.press("#bill-wheel-year","Enter");
+      assert.equal(await p.isVisible("#bill-picker"),false);
+      assert.equal(await p.innerText("#bill-month-label"),"2024 年");
+      await p.tap("#bills-page .bk-head [data-book-open]");
+      assert.match(await p.inputValue("#book-date"),/^2024-01-01T/);
+      await p.evaluate(() => bookkeeping.back());
+    }
+    if (mobile) await p.evaluate(() => bookkeeping.back());
+    else await p.tap(billBack);
+    assert.equal(await p.isVisible("#dashboard"),true);
+    assert.equal(await p.getAttribute(".bk-period-card.is-expanded","data-period"),id === "month" ? "year" : id);
+  }
+});
+
+test("周期账单按本地记账时间处理闰日、夏令时和周日末毫秒",async t => {
+  const p = await openDash(t,390,844,"2024-02-29T12:00:00-05:00",false,false,"America/New_York");
+  await p.evaluate(() => {
+    const sample = record().cashbook.entries.find(row => row.id === demoBillId(13));
+    record().cashbook.entries = [
+      "02-28T23:59:59.999","02-29T00:00:00","02-29T23:59:59.999","03-01T00:00:00",
+      "03-03T23:59:59.999","03-04T00:00:00","03-10T00:00:00","03-10T23:59:59.999","03-11T00:00:00"
+    ].map((time,i) => ({...sample,id:demoBillId(500+i),amount:100*(i+1),at:+new Date("2024-"+time)}));
+    bookkeeping.renderSummary();
+  });
+  const expense = () => p.innerText("#bill-summary strong");
+  await p.tap(cardFor("day"));
+  assert.equal(await expense(),"¥5.00");
+  await p.tap(nextPeriod);
+  assert.equal(await expense(),"¥4.00");
+  await p.tap(prevPeriod);
+  assert.equal(await p.innerText("#bill-month-label"),"2024年2月29日");
+  await p.tap("#bill-month");
+  await p.tap("#bill-cal-next");
+  await p.tap('#bill-cal-grid [data-cal-day="10"]');
+  assert.equal(await expense(),"¥15.00");
+  await p.tap(nextPeriod);
+  assert.equal(await expense(),"¥9.00");
+  await p.tap(billBack);
+  await expandCard(p,"week");
+  await p.tap(cardFor("week"));
+  assert.equal(await expense(),"¥15.00");
+  await p.tap("#bill-month");
+  await p.tap("#bill-cal-next");
+  await p.tap('#bill-cal-grid [data-cal-day="4"] span:last-child');
+  assert.equal(await p.innerText("#bill-week-dates"),"3月4日 – 3月10日");
+  assert.equal(await expense(),"¥21.00");
+  await p.tap(billBack);
+  await p.tap("#book-banner");
+  assert.equal(await expense(),"¥6.00");
+  await p.tap(nextPeriod);
+  assert.equal(await expense(),"¥39.00");
+});
+
+test("周期账单长按、滑回原位和动画中点按均不跳转，停稳后可用键盘进入",async t => {
+  const p = await openDash(t);
+  for (const target of [cardFor("day"),"#book-banner"]) {
+    const b = await p.locator(target).boundingBox();
+    const x = b.x + b.width/2, y = b.y + b.height/2;
+    await p.mouse.move(x,y);
+    await p.mouse.down();
+    await p.waitForTimeout(520);
+    await p.mouse.up();
+    assert.ok(await p.isVisible("#dashboard"));
+    await p.mouse.down();
+    await p.mouse.move(x+35,y,{steps:5});
+    await p.mouse.move(x,y,{steps:5});
+    await p.mouse.up();
+    await p.waitForTimeout(480);
+    assert.ok(await p.isVisible("#dashboard"));
+  }
+  await p.press(cardFor("week"),"Enter");
+  await p.press(cardFor("week"),"Enter");
+  await p.waitForTimeout(480);
+  assert.ok(await p.isVisible("#dashboard"));
+  await p.press(cardFor("week"),"Enter");
+  assert.equal(await p.innerText("#bill-heading"),"周账单");
+});
+
+test("周期账单跨日改期、删除后同步更新收支、余额和关联动账",async t => {
+  const p = await openDash(t,360,740,"2026-12-31T14:00:00+08:00");
+  const snapshot = () => p.evaluate(() => {
+    const rec = record();
+    const moves = rec.movements.filter(m => m.bookId === demoBillId(23));
+    return [rec.amounts.cash,moves.length,moves[0]?.itemAfter - moves[0]?.itemBefore || 0,
+      bookkeeping.computePeriodStats().find(s => s.id === "day").income];
+  });
+  const [cash,count,delta,dayIncome] = await snapshot();
+  assert.deepEqual([count,delta,dayIncome],[1,1860,1860]);
+  await p.tap(cardFor("day"));
+  const bill = p.locator("#bill-days [data-bill]").filter({hasText:"货币基金收益到账"});
+  await bill.tap();
+  await p.fill("#book-amount","20");
+  await p.evaluate(() => {el("book-date").value="2026-12-30T08:00";});
+  await p.tap("#book-form .primary");
+  assert.equal(await p.innerText("#bill-month-label"),"2026年12月30日");
+  assert.deepEqual(await snapshot(),[cash+140,1,2000,0]);
+  await bill.tap();
+  await p.tap("#book-delete");
+  await p.tap("#book-options [data-confirm]");
+  assert.equal(await bill.count(),0);
+  await p.tap(billBack);
+  await p.reload();
+  assert.deepEqual(await snapshot(),[cash-1860,0,0,0]);
+});
+
+for (const [width,mobile] of [[320,false],[360,true],[810,false]]) test(width+"px 周历下拉不推移账单，整周可选，月首月尾跨年补灰",async t => {
+  const p = await openDash(t,width,740,"2026-12-31T13:00:00+08:00",false,mobile);
+  await expandCard(p,"week");
+  await p.tap(cardFor("week"));
+  await p.waitForTimeout(320);
+  const cover = p.locator("#bill-cover");
+  const before = await cover.boundingBox();
+  await p.tap("#bill-month");
+  await p.waitForTimeout(260);
+  assert.deepEqual(await cover.boundingBox(),before);
+  const panel = await p.locator("#bill-picker").boundingBox();
+  assert.ok(panel.y < before.y && panel.x >= 0 && panel.x + panel.width <= width);
+  const row = p.locator(".bill-week.selected");
+  assert.deepEqual(await row.locator("span").allTextContents(),["53","28","29","30","31","1","2","3"]);
+  assert.deepEqual(await row.locator(".outside-month").allTextContents(),["1","2","3"]);
+  await checkCalendarMark(row,true,false,"18px");
+  await checkCalendarMark(row.locator(".today"),false,true,"50%");
+  assert.equal(await row.locator(".today").innerText(),"31");
+  assert.ok(await row.evaluate(r => getComputedStyle(r.lastChild).color !== getComputedStyle(r.children[1]).color));
+  await p.tap("#bill-cal-next");
+  assert.equal(await p.innerText("#bill-cal-month-label"),"2027年1月");
+  assert.deepEqual(await row.locator(".outside-month").allTextContents(),["28","29","30","31"]);
+  await checkCalendarMark(row.locator(".outside-month.today"),false,true,"50%");
+  assert.equal(await row.locator(".outside-month.today").innerText(),"31");
+  await p.tap(".bill-week.selected .outside-month");
+  assert.equal(await p.innerText("#bill-month-label"),"2026 年 第 53 周");
+  assert.equal(await p.isVisible("#bill-picker"),false);
+  await p.tap("#bill-month");
+  await p.tap("#bill-cal-next");
+  await p.tap('.bill-week[data-cal-day="4"] .week-number');
+  assert.equal(await p.innerText("#bill-month-label"),"2027 年 第 1 周");
+  assert.equal(await p.innerText("#bill-week-dates"),"1月4日 – 1月10日");
+  await p.tap("#bill-month");
+  assert.ok(await p.evaluate(() => closeLedgerSettings()));
+  assert.ok(await p.isVisible("#bills-page"));
+  assert.equal(await p.getAttribute("#bill-month","aria-expanded"),"false");
+});
+
+test("年月双滚轮循环、快速确认、外点与返回取消，日历内可跳至闰年",async t => {
+  const p = await openDash(t,360,740,"2026-12-31T13:00:00+08:00");
+  const button = "#bill-month", label = "#bill-month-label";
+  await p.tap("#book-banner");
+  await p.tap(button);
+  await p.waitForTimeout(260);
+  const month = await p.locator("#bill-wheel-month").boundingBox();
+  await p.touchscreen.tap(month.x+month.width/2,month.y+month.height/2+36);
+  await p.tap("#bill-picker-done");
+  assert.equal(await p.innerText(label),"2026 年 1 月");
+  await p.tap(button);
+  await p.press("#bill-wheel-year","ArrowDown");
+  await p.press("#bill-wheel-month","ArrowUp");
+  assert.equal(await p.innerText("#bill-cal-month-label"),"2027年12月");
+  await p.keyboard.press("Escape");
+  assert.equal(await p.innerText(label),"2026 年 1 月");
+  await p.tap(button);
+  assert.equal(await p.innerText("#bill-cal-month-label"),"2026年1月");
+  await p.press("#bill-wheel-year","PageUp");
+  await p.tap("#bills-page .bk-head [data-book-open]");
+  assert.ok(await p.isVisible("#bills-page"));
+  assert.equal(await p.isVisible("#bill-picker"),false);
+  assert.equal(await p.innerText(label),"2026 年 1 月");
+  await p.tap(billBack);
+  await p.tap(cardFor("day"));
+  await p.tap(button);
+  await p.tap("#bill-cal-month-btn");
+  for (let i=0;i<2;i++) {
+    await p.press("#bill-wheel-year","ArrowUp");
+    await p.press("#bill-wheel-month","ArrowDown");
+  }
+  await p.tap("#bill-picker-done");
+  assert.equal(await p.innerText("#bill-cal-month-label"),"2024年2月");
+  await p.tap('#bill-cal-grid [data-cal-day="29"]');
+  assert.equal(await p.innerText(label),"2024年2月29日");
+  await p.tap(nextPeriod);
+  assert.equal(await p.innerText(label),"2024年3月1日");
+});
+
+test("年份滚轮甩动时取消不串值，重新打开后触摸滚动可提交",async t => {
+  const p = await openDash(t,360,740,"2026-12-31T13:00:00+08:00",false,true);
+  await expandCard(p,"year");
+  await p.tap(cardFor("year"));
+  for (const cancel of [true,false]) {
+    await p.tap("#bill-month");
+    await p.waitForTimeout(270);
+    assert.equal(await p.getAttribute("#bill-wheel-year","aria-valuenow"),"2026");
+    const send = await periodTouch(p,"#bill-wheel-year");
+    await send("touchStart",0,-50);
+    for (const y of [-20,10,40,65]) await send("touchMove",0,y);
+    await send("touchEnd");
+    if (cancel) await p.evaluate(() => closeLedgerSettings());
+    else await p.tap("#bill-picker-done");
+    assert.equal(await p.isVisible("#bill-picker"),false);
+    const value = await p.innerText("#bill-month-label");
+    if (cancel) assert.equal(value,"2026 年");
+    else assert.ok(parseInt(value,10)<2026);
+    await p.waitForTimeout(400);
+    assert.equal(await p.innerText("#bill-month-label"),value);
+  }
+});
+
+async function checkCalendarMark(cell,selected,today,radius) {
+  const state = await cell.evaluate(node => {
+    const style = getComputedStyle(node), ring = getComputedStyle(node,"::after");
+    return {
+      fill:style.backgroundImage.includes("gradient"),
+      current:node.getAttribute("aria-current"),
+      radius:style.borderRadius,
+      ring:ring.borderTopStyle === "solid" && ring.borderTopWidth === "2px" &&
+        ring.borderColor === "rgb(38, 115, 82)" && ring.borderRadius === style.borderRadius
+    };
+  });
+  assert.deepEqual(state,{fill:today,current:today?"date":null,radius,ring:selected});
+}
+
+for (const mobile of [false,true]) test((mobile?"Android 资源":"网页")+" 记账与日账单日历分别显示今天的底色和选中日的绿圈",async t => {
+  const p = await openDash(t,360,760,"2026-12-31T14:00:00+08:00",false,mobile);
+  await p.tap(cardFor("day"));
+  await p.tap("#bill-month");
+  const day = p.locator("#bill-cal-grid");
+  await checkCalendarMark(day.locator(".selected"),true,true,"50%");
+  await p.tap('#bill-cal-grid [data-cal-day="30"]');
+  await p.tap("#bill-month");
+  await checkCalendarMark(day.locator(".selected"),true,false,"50%");
+  await checkCalendarMark(day.locator(".today"),false,true,"50%");
+  await p.tap("#bill-month");
+  await p.tap("#bills-page .bk-head [data-book-open]");
+  await p.tap("#book-date-pill");
+  const entry = p.locator("#dt-cal-grid");
+  await checkCalendarMark(entry.locator(".selected"),true,false,"50%");
+  await checkCalendarMark(entry.locator(".today"),false,true,"50%");
+  await entry.locator(".today").tap();
+  await checkCalendarMark(entry.locator(".selected"),true,true,"50%");
+  await p.tap("#dt-cal-next");
+  assert.equal(await entry.locator(".today,.selected").count(),0);
+});
+
+test("零点后打开中的日历更新今天，保留手动选中的历史日",async t => {
+  const p = await openDash(t,360,760,"2026-12-21T23:59:30+08:00",true);
+  await p.tap(cardFor("day"));
+  await p.tap(prevPeriod);
+  await p.tap("#bill-month");
+  const grid = p.locator("#bill-cal-grid");
+  assert.equal(await grid.locator(".today").innerText(),"21");
+  await p.clock.fastForward(35000);
+  assert.equal(await grid.locator(".today").innerText(),"22");
+  assert.equal(await grid.locator(".selected").innerText(),"20");
+  await p.tap("#bill-month");
+  await p.tap("#bills-page .bk-head [data-book-open]");
+  await p.tap("#book-date-pill");
+  await p.clock.fastForward(86400000);
+  assert.equal(await p.innerText("#dt-cal-grid .today"),"23");
+  assert.equal(await p.innerText("#dt-cal-grid .selected"),"20");
+});
+
+const demoLine = n => '#bill-days [data-bill-id="bill-' + String(n).padStart(32,"0") + '"]';
+async function holdBill(p,selector,action,guideCount) {
+  const target = p.locator(selector);
+  await target.evaluate(n => n.scrollIntoView({block:"center"}));
+  await p.waitForTimeout(350);
+  const rect = await target.boundingBox();
+  const client = await p.context().newCDPSession(p);
+  const touch = (type,x,y) => client.send("Input.dispatchTouchEvent",{type,touchPoints:x ? [{x,y}] : []});
+  await touch("touchStart",rect.x+rect.width/2,rect.y+rect.height/2);
+  await p.waitForTimeout(810);
+  const orb = p.locator('[data-card-action="'+action+'"] .card-menu-orb');
+  assert.ok(await orb.isVisible());
+  assert.equal(await p.locator(".card-menu-arrow").count(),guideCount);
+  assert.equal(await p.locator(".card-menu-action").count(),await target.locator(".bk-expense").count() ? 2 : 1);
+  const clone = await p.locator(".card-menu-clone").boundingBox();
+  assert.ok(Math.abs(clone.width-rect.width*1.024)<2);
+  const dest = await orb.boundingBox();
+  assert.ok(dest.y < rect.y);
+  await touch("touchMove",dest.x+dest.width/2,dest.y+dest.height/2);
+  await p.waitForTimeout(80);
+  await touch("touchEnd");
+  await client.detach();
+  await p.waitForTimeout(480);
+}
+for (const mobile of [false,true]) test((mobile ? "Android" : "Web")+" 账单快捷删除、退款分次限额、撤销及跨月关联",async t => {
+  const p = await openDash(t,mobile?320:390,780,undefined,false,mobile);
+  const data = () => p.evaluate(() => {
+    const rec=record(), id=demoBillId(13);
+    const refunds=rec.cashbook.entries.filter(r=>r.refundOf===id);
+    return [rec.amounts.cash,refunds.map(r=>[r.amount,r.categoryId,r.note]),rec.movements.filter(m=>refunds.some(r=>r.id===m.bookId)).length];
+  });
+  const [cash] = await data();
+  await p.tap(cardFor("day"));
+  await holdBill(p,demoLine(13),"refund",2);
+  assert.equal(await p.inputValue("#book-note"),"#退款#");
+  assert.match(await p.innerText("#refund-preview"),/2026-12-26 10:15/);
+  for (const id of ["book-kinds","book-category-row","book-again"]) assert.equal(await p.isVisible("#"+id),false);
+  assert.ok(await p.isVisible("#book-accounts"));
+  assert.equal(await p.innerText("#book-from-label"),"收款账户");
+  assert.ok(await p.evaluate(() => {
+    const source = record().cashbook.entries.find(r=>r.id===demoBillId(13));
+    return el("book-from").firstChild.textContent === source.account.name.split(" / ").pop();
+  }));
+  await p.tap("#refund-original");
+  assert.equal(await p.locator("#refund-list details[open]").count(),1);
+  assert.equal(await p.innerText("#refund-list details[open] summary"),"2026年12月");
+  await p.tap("#refund-list summary >> text=2026年11月");
+  await p.locator("#refund-list button").filter({hasText:"信用卡消费"}).tap();
+  assert.match(await p.innerText("#refund-preview"),/信用卡消费/);
+  await p.tap("#refund-original");
+  assert.equal(await p.innerText("#refund-list details[open] summary"),"2026年11月");
+  await p.locator("#refund-list summary").filter({hasText:"2026年12月"}).tap();
+  await p.locator("#refund-list button").filter({hasText:"超市水果"}).tap();
+  await p.fill("#book-amount","20.01");
+  await p.tap("#book-form .primary");
+  assert.deepEqual(await data(),[cash+2001,[[2001,"snacks","#退款#"]],1]);
+  await p.reload();
+  await p.tap(cardFor("day"));
+  assert.equal(await p.innerText(demoLine(13)+" .refunded"),"已退20.01元");
+  await holdBill(p,demoLine(13),"refund",0);
+  await p.fill("#book-amount","46.50");
+  await p.tap("#book-form .primary");
+  assert.match(await p.innerText("#toast"),/累计退款不能超过/);
+  await p.fill("#book-amount","46.49");
+  await p.tap("#book-form .primary");
+  assert.equal(await p.locator("#bill-days .refund-tag").count(),2);
+  await p.tap(demoLine(13));
+  await p.fill("#book-amount","66.49");
+  await p.tap("#book-form .primary");
+  assert.match(await p.innerText("#toast"),/不能低于累计退款/);
+  await p.tap("#book-page [data-book-back]");
+  await holdBill(p,"#bill-days .bk-line:has(.refund-tag) >> nth=0","delete",0);
+  await p.tap("#book-options [data-confirm]");
+  assert.equal(await p.locator("#bill-days .refund-tag").count(),1);
+  await holdBill(p,demoLine(13),"delete",0);
+  assert.match(await p.innerText("#book-options"),/1 笔关联退款/);
+  await p.tap("#book-options [data-confirm]");
+  assert.deepEqual(await data(),[cash+6650,[],0]);
+  await p.reload();
+  assert.deepEqual(await data(),[cash+6650,[],0]);
+});
+
+test("借债退款只能抵欠款，退款改单、删除和导入校验不丢失关联",async t => {
+  const p = await openDash(t);
+  const result = await p.evaluate(() => {
+    const find = n => record().cashbook.entries.find(r=>r.id===demoBillId(n));
+    const balance = n => Object.values(record().positions).flat().find(a=>a.id===find(n).account.id).amount;
+    const select = n => {
+      el("refund-original").click();
+      const opt = '[data-expense="'+demoBillId(n)+'"]';
+      for (const group of el("refund-list").children) {
+        group.open = true;
+        group.ontoggle();
+      }
+      el("refund-list").querySelector(opt).click();
+    };
+    const submit = value => {
+      el("book-amount").value = value;
+      el("book-form").requestSubmit();
+    };
+    const stats = () => bookkeeping.monthly("2026-12");
+    const before = stats(), debt = balance(15), cash = record().amounts.cash;
+    bookkeeping.editBill(find(24));
+    select(16);
+    submit("1");
+    const error = el("book-error").textContent;
+    const untouched = balance(16)===0 && find(24).refundOf===demoBillId(12);
+    select(15);
+    submit("10");
+    const after = stats();
+    const payment = [debt,balance(15),record().amounts.cash-cash,after.netBorrow-before.netBorrow,after.income-before.income,
+      find(24).categoryId,find(24).refundOf===demoBillId(15),cleanRecord(record()).cashbook.entries.length];
+    const rejected = [];
+    for (const change of [
+      r=>r.refundOf=demoBillId(23),r=>r.refundOf=demoBillId(777),r=>r.refundOf=r.id,
+      r=>r.refundOf=demoBillId(12),r=>r.refundOf=demoBillId(16),
+      r=>r.amount=3001,r=>r.refundOf="",r=>r.id=demoBillId(15),r=>delete r.refundOf
+    ]) {
+      const snapshot=copy(record());
+      change(snapshot.cashbook.entries.find(r=>r.id===demoBillId(24)));
+      try { cleanRecord(snapshot); rejected.push(false); } catch { rejected.push(true); }
+    }
+    bookkeeping.deleteBill(find(24));
+    return {error,untouched,payment,rejected,restored:balance(15)===debt && !find(24)};
+  });
+  assert.match(result.error,/余额将为正/);
+  assert.equal(result.untouched,true);
+  assert.deepEqual(result.payment,[-1000,0,-2400,-1000,-1400,"snacks",true,24]);
+  assert.deepEqual(result.rejected,Array(9).fill(true));
+  assert.equal(result.restored,true);
+});
+
+test("还款利息退款跟随整组删除，撤销、重做和重载均能复核",async t => {
+  const p = await openDash(t);
+  const checks = await p.evaluate(() => {
+    const find = n => record().cashbook.entries.find(r=>r.id===demoBillId(n));
+    bookkeeping.editBill(find(24));
+    el("refund-original").click();
+    el("refund-list").querySelector('[data-expense="'+demoBillId(22)+'"]').click();
+    el("book-form").requestSubmit();
+    const snapshot = () => [!!find(21),!!find(22),find(24)?.refundOf===demoBillId(22),
+      cleanRecord(record()).cashbook.entries.length,record().amounts.cash];
+    const states = [snapshot()];
+    bookkeeping.deleteBill(find(21));
+    states.push(snapshot());
+    showPage("assets");
+    el("undo-amount").click();
+    states.push(snapshot());
+    el("redo-amount").click();
+    states.push(snapshot());
+    return states;
+  });
+  assert.deepEqual(checks[0].slice(0,4),[true,true,true,24]);
+  assert.deepEqual(checks[1],[false,false,false,21,checks[0][4]+500000-2400]);
+  assert.deepEqual(checks[2],checks[0]);
+  assert.deepEqual(checks[3],checks[1]);
+  await p.reload();
+  assert.equal(await p.evaluate(()=>record().cashbook.entries.length),21);
+});
+
+test("周月年账单与定投明细共用快捷删除，取消不改账，单删退款清除标记",async t => {
+  const p = await openDash(t);
+  for (const id of ["week","year","month"]) {
+    if (id !== "month") {
+      await p.tap(cardFor(id));
+      await p.waitForTimeout(520);
+    }
+    await p.tap(id === "month" ? "#book-banner" : cardFor(id));
+    await holdBill(p,demoLine(24),"delete",id==="week" ? 1 : 0);
+    if (id === "month") {
+      await p.tap("#book-options [data-confirm]");
+      assert.equal(await p.locator(demoLine(12)+" .refunded").count(),0);
+      break;
+    }
+    await p.tap("#book-options [data-cancel]");
+    assert.equal(await p.innerText(demoLine(12)+" .refunded"),"已退24.00元");
+    await p.tap(billBack);
+  }
+  await p.tap("[data-open-dca-plans]:visible");
+  await p.locator("#dca-plans-list .dca-plan-card").first().tap();
+  const selector = "#dca-plan-bills-list .bk-line >> nth=0";
+  const id = await p.getAttribute(selector,"data-bill-id");
+  await holdBill(p,selector,"delete",0);
+  await p.tap("#book-options [data-confirm]");
+  await p.reload();
+  assert.equal(await p.evaluate(id=>record().cashbook.entries.some(r=>r.id===id || r.id===demoBillId(24)),id),false);
+});
+
+for (const mobile of [false,true]) test((mobile ? "Android" : "Web")+" 普通退款可换资产，负债退款锁定原账户，普通收入禁选负债",async t => {
+  const p = await openDash(t,360,780,undefined,false,mobile);
+  const result = await p.evaluate(() => {
+    const find = n => record().cashbook.entries.find(r => r.id === demoBillId(n));
+    const target = find(13).account.id;
+    const picker = document.querySelector('#book-accounts [data-pick="from"]');
+    const receiver = () => el("book-from").firstChild.textContent;
+    const choice = id => el("book-options").querySelector('[data-account="'+id+'"]');
+    const hasDebt = () => !!(choice(find(15).account.id) || choice(find(16).account.id));
+    const select = n => {
+      el("refund-original").click();
+      for (const group of el("refund-list").children) {
+        group.open = true;
+        group.ontoggle();
+      }
+      el("refund-list").querySelector('[data-expense="'+demoBillId(n)+'"]').click();
+    };
+    bookkeeping.editBill(find(23));
+    picker.click();
+    const incomeExcluded = !hasDebt();
+    el("book-close").click();
+    bookkeeping.back();
+    bookkeeping.editBill(find(24));
+    const initial = receiver() === find(12).account.name.split(" / ").pop();
+    select(15);
+    picker.click();
+    const locked = picker.disabled && el("book-overlay").hidden &&
+      picker.querySelector('[data-bk-icon="arrow"]').hidden && receiver() === find(15).account.name.split(" / ").pop();
+    select(12);
+    picker.click();
+    const unlocked = !picker.disabled && !hasDebt() && !el("book-overlay").hidden;
+    choice(target).click();
+    el("book-amount").value = "10";
+    el("book-form").requestSubmit();
+    const row = find(24);
+    const moves = record().movements.filter(e=>e.bookId===row.id);
+    const restored = cleanRecord(record()).cashbook.entries.find(r=>r.id===row.id);
+    bookkeeping.editBill(row);
+    const retained = receiver() === find(13).account.name.split(" / ").pop();
+    bookkeeping.back();
+    return [incomeExcluded,initial,locked,unlocked,retained,restored.account.id===target,
+      restored.refundOf===demoBillId(12),moves.length,moves[0].item===target];
+  });
+  assert.deepEqual(result,[true,true,true,true,true,true,true,1,true]);
+  await p.reload();
+  assert.ok(await p.evaluate(() => {
+    const find = n => record().cashbook.entries.find(r=>r.id===demoBillId(n));
+    return find(24).account.id === find(13).account.id && find(24).refundOf === find(12).id;
+  }));
 });

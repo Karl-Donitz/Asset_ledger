@@ -40,7 +40,7 @@ function pruneAmountEdits(ids) {
   for (const stack of [undoAmountEdits,redoAmountEdits]) {
     // Walk in replay order. If a deletion or amount edit can no longer be
     // reversed, earlier notes depending on that version are unreachable too.
-    const invalidated = new Set();
+    const invalidated = new Set(ids.refundSources);
     for (let i = stack.length - 1; i >= 0; i--) {
       const snapshot = stack[i];
       if (snapshot.repayment) {

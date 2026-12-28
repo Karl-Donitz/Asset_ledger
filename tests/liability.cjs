@@ -859,18 +859,21 @@ test("从 3.1.8.3 升级原样示例，保留用户修改，切账本不丢 3.2.
     for (const key of ["positions","amounts","categories","cashbook","movements"]) {
       assert.deepEqual(saved.personal[key],personal[key],key);
     }
-    assert.equal(saved.demo.cashbook.entries.length,custom ? 14 : 22);
+    assert.equal(saved.demo.cashbook.entries.length,custom ? 14 : 24);
     assert.equal(saved.demo.positions.liability?.length || 0,custom ? 0 : 1);
     assert.equal(saved.demo.positions.cash.length,custom ? 3 : 6);
     if (custom) assert.equal(saved.demo.positions.cash[0].name,"我的活期");
   }
 });
 
-test("3.2.0 原样示例自动扩展现金项目，仅改名称或备注的示例保持完整",async t => {
-  const stable = await ledger(t,false,"f876feb2f03008a6cbe60f60add82291d1528d3b");
+for (const [version,revision,cashCount] of [
+  ["3.2.0","f876feb2f03008a6cbe60f60add82291d1528d3b",3],
+  ["3.2.2","200dcf3cf6d32b50f1b3c03090d26f22d3ae09b9",6]
+]) test(version + " 原样示例补齐当日收入，仅改名称或备注的示例保持完整",async t => {
+  const stable = await ledger(t,false,revision);
   await stable.tap("#switch-mode");
   const saved = await stable.evaluate(() => JSON.parse(localStorage.getItem(storageKey)));
-  assert.equal(saved.demo.positions.cash.length,3);
+  assert.equal(saved.demo.positions.cash.length,cashCount);
   assert.equal(saved.demo.cashbook.entries.length,22);
   const p = await ledger(t);
   for (const field of ["none","name","note"]) {
@@ -884,13 +887,85 @@ test("3.2.0 原样示例自动扩展现金项目，仅改名称或备注的示�
     const loaded = await p.evaluate(() => copy(state));
     assert.equal(loaded.mode,"demo");
     assert.deepEqual(loaded.personal,input.personal);
-    assert.equal(loaded.demo.cashbook.entries.length,22);
+    assert.equal(loaded.demo.cashbook.entries.length,field === "none" ? 24 : 22);
     assert.deepEqual(loaded.demo.positions.liability,input.demo.positions.liability);
     assert.deepEqual(loaded.demo.amounts,input.demo.amounts);
     if (field !== "none") assert.deepEqual(loaded.demo,input.demo);
     else {
       assert.equal(loaded.demo.positions.cash.length,6);
+      assert.equal(loaded.demo.movements.length,38);
       assert.deepEqual(loaded.demo.positions.cash.slice(3).map(r => r.name),["招商银行储蓄卡","支付宝余额","手头备用现金"]);
     }
   }
 });
+
+for (const scenario of ["新还款","调高利息","仅改退款关联"]) {
+  test("跨分类利息退款保留无关的撤销记录 · " + scenario,async t => {
+    const p = await ledger(t,scenario === "调高利息");
+    const source = await p.evaluate(scenario => {
+      setup(10000,-8000);
+      openAssetDetails("longBond");
+      el("detail-add").click();
+      el("position-name").value = "独立持仓";
+      el("position-value").value = "100";
+      el("position-submit").click();
+      backFromAssetDetails();
+      if (scenario === "仅改退款关联") enter("expense",1,null,600);
+      enter("repay",1,3,3500,scenario === "调高利息" ? 100 : 1500);
+      const fee = record().cashbook.entries.find(row=>row.kind==="expense" && row.repaymentId);
+      if (scenario === "调高利息") {
+        bookkeeping.editBill(fee);
+        el("book-interest").value = "1500";
+        el("book-form").requestSubmit();
+      }
+      showPage("dashboard");
+      el("book-banner").click();
+      return scenario === "仅改退款关联" ? record().cashbook.entries[0].id : fee.id;
+    },scenario);
+    const line = p.locator('#bill-days [data-bill-id="'+source+'"]');
+    await line.evaluate(node=>node.scrollIntoView({block:"center"}));
+    await p.waitForTimeout(350);
+    const box = await line.boundingBox();
+    await p.mouse.move(box.x+box.width/2,box.y+box.height/2);
+    await p.mouse.down();
+    await p.waitForSelector('[data-card-action="refund"]');
+    await p.mouse.up();
+    await p.tap('[data-card-action="refund"]');
+    await p.tap('#book-accounts [data-pick="from"]');
+    await p.locator("#book-options [data-account]").filter({hasText:"南京高科"}).first().tap();
+    await p.fill("#book-amount","500");
+    if (scenario === "新还款") {
+      const failed = await p.evaluate(() => {
+        const saveItem = Storage.prototype.setItem;
+        Storage.prototype.setItem = () => { throw Error("quota"); };
+        try { el("book-form").requestSubmit(); }
+        finally { Storage.prototype.setItem = saveItem; }
+        return [undoAmountEdits.length,record().amounts.growth,record().cashbook.entries.length];
+      });
+      assert.deepEqual(failed,[2,0,2]);
+    }
+    await p.tap("#book-form .primary");
+    const result = await p.evaluate(scenario => {
+      const rows = () => record().cashbook.entries;
+      const fee = rows().find(row=>row.kind==="expense" && row.repaymentId);
+      if (scenario === "仅改退款关联") {
+        bookkeeping.editBill(rows().find(r=>r.refundOf));
+        el("refund-original").click();
+        el("refund-list").querySelector('[data-expense="'+fee.id+'"]').click();
+        document.querySelector('#book-accounts [data-pick="from"]').click();
+        document.querySelector('[data-account="'+demoPosition(2).id+'"]').click();
+        el("book-form").requestSubmit();
+      }
+      showPage("assets");
+      const balances = () => [record().amounts.longBond||0,record().amounts.growth,record().amounts.liability,
+        rows().filter(r=>r.refundOf===fee.id).length,undoAmountEdits.length];
+      const before = balances();
+      el("undo-amount").click();
+      const undo = balances();
+      el("redo-amount").click();
+      return [before,undo,balances()];
+    },scenario);
+    const saved = [10000,50000,-450000,1,1];
+    assert.deepEqual(result,[saved,[0,50000,-450000,1,0],saved]);
+  });
+}

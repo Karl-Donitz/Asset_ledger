@@ -803,7 +803,7 @@ body[data-page="assets"] .main { padding-bottom:calc(var(--asset-nav-offset, 74p
 @media(prefers-reduced-motion:reduce) {
   #import-overlay,#deck-host .import-row,#deck-host .import-results,#original-drawer,#deck-original[inert] { transition:none }
 }
-/* 记账与月账单 */
+/* 记账与周期账单 */
 .nav-inner { grid-template-columns:repeat(3,1fr); gap:6px; padding-block:5px }
 .nav-inner button { flex-direction:column; font-size:12px; gap:5px; min-height:56px }
 .nav-inner .nav-icon { width:19px; height:19px; border-width:2px }
@@ -1001,18 +1001,54 @@ body[data-page="assets"] .main { padding-bottom:calc(var(--asset-nav-offset, 74p
 .dt-cal-blank { width:34px; height:34px }
 .dt-cal-day { width:34px; height:34px; border:none; border-radius:50%; background:transparent; color:var(--ink); font-size:14px; font-weight:500; font-variant-numeric:tabular-nums; display:grid; place-items:center; cursor:pointer; transition:background .15s ease, color .15s ease, box-shadow .15s ease }
 .dt-cal-day:focus,.dt-cal-day:focus-visible { outline:none }
-.dt-cal-day.today { color:var(--green); font-weight:700 }
-.dt-cal-day.selected { background:linear-gradient(145deg,#e4f2e8 0%,#d3e9da 100%); color:var(--forest); font-weight:700; box-shadow:inset 1px 1px 2px rgba(255,255,255,.88), 0 2px 6px rgba(17,60,48,.12) }
+/* Draw the selection inside the original shape, independent of today's fill. */
+.dt-cal-day.selected,.bill-week.selected { position:relative; color:var(--forest); font-weight:700 }
+.dt-cal-day.selected::after,.bill-week.selected::after {
+  content:""; position:absolute; inset:0; border:2px solid var(--green); border-radius:inherit; pointer-events:none
+}
+.dt-cal-day.today,.bill-week .today {
+  background:linear-gradient(145deg,#e4f2e8 0%,#d3e9da 100%); color:var(--forest); font-weight:700;
+  box-shadow:inset 1px 1px 2px rgba(255,255,255,.88), 0 2px 6px rgba(17,60,48,.12)
+}
 .dt-ym-wheels { padding:2px 0 }
 .dt-time-card { padding:8px 12px }
-.bk-month { justify-content:space-between; margin:8px 0 14px }
-.bk-calendar { position:relative; display:flex; align-items:center; min-height:38px; color:var(--ink); font-size:17px; font-weight:680 }
-.bk-field .bk-calendar { flex:1; margin-left:5px; font-size:14px; font-weight:500; white-space:normal }
-.bk-calendar input { position:absolute; inset:0; height:100%; opacity:0; cursor:pointer }
-.bk-calendar input::-webkit-calendar-picker-indicator { position:absolute; inset:0; width:100%; height:100%; margin:0; padding:0; cursor:pointer }
-.bk-calendar:focus-within { outline:none }
-.bk-calendar:has(input:focus-visible) span { visibility:hidden }
-.bk-calendar input:focus-visible { opacity:1; outline:0; font-size:14px }
+.bill-date-wrap { position:relative; margin:8px 0 14px }
+.bk-month { justify-content:space-between }
+.bk-month .bk-calendar { background:none; gap:0; display:flex; flex-wrap:wrap; justify-content:center; align-items:center; align-content:center; flex:1; min-width:0; min-height:40px; color:var(--ink); font-size:17px; font-weight:680 }
+#bill-week-dates { width:100%; text-align:center; color:var(--muted); font-size:clamp(11px,3.45vw,13px); font-weight:550; line-height:1.5 }
+.bk-calendar[aria-expanded="true"] { color:var(--green) }
+#bill-picker {
+  position:absolute; top:calc(100% + 7px); left:0; right:0; margin:auto; z-index:15;
+  width:min(100%,380px); max-height:calc(100dvh - 150px); overflow:auto; overscroll-behavior:contain;
+  box-shadow:inset 1px 1px 3px white, 0 8px 26px rgba(17,52,40,.16), 0 2px 5px rgba(17,52,40,.06);
+  -webkit-tap-highlight-color:transparent; user-select:none; -webkit-user-select:none
+}
+@media (prefers-reduced-motion:no-preference) {
+  #bill-picker:not([hidden]) { transform-origin:top; animation:bill-drop .18s ease-out }
+}
+@keyframes bill-drop { from { opacity:0; transform:translateY(-6px) scale(.98) } }
+#bill-picker .dt-cal-head { min-height:32px; margin-bottom:8px }
+#bill-picker .dt-month-title:disabled { cursor:default; opacity:1 }
+#bill-picker .dt-month-title:disabled svg { display:none }
+#bill-picker .dt-cal-nav button:disabled { opacity:.35 }
+#bill-picker .text-button { padding:0 4px; min-height:32px; font-size:15px }
+#bill-picker :focus-visible { outline:2px solid var(--green); outline-offset:1px }
+#bill-picker .ios-wheel:focus-visible { outline-offset:-2px; border-radius:10px }
+#bill-picker .year-only { grid-template-columns:minmax(110px,1fr) }
+#bill-picker .year-only .ios-wheel { margin:0 14px }
+#bill-picker .is-week .dt-cal-weekdays,.bill-week { grid-template-columns:1.15fr repeat(7,1fr) }
+#bill-picker .is-week .dt-cal-grid { grid-template-columns:1fr }
+.bill-week {
+  display:grid; place-items:center; width:100%; height:36px; border:0; padding:0; border-radius:18px;
+  color:var(--ink); background:transparent; font-size:14px; font-weight:500; font-variant-numeric:tabular-nums
+}
+.bill-week .week-number { color:var(--green); font-size:12px; font-weight:650 }
+.bill-week .outside-month { color:#8c9a93; font-weight:450 }
+.bill-week .today { display:grid; place-items:center; width:28px; height:28px; border-radius:50% }
+.bill-week .outside-month.today { color:#617469 }
+.bill-week:not(.selected):active,.dt-cal-day:not(.selected,.today):active { background:#e4efe7 }
+.bk-month button:disabled { opacity:.4 }
+#book-banner,#book-banner * { -webkit-tap-highlight-color:transparent; -webkit-touch-callout:none; user-select:none; -webkit-user-select:none }
 #bill-cover { padding:19px 21px }
 .bk-day h3,#book-options h3 { font-size:13px; color:var(--muted); margin:19px 3px 9px }
 .bk-day-head { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:16px 3px 9px }
@@ -1081,6 +1117,50 @@ body[data-page="assets"] .main { padding-bottom:calc(var(--asset-nav-offset, 74p
 .bk-day .card { padding:0 15px }
 .bk-line { width:100%; gap:12px; padding:15px 0; text-align:left }
 .bk-line+.bk-line { border-top:1px solid var(--line) }
+.bk-line,.bk-line *,#refund-overlay *,#refund-original,#refund-original * {
+  -webkit-tap-highlight-color:transparent; -webkit-touch-callout:none; -webkit-user-select:none; user-select:none
+}
+.bk-line:focus:not(:focus-visible) { outline:none }
+.bk-line[data-bill-id] { touch-action:pan-y; transition:transform .18s ease }
+.bk-line.menu-origin { visibility:hidden }
+.bk-line.pressing { transform:scale(.976) }
+.card-menu-stage .bk-line.card-menu-clone { border:0; touch-action:none }
+.card-menu-stage .bk-line.card-menu-clone::before {
+  content:""; position:absolute; inset:0 -10px; background:var(--paper); border-radius:16px; z-index:-1
+}
+.bk-line>span.bill-copy:last-child {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; min-width:0; align-items:center
+}
+.bill-copy>b { text-align:right }
+.bill-copy>small { grid-column:1/-1 }
+.bill-copy.with-refund>small:first-of-type { grid-column:1 }
+.bill-copy .refund-tag,.bill-copy .refunded {
+  grid-column:2; grid-row:2; justify-self:end; color:var(--green); font-size:11px; font-weight:550
+}
+.bill-copy .refund-tag { background:#e1f3e9; padding:2px 9px; border-radius:999px }
+#refund-original {
+  display:flex; gap:6px; align-items:center; padding:0; background:none; border:0;
+  border-top:1px solid var(--line); width:100%; font-size:13px; color:var(--muted)
+}
+#refund-original>span:first-child { flex:none }
+#refund-preview { flex:1; min-width:0; gap:7px; color:var(--forest) }
+#refund-preview .bk-badge { width:30px; height:30px; border-radius:10px }
+#refund-preview .bill-copy { font-size:14px; gap:3px 5px }
+#refund-overlay { align-items:end }
+#refund-overlay .dialog {
+  display:flex; flex-direction:column; max-height:80vh; max-height:80dvh;
+  min-width:0; overflow:hidden; padding-top:0; border-radius:23px 23px 0 0
+}
+#refund-handle { touch-action:none; cursor:grab; padding-top:10px }
+#refund-handle::before { content:""; display:block; width:42px; height:5px; border-radius:4px; background:#b9cac1; margin:0 auto 10px }
+#refund-handle .bk-head { margin:0 0 10px }
+#refund-list { overflow:auto; overscroll-behavior:contain }
+#refund-list summary { color:var(--green); font-size:14px; font-weight:600; cursor:pointer; padding:14px 6px; border-top:1px solid var(--line) }
+#refund-list .bk-line { padding:13px 8px }
+#refund-list [aria-pressed="true"] { background:#edf8f1; border-radius:14px; box-shadow:inset 0 0 0 1px #91c3a8 }
+@keyframes refund-rise { from { transform:translateY(100%); opacity:.6 } }
+@media(prefers-reduced-motion:no-preference) { #refund-overlay:not([hidden]) .dialog { animation:refund-rise .24s ease-out } }
+@media(prefers-reduced-motion:reduce) { .bk-line.pressing { transform:none } }
 .bk-line>span:last-child { flex:1; display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:3px 10px; font-size:15px; overflow-wrap:anywhere }
 .bk-line small,.bk-field small,.bk-account small { display:block; width:100%; font-weight:400; font-size:12px; color:var(--muted); margin-top:2px }
 .bk-income { color:var(--green) }
@@ -1200,7 +1280,6 @@ body[data-page="assets"] .main { padding-bottom:calc(var(--asset-nav-offset, 74p
 }
 @media(max-width:365px) {
   .bk-field>input { margin-left:0 }
-  .bk-field .bk-calendar { margin-left:0; font-size:13px }
   .bk-stats { column-gap:13px }
   .bk-stats strong { font-size:14px }
 }
@@ -2158,6 +2237,9 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
         <label class="bk-amount"><b id="book-amount-label">金额：</b>
           <span>¥<input id="book-amount" inputmode="decimal" maxlength="18" placeholder="0.00" autocomplete="off" aria-label="金额（元）"></span>
         </label>
+        <button type="button" id="refund-original" aria-haspopup="dialog" hidden>
+          <span>原支出：</span><span class="bk-line" id="refund-preview"></span>
+        </button>
         <div id="interest-row" hidden>
           <label for="interest-toggle">利息</label>
           <button type="button" id="interest-toggle" class="bk-switch" role="switch" aria-label="利息" aria-checked="false"></button>
@@ -2254,14 +2336,38 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
     </form>
   </section>
   <section class="bk-page" id="bills-page" hidden>
-    <div class="bk-head"><button data-book-back data-bk-icon="back" aria-label="返回总览"></button><h2>月账单</h2>
+    <div class="bk-head"><button data-book-back data-bk-icon="back" aria-label="返回总览"></button><h2 id="bill-heading">月账单</h2>
       <button type="button" id="bill-import-open" data-bk-icon="importBill" aria-label="导入账单" title="导入账单"></button>
       <button data-book-open><span data-bk-icon="plus"></span>记一笔</button>
     </div>
-    <div class="bk-month">
-      <button data-month-step="-1" aria-label="上个月" data-bk-icon="back"></button>
-      <label class="bk-calendar"><span id="bill-month-label"></span><input type="month" id="bill-month" min="1970-01" max="9999-12" aria-label="账单月份"></label>
-      <button data-month-step="1" aria-label="下个月" data-bk-icon="arrow"></button>
+    <div class="bill-date-wrap">
+      <div class="bk-month">
+        <button data-month-step="-1" aria-label="上个月" data-bk-icon="back"></button>
+        <button type="button" class="bk-calendar" id="bill-month" aria-expanded="false" aria-controls="bill-picker">
+          <span id="bill-month-label"></span>
+          <small id="bill-week-dates" hidden></small>
+        </button>
+        <button data-month-step="1" aria-label="下个月" data-bk-icon="arrow"></button>
+      </div>
+      <div id="bill-picker" class="dt-cal-card" role="group" aria-label="选择账单周期" hidden>
+        <div class="dt-cal-head">
+          <button type="button" class="dt-month-title" id="bill-cal-month-btn" aria-expanded="false"><span id="bill-cal-month-label"></span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5L8 6l-4 3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <div class="dt-cal-nav" id="bill-cal-nav">
+            <button type="button" id="bill-cal-prev" aria-label="上个月"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5L5.5 8 10 12.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+            <button type="button" id="bill-cal-next" aria-label="下个月"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          </div>
+          <button class="text-button" type="button" id="bill-picker-done">完成</button>
+        </div>
+        <div id="bill-calendar">
+          <div class="dt-cal-weekdays" id="bill-cal-weekdays"></div>
+          <div class="dt-cal-grid" id="bill-cal-grid"></div>
+        </div>
+        <div class="ios-wheel-group dt-ym-group" id="bill-wheels" hidden>
+          <div class="ios-wheel-band" aria-hidden="true"></div>
+          <div class="ios-wheel" id="bill-wheel-year" role="spinbutton" tabindex="0" aria-label="年份" aria-valuemin="1970" aria-valuemax="9999"></div>
+          <div class="ios-wheel" id="bill-wheel-month" role="spinbutton" tabindex="0" aria-label="月份" aria-valuemin="1" aria-valuemax="12"></div>
+        </div>
+      </div>
     </div>
     <div class="bk-cover" id="bill-cover"><div class="bk-stats" id="bill-summary"></div></div>
     <div class="bk-tabs" id="bill-filters" role="group" aria-label="筛选账单">
@@ -2329,7 +2435,7 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
         <p><strong>支付宝</strong>　在账单中选择开具交易流水证明，下载用于个人对账的明细。</p>
         <p>请先解压邮件中的压缩包，再选择明细文件。</p>
       </div>
-      <p class="bi-privacy">在本机解析和匹配，不上传账单。确认后才会写入月账单并调整资产余额。</p>
+      <p class="bi-privacy">在本机解析和匹配，不上传账单。确认后才会写入账本并调整资产余额。</p>
     </div>
     <p id="bi-notice" role="status"></p>
     <div id="bi-review" hidden>
@@ -2548,6 +2654,16 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
         <div class="ios-wheel" id="dca-wheel-day" role="listbox" aria-label="定投日期"></div>
       </div>
     </div>
+  </section>
+</div>
+<div class="overlay" id="refund-overlay" hidden>
+  <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="refund-title">
+    <div id="refund-handle">
+      <div class="bk-head"><h2 id="refund-title" tabindex="-1">选择关联条目</h2>
+        <button id="refund-close" data-bk-icon="close" aria-label="关闭"></button>
+      </div>
+    </div>
+    <div id="refund-list"></div>
   </section>
 </div>
 <div class="overlay" id="book-overlay" hidden>
@@ -2875,9 +2991,9 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
 <div id="toast" class="toast" role="status" hidden></div>
 
 <script src="./asset-details.js?v=3.2.0-47"></script>
-<script src="./movement-history.js?v=3.2.0-47"></script>
+<script src="./movement-history.js?v=3.2.2-refunds"></script>
 <script src="./category-motion.js?v=3.1.8.3"></script>
-<script src="./amount-edits.js?v=3.2.0-47"></script>
+<script src="./amount-edits.js?v=3.2.2-refund-undo"></script>
 <script src="./position-transfer.js?v=3.2.0-47"></script>
 <script src="./detail-actions.js?v=3.2.0-47"></script>
 <script src="./import-category-picker.js?v=3.1.7"></script>
@@ -2888,7 +3004,7 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
 <script src="./bill-file.js?v=3.1.7"></script>
 <script src="./bill-match.js?v=3.1.7"></script>
 <script src="./bill-import.js?v=3.2.0"></script>
-<script src="./bookkeeping.js?v=3.2.2"></script>
+<script src="./bookkeeping.js?v=3.2.2-refund-undo"></script>
 <script>
 "use strict";
 
@@ -3127,6 +3243,11 @@ function buildDemoRecord(now = new Date(),template = "current") {
   }
   const rawEntries = [
     ...debtBills,
+    // A traceable income for all four views, even on a Monday or January 1.
+    ...(template === "current" ? [{id:demoBillId(24),kind:"income",refundOf:demoBillId(12),amount:2400,
+      at:atDaysAgo(1,15,20),categoryId:"meals",account:snap(P101),to:null,note:"#退款#"}] : []),
+    ...(["current","periods"].includes(template) ? [{id:demoBillId(23),kind:"income",amount:1860,at:atDaysAgo(0,8,0),
+      categoryId:"dividend",account:snap(P102),to:null,note:"货币基金收益到账"}] : []),
     // Locked plan (ended 3 days ago): 2 weekly transfers
     {id:demoBillId(1),kind:"transfer",amount:80000,at:locked1,planId:PLAN_LOCKED,planSlot:slotOf(locked1),account:snap(P103),to:snap(P901),note:"REITs 阶段配置（定投）"},
     {id:demoBillId(2),kind:"transfer",amount:80000,at:locked2,planId:PLAN_LOCKED,planSlot:slotOf(locked2),account:snap(P103),to:snap(P901),note:"REITs 阶段配置（定投）"},
@@ -3452,7 +3573,9 @@ function cleanDemoRecord(source) {
   // 数量只用于筛选候选模板。按原创建日重建，完整匹配才可替换。
   const count = demo.cashbook.entries.length;
   const template = count === 14 && !demo.categories.added.length ? "3.1.8.3" :
-    count === 22 && demo.positions.cash?.length === 3 ? "3.2.0" : null;
+    count === 22 && demo.positions.cash?.length === 3 ? "3.2.0" :
+    count === 22 && demo.positions.cash?.length === 6 ? "3.2.2" :
+    count === 23 && demo.positions.cash?.length === 6 ? "periods" : null;
   if (template) {
     const anchor = demo.cashbook.entries.find(row => row.id === demoBillId(13));
     // 15 日上午 10 点前后创建的月定投，下次执行月份不同。

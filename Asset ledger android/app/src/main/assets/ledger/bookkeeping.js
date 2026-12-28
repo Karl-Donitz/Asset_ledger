@@ -50,7 +50,7 @@ const bookkeeping = (() => {
     return typeof id === "string" && (defaults[type].has(id) || Object.hasOwn(edits[type],id));
   }
   function readCategory(row,edits) {
-    const type = row.kind;
+    const type = row.refundOf ? "expense" : row.kind;
     const id = row.categoryId;
     if (typeof id === "string" && (defaults[type].has(id) || Object.hasOwn(edits[type],id))) return id;
     // Older drafts sometimes used an asset name here. Keep the transaction
@@ -160,7 +160,7 @@ const bookkeeping = (() => {
   }
   function movementTitle(event,bill) {
     if (bill?.debtAction === "repay") return event.kind === "bookIn" ? "归还本金" : "还本转出";
-    if (bill && !bill.to) return categoryInfo(bill.kind,bill.categoryId).name;
+    if (bill && !bill.to) return categoryInfo(bill.refundOf ? "expense" : bill.kind,bill.categoryId).name + (bill.refundOf ? " · 退款" : "");
     return movementLabels[event.kind];
   }
   function clean(source,movements = [],positions = {},tree,legacy = false) {
@@ -185,7 +185,16 @@ const bookkeeping = (() => {
       return {id:data.id,name,isLiability,isCash};
     }
     const sourceRows = Array.isArray(source?.entries) ? source.entries : [];
+    const linkedIds = new Set();
     for (const row of sourceRows) {
+      if (row && Object.hasOwn(row,"refundOf")) {
+        if (!validBillId(row.refundOf) || !validBillId(row.id) || row.to) throw Error("退款关联无效");
+        linkedIds.add(row.refundOf);
+        linkedIds.add(row.id);
+      }
+    }
+    for (const row of sourceRows) {
+      if (linkedIds.has(row?.id) && seen.has(row.id)) throw Error("退款关联账单编号重复");
       if (!row || !Object.hasOwn(kinds,row.kind) || typeof row.kind !== "string" ||
           !Number.isSafeInteger(row.amount) || row.amount <= 0 || row.amount > maxAmount ||
           !Number.isSafeInteger(row.at) || row.at < 0 || row.at >= 253402214400000) continue;
@@ -199,13 +208,14 @@ const bookkeeping = (() => {
       const id = validBillId(row.id) && !seen.has(row.id) ? row.id : newBillId();
       if (!row.id) legacyIds.add(id);
       seen.add(id);
-      entries.push({kind:row.kind,debtAction,...(row.repaymentId ? {repaymentId:row.repaymentId} : {}),amount:row.amount,at:row.at,...(to ? {} : {categoryId:readCategory(row,categories)}),
+      entries.push({kind:row.kind,debtAction,...(row.refundOf ? {refundOf:row.refundOf} : {}),...(row.repaymentId ? {repaymentId:row.repaymentId} : {}),amount:row.amount,at:row.at,...(to ? {} : {categoryId:readCategory(row,categories)}),
         ...(validPlanId(row.planId) ? {planId:row.planId} : {}),
         ...(validPlanId(row.planId) && typeof row.planSlot === "string" && /^\d{4}-\d{2}-\d{2}$/.test(row.planSlot) ? {planSlot:row.planSlot} : {}),
         note:text(row.note,200),account,to,id,source:billMatch.cleanSource(row.source)});
     }
     if (entries.length !== sourceRows.length) throw Error("账单数据不完整");
     validateGroups(entries);
+    validateRefunds(entries);
     // Pre-3.2 builds detached references to bills that no longer existed.
     // Never detach a mismatched leg of an existing bill, or any new-format link.
     if (legacy) for (const e of movements) {
@@ -528,13 +538,47 @@ const bookkeeping = (() => {
   }
 
   // Account permissions are shared by the form, import, posting and restoration.
-  function allowed(mode,role,account,otherId,plan = false) {
+  function allowed(mode,role,account,otherId,plan = false,refundSource = null) {
     if (!account || account.id === otherId) return false;
     if (role === "to") return mode === "repay" ? account.isLiability : mode === "transfer" && !account.isLiability;
+    if (mode === "income" && role === "from" && !plan && refundSource?.kind === "expense") {
+      const paid = refundSource.account;
+      return paid.isLiability ? account.isLiability && account.id === paid.id : !account.isLiability;
+    }
     if (mode === "income" || mode === "repay" || plan) return !account.isLiability;
     return mode === "expense" || mode === "transfer";
   }
+  // A refund is income with the expense's category. Only this verified link
+  // allows a credit to a liability. Balance replay still checks every posting.
+  function validateRefunds(rows,editingRefund = false) {
+    const expenses = new Map();
+    for (const row of rows) if (row.kind === "expense") expenses.set(row.id,row);
+    for (const row of rows) {
+      if (!row.refundOf) continue;
+      const expense = expenses.get(row.refundOf);
+      if (row.kind !== "income" || !expense) throw Error("退款必须关联有效支出，请核对关联条目。");
+      if (!allowed("income","from",row.account,null,false,expense)) {
+        throw Error(expense.account.isLiability ? "负债支出只能退回原负债账户。" : "普通支出只能退到资产账户。");
+      }
+      row.categoryId = expense.categoryId;
+    }
+    for (const [id,sum] of refundTotals(rows)) {
+      const expense = expenses.get(id);
+      if (sum > expense.amount) {
+        const message = editingRefund ? "累计退款不能超过原支出 " + money(expense.amount) :
+          "支出金额不能低于累计退款 " + money(sum);
+        throw Object.assign(Error(message),{refundLimit:true});
+      }
+    }
+  }
   function validateDirection(mode,row) {
+    if (row.refundOf) {
+      if (!validBillId(row.refundOf) || row.kind !== "income" || mode !== "income" || row.to ||
+          row.planId || row.repaymentId) {
+        throw Error("退款关联无效");
+      }
+      return "none";
+    }
     const send = mode === "transfer" || mode === "repay";
     if (!allowed(mode,"from",row.account,row.to?.id,!!row.planId) ||
         (send ? !allowed(mode,"to",row.to,row.account.id) : row.to) ||
@@ -565,6 +609,14 @@ const bookkeeping = (() => {
   function groupFor(rows,row) {
     if (!row) return [];
     return rows.filter(r => row.repaymentId ? r.repaymentId === row.repaymentId : r.id === row.id);
+  }
+  function relatedRefunds(rows,group) {
+    const ids = new Set(group.filter(r => r.kind === "expense").map(r => r.id));
+    return ids.size ? rows.filter(row => ids.has(row.refundOf)) : [];
+  }
+  function refundDeleteNotice(row) {
+    const count = relatedRefunds(entries(),groupFor(entries(),row)).length;
+    return count ? "将一并删除 " + count + " 笔关联退款。" : "";
   }
   function conflict(name,at,debt) {
     return Error("「" + name + "」在 " + movementDate.format(at) + (debt ? " 还本超过欠款或负债超限。" : " 余额不足或超限。"));
@@ -702,6 +754,9 @@ const bookkeeping = (() => {
       if (frozen.has(e)) continue;
       if (items.has(e.item)) {
         const debt = list.get(e.item).isLiability;
+        if (debt && e.itemAfter > 0 && newRows.some(row => row.refundOf && row.account.id === e.item)) {
+          throw Error("退款后「" + list.get(e.item).name + "」在 " + movementDate.format(e.at) + " 的余额将为正，请核对退款金额和还款记录。");
+        }
         if (!validBalance(e.itemBefore,debt) || !validBalance(e.itemAfter,debt)) throw conflict(e.itemName ?? list.get(e.item).name,e.at,debt);
       }
       if (!categories.has(e.category)) continue;
@@ -819,9 +874,22 @@ const bookkeeping = (() => {
       }
       validateGroups(nextRows);
     }
+    const rows = active.cashbook.entries;
+    if (!entry) oldRows.push(...relatedRefunds(rows,oldRows));
+    // Validate the entire relationship on the isolated draft, across all periods.
+    if (entry?.refundOf || (entry && oldRows.some(r => r.kind === "expense"))) {
+      validateRefunds(rows.filter(r => !oldRows.includes(r)).concat(nextRows),!!entry.refundOf);
+    }
     const cleared = (active.checks || []).filter(e => oldRows.some(r => r.id === e.bookId))
       .map(e => e.bookId + "/" + e.item);
     replaceRows(active,oldRows,nextRows,touched);
+    // Refunds may touch only a third category, or none when merely relinked.
+    // Invalidate repayment snapshots by fee ID, without discarding unrelated drafts.
+    if (prior?.refundOf !== entry?.refundOf || (entry?.refundOf && touched.size)) {
+      touched.refundSources ??= new Set();
+      if (prior?.refundOf) touched.refundSources.add(prior.refundOf);
+      if (entry?.refundOf) touched.refundSources.add(entry.refundOf);
+    }
     billMatch.rememberEdit(active.cashbook,prior,entry);
     if (oldRows.some(r => r.repaymentId) || entry?.repaymentId) {
       if (!touched.size && prior?.note === entry?.note) return;
@@ -833,10 +901,12 @@ const bookkeeping = (() => {
     const next = copy(state), active = next[state.mode], touched = new Set();
     const [expected,desired] = undo ? [change.after,change.before] : [change.before,change.after];
     const rows = groupFor(active.cashbook.entries,expected[0] ?? desired[0]);
+    if (expected.some(r => r.refundOf)) rows.push(...relatedRefunds(active.cashbook.entries,rows));
     if (JSON.stringify(rows) !== JSON.stringify(expected)) throw Error("还款已变更，无法恢复。");
     const cleared = (active.checks || []).filter(e => rows.some(r => r.id === e.bookId))
       .map(e => e.bookId + "/" + e.item);
     replaceRows(active,rows,copy(desired),touched,change.cleared);
+    validateRefunds(active.cashbook.entries);
     if (!save(next,true)) throw Error("保存失败，余额未变动。");
     change.cleared = [...new Set([...change.cleared,...cleared])];
     if (touched.size) resetCategoryDrafts(touched);
@@ -876,7 +946,7 @@ const bookkeeping = (() => {
     Object.assign(active.cashbook.rules,rules);
     commitBooks(next,touched);
     if (rows.length) {
-      month = local(new Date(Math.max(...rows.map(r=>r.at)))).slice(0,7);
+      selectBillDate(new Date(Math.max(...rows.map(r=>r.at))));
       filterKind = "";
     }
   }
@@ -884,11 +954,9 @@ const bookkeeping = (() => {
     if (!save(next,true)) throw Error("保存失败，余额未变动。请重试。");
     // A note edit has no balance changes. It still owns a separate undo
     // step, but must not discard drafts or unrelated amount snapshots.
-    if (touched.size) {
-      resetCategoryDrafts(touched);
-      pruneAmountEdits(touched);
-    }
-    if (touched.size || touched.repayment) {
+    if (touched.size) resetCategoryDrafts(touched);
+    if (touched.size || touched.refundSources) pruneAmountEdits(touched);
+    if (touched.size || touched.repayment || touched.refundSources) {
       redoAmountEdits.length = 0;
       if (touched.repayment) undoAmountEdits.push({repayment:copy(touched.repayment),categories:[...touched]});
       renderAmountEditButtons();
@@ -1067,7 +1135,10 @@ const bookkeeping = (() => {
   }
   const local = date => new Date(+date - date.getTimezoneOffset()*60000).toISOString().slice(0,16);
   const thisMonth = () => local(new Date()).slice(0,7);
-  let month, filterKind, origin, previous, kind, category, from, to, picking;
+  let filterKind, origin, previous, kind, category, from, to, picking;
+  let refundOf = null, pendingDelete = null;
+  let billPeriod = "month", billAnchor = null;
+  const billNames = {day:"日",week:"周",month:"月",year:"年"};
   const periodOrder = ["day","week","year"];
   let activePeriod = "day";
   let periodU = 0;
@@ -1078,15 +1149,41 @@ const bookkeeping = (() => {
   const collapsed = new Set();
   let focusGroup = null;
   const entries = () => record().cashbook.entries;
-  const inMonth = key => entries().filter(row => local(new Date(row.at)).slice(0,7) === key);
+  // Local half-open intervals keep midnight and DST boundaries unambiguous.
+  function periodRange(period,date) {
+    if (period === "week") return calendarWeekInfo(date);
+    const y = date.getFullYear(), m = date.getMonth(), d = date.getDate();
+    if (period === "day") return {start:+new Date(y,m,d),end:+new Date(y,m,d + 1)};
+    if (period === "month") return {start:+new Date(y,m,1),end:+new Date(y,m + 1,1)};
+    return {start:+new Date(y,0,1),end:+new Date(y + 1,0,1)};
+  }
+  const containsTime = (range,at) => at >= range.start && at < range.end;
+  const inRange = range => entries().filter(row => containsTime(range,row.at));
+  const inMonth = key => inRange(periodRange("month",new Date(key + "-01T12:00")));
+  function selectBillDate(date) {
+    billAnchor = containsTime(periodRange(billPeriod,date),Date.now()) ? null : date;
+  }
+  const selectedRange = () => periodRange(billPeriod,billAnchor || new Date());
+  function stepDate(range,step) {
+    // The first day or the last instant of the adjacent interval also
+    // handles January 31, leap days and years whose first week starts in December.
+    return new Date(step < 0 ? range.start - 1 : range.end);
+  }
+  function supportedDate(date) {
+    return date.getFullYear() >= 1970 && date.getFullYear() <= 9999;
+  }
+  function addFlow(totals,row) {
+    if (row.kind === "expense" || row.kind === "income") totals[row.kind] += row.amount;
+  }
   function monthly(key,accountId = null) {
     const result = {income:0,expense:0,borrowExpense:0,borrowFinance:0,repaid:0,cashFlow:0};
     const seen = new Set();
     for (const row of inMonth(key)) {
       if (seen.has(row.id) || (accountId && row.account.id !== accountId && row.to?.id !== accountId)) continue;
       seen.add(row.id);
-      if (row.kind !== "transfer") result[row.kind] += row.amount;
+      addFlow(result,row);
       if (row.debtAction === "borrow") result[row.to ? "borrowFinance" : "borrowExpense"] += row.amount;
+      if (row.refundOf && row.account.isLiability) result.borrowExpense -= row.amount;
       if (row.debtAction === "repay") result.repaid += row.amount;
       for (const leg of legs(row)) {
         const snap = leg.id === row.account.id ? row.account : row.to;
@@ -1097,11 +1194,9 @@ const bookkeeping = (() => {
     return result;
   }
   function summary(container,rows) {
-    let income = 0, expense = 0;
-    for (const row of rows) {
-      if (row.kind === "income") income += row.amount;
-      if (row.kind === "expense") expense += row.amount;
-    }
+    const totals = {income:0,expense:0};
+    for (const row of rows) addFlow(totals,row);
+    const {income,expense} = totals;
     container.innerHTML = [["总支出",expense],["总收入",income],["结余",income-expense]].map(([label,value]) =>
       '<span>' + label + '<strong>' + (value < 0 ? signedMoney(value) : money(value)) + '</strong></span>').join("");
   }
@@ -1154,22 +1249,18 @@ const bookkeeping = (() => {
   }
   function computePeriodStats(now = new Date()) {
     const y = now.getFullYear(), m = now.getMonth(), d = now.getDate();
-    const dayStart = new Date(y,m,d,0,0,0,0).getTime();
-    const dayEnd = new Date(y,m,d + 1,0,0,0,0).getTime();
-    const week = calendarWeekInfo(now);
-    const yearStart = new Date(y,0,1,0,0,0,0).getTime();
-    const yearEnd = new Date(y + 1,0,1,0,0,0,0).getTime();
+    const day = periodRange("day",now);
+    const week = periodRange("week",now);
+    const year = periodRange("year",now);
     const acc = {
       day:{expense:0,income:0},
       week:{expense:0,income:0},
       year:{expense:0,income:0}
     };
     for (const row of entries()) {
-      if (row.kind !== "income" && row.kind !== "expense") continue;
-      const t = row.at;
-      if (t >= dayStart && t < dayEnd) acc.day[row.kind] += row.amount;
-      if (t >= week.start && t < week.end) acc.week[row.kind] += row.amount;
-      if (t >= yearStart && t < yearEnd) acc.year[row.kind] += row.amount;
+      if (containsTime(day,row.at)) addFlow(acc.day,row);
+      if (containsTime(week,row.at)) addFlow(acc.week,row);
+      if (containsTime(year,row.at)) addFlow(acc.year,row);
     }
     return [
       {
@@ -1450,22 +1541,79 @@ const bookkeeping = (() => {
     applyPeriodProgress(periodU);
   }
   function renderSummary() {
-    const key = thisMonth();
+    const now = new Date();
     setCover("book-banner",record().cashbook.cover);
     setCover("bill-cover",record().cashbook.cover);
-    summary(el("book-summary"),inMonth(key));
-    renderPeriodCards();
+    summary(el("book-summary"),inRange(periodRange("month",now)));
+    renderPeriodCards(now);
   }
   function activeDcaPlans() {
     return (record().cashbook.plans || []).filter(p => p.active);
   }
+  function openBills(period) {
+    if (page !== "dashboard") return;
+    el("toast").hidden = true;
+    runDuePlans();
+    billPeriod = period;
+    billAnchor = null;
+    filterKind = "";
+    showPage("bills");
+    renderBills();
+  }
+  function renderBillDates(range) {
+    const first = new Date(range.start);
+    const last = new Date(range.end - 1);
+    const y = first.getFullYear(), m = first.getMonth() + 1;
+    const unit = billNames[billPeriod], title = unit + "账单";
+    el("bill-heading").textContent = title;
+    for (const id of ["dca-plans-back","bi-back"]) el(id).setAttribute("aria-label","返回" + title);
+    el("bill-empty").querySelector("p").textContent =
+      ({day:"这一天",week:"这一周",month:"这个月",year:"这一年"})[billPeriod] + "还没有符合条件的记录";
+    const label = el("bill-month-label"), weekDates = el("bill-week-dates");
+    weekDates.hidden = billPeriod !== "week";
+    weekDates.textContent = "";
+    if (billPeriod === "week") {
+      label.textContent = range.weekYear + " 年 第 " + range.weekNo + " 周";
+      const md = d => (d.getMonth() + 1) + "月" + d.getDate() + "日";
+      weekDates.textContent = y === last.getFullYear() ? md(first) + " – " + md(last) :
+        formatYmd(first) + " – " + formatYmd(last);
+    } else if (billPeriod === "year") label.textContent = y + " 年";
+    else label.textContent = billPeriod === "month" ? y + " 年 " + m + " 月" : formatYmd(first);
+    for (const button of document.querySelectorAll("[data-month-step]")) {
+      const step = Number(button.dataset.monthStep);
+      const names = {day:["前一天","后一天"],week:["上一周","下一周"],month:["上个月","下个月"],year:["上一年","下一年"]};
+      button.setAttribute("aria-label",names[billPeriod][step < 0 ? 0 : 1]);
+      button.disabled = !supportedDate(stepDate(range,step));
+    }
+  }
+  function refundTotals(rows = entries()) {
+    const totals = new Map();
+    for (const row of rows) {
+      if (row.refundOf) totals.set(row.refundOf,(totals.get(row.refundOf) || 0) + row.amount);
+    }
+    return totals;
+  }
+  function billContent(row,refunded,linked = false) {
+    const type = row.refundOf ? "expense" : row.kind;
+    const name = row.debtAction === "repay" ? "还本" : categoryInfo(type,row.categoryId).name;
+    const amount = row.to ? money(row.amount) : signedMoney(row.kind === "expense" ? -row.amount : row.amount);
+    const when = local(new Date(row.at));
+    const meta = linked ? when.replace("T"," ") :
+      when.slice(11) + " · " + row.account.name + (row.to ? " → " + row.to.name : "");
+    const status = row.refundOf ? '<span class="refund-tag">退款</span>' :
+      refunded ? '<span class="refunded">已退' + (refunded/100).toFixed(2) + '元</span>' : "";
+    return badge(row.categoryId,type) + '<span class="bill-copy' + (status ? ' with-refund' : '') + '"><strong>' + escapeHtml(name) +
+      '</strong><b class="bk-' + row.kind + '">' + amount + '</b><small>' + escapeHtml(meta) + '</small>' +
+      (row.note ? '<small>' + escapeHtml(row.note) + '</small>' : '') + status + '</span>';
+  }
   function renderBills() {
-    const rows = inMonth(month);
-    el("bill-month").value = month;
-    el("bill-month-label").textContent = month.slice(0,4) + " 年 " + Number(month.slice(5)) + " 月";
+    const range = selectedRange();
+    const rows = inRange(range);
+    renderBillDates(range);
     summary(el("bill-summary"),rows);
     el("bill-filters").querySelectorAll("button").forEach(button =>
       button.setAttribute("aria-pressed",button.dataset.filterKind === filterKind));
+    const totals = refundTotals();
     const dates = new Map();
     for (const row of rows.reverse().sort((a,b) => b.at-a.at)) {
       if (filterKind && row.kind !== filterKind) continue;
@@ -1480,7 +1628,8 @@ const bookkeeping = (() => {
     let firstDay = true;
     for (const [day,items] of dates) {
       const date = new Date(day + "T12:00");
-      const dayTitle = date.getDate() + ' 日　周' + "日一二三四五六"[date.getDay()];
+      const prefix = billPeriod === "year" || billPeriod === "week" ? (date.getMonth() + 1) + " 月 " : "";
+      const dayTitle = prefix + date.getDate() + ' 日　周' + "日一二三四五六"[date.getDay()];
       const head = firstDay ?
         '<div class="bk-day-head"><h3>' + dayTitle + '</h3><button type="button" class="bk-dca-pill" data-open-dca-plans>' +
           icon("dca") + '<span>我的定投</span></button></div>' :
@@ -1488,12 +1637,8 @@ const bookkeeping = (() => {
       firstDay = false;
       html += '<section class="bk-day">' + head + '<div class="card">';
       for (const row of items) {
-        const amount = row.to ? money(row.amount) : signedMoney(row.kind === "expense" ? -row.amount : row.amount);
-        const path = row.account.name + (row.to ? " → " + row.to.name : "");
-        html += '<button class="bk-line" data-bill="' + indexes.get(row) + '">' + badge(row.categoryId,row.kind) +
-          '<span><strong>' + escapeHtml(row.debtAction === "repay" ? "还本" : categoryInfo(row.kind,row.categoryId).name) + '</strong><b class="bk-' + row.kind + '">' + amount + '</b>' +
-          '<small>' + local(new Date(row.at)).slice(11) + ' · ' + escapeHtml(path) + '</small>' +
-          (row.note ? '<small>' + escapeHtml(row.note) + '</small>' : '') + '</span></button>';
+        html += '<button class="bk-line" data-bill="' + indexes.get(row) + '" data-bill-id="' + row.id + '">' +
+          billContent(row,totals.get(row.id)) + '</button>';
       }
       html += '</div></section>';
     }
@@ -1509,11 +1654,26 @@ const bookkeeping = (() => {
   function isPlanForm() {
     return !!(editingPlanId || batchEditingBills || hasLivePlan(previous) || (kind === "transfer" && dcaEnabled));
   }
+  function refundExpense() {
+    return refundOf && entries().find(r => r.id === refundOf && r.kind === "expense");
+  }
   function renderForm() {
     const repay = kind === "repay";
     const transfer = kind === "transfer" || repay;
     const list = accounts(record());
-    if (!allowed(kind,"from",list.get(from),null,isPlanForm())) from = null;
+    const original = refundExpense();
+    el("refund-original").hidden = !refundOf;
+    const locked = !!original?.account.isLiability;
+    const picker = el("book-accounts").querySelector('[data-pick="from"]');
+    picker.disabled = locked;
+    picker.querySelector('[data-bk-icon="arrow"]').hidden = locked;
+    if (locked) from = original.account.id;
+    if (!allowed(kind,"from",list.get(from),null,isPlanForm(),original)) from = null;
+    if (refundOf) {
+      to = null;
+      category = original?.categoryId;
+      el("refund-preview").innerHTML = original ? billContent(original,refundTotals().get(refundOf),true) : "请选择支出";
+    }
     if (!allowed(kind,"to",list.get(to),from)) to = null;
     el("book-accounts").classList.toggle("repay",repay);
     el("book-amount-label").textContent = repay ? "还本：" : "金额：";
@@ -1523,10 +1683,10 @@ const bookkeeping = (() => {
     el("book-to-label").textContent = repay ? "收款负债" : "转入账户";
     el("book-kinds").querySelectorAll("button").forEach(button =>
       button.setAttribute("aria-pressed",button.dataset.kind === kind));
-    el("book-category-row").hidden = transfer;
-    el("book-category").innerHTML = transfer ? "" : category ?
+    el("book-category-row").hidden = transfer || !!refundOf;
+    el("book-category").innerHTML = transfer || refundOf ? "" : category ?
       badge(category,kind) + escapeHtml(categoryInfo(kind,category).name) : "请选择" + kinds[kind] + "分类";
-    el("book-from-label").textContent = repay ? "付款资产" : transfer ? "转出账户" : "账户";
+    el("book-from-label").textContent = refundOf ? "收款账户" : repay ? "付款资产" : transfer ? "转出账户" : "账户";
     el("book-to-row").hidden = !transfer;
     el("book-swap").hidden = !transfer || repay || !!list.get(from)?.isLiability;
     renderDcaControls();
@@ -1538,7 +1698,7 @@ const bookkeeping = (() => {
       const original = previous || currentEditingPlan();
       const old = key === "from" ? original?.account : original?.to;
       const deleted = !account && validPositionId(old?.id) && !list.has(old.id);
-      const placeholder = repay ? (key === "from" ? "请选择付款资产" : "请选择收款负债") :
+      const placeholder = refundOf ? "请选择收款账户" : repay ? (key === "from" ? "请选择付款资产" : "请选择收款负债") :
         transfer ? (key === "from" ? "请选择转出账户" : "请选择转入资产") :
         kind === "expense" ? "请选择付款账户" : "请选择具体资产";
       field.textContent = isMixedUnedited ? "各不相同（保留原账户）" :
@@ -1589,6 +1749,7 @@ const bookkeeping = (() => {
     const rows = rec.cashbook.entries || [];
     for (let i = rows.length - 1; i >= 0; i--) {
       const row = rows[i];
+      if (row.refundOf) continue;
       if (!lastFrom && row.account?.id && list.has(row.account.id)) lastFrom = row.account.id;
       if (!lastTo && row.to?.id && list.has(row.to.id)) lastTo = row.to.id;
       if (row.kind === "expense" && !cats.expense && validCategoryId("expense",row.categoryId,rec.cashbook.categories)) cats.expense = row.categoryId;
@@ -1821,7 +1982,8 @@ const bookkeeping = (() => {
     showPage("book");
     el("book-amount").focus({preventScroll:true});
   }
-  function openEntry(row = null,again = false,preset = null,group = null) {
+  function openEntry(row = null,again = false,preset = null,group = null,expense = null) {
+    refundOf = row?.refundOf || expense?.id || null;
     const pair = groupFor(entries(),row);
     if (row?.repaymentId) row = pair.find(r => r.debtAction === "repay");
     const fee = pair.find(r => r.repaymentId && r.kind === "expense");
@@ -1834,13 +1996,15 @@ const bookkeeping = (() => {
     batchEditingBills = null;
     batchEditMeta = null;
     el("book-amount").placeholder = "0.00";
-    el("book-kinds").hidden = hasLivePlan(row);
+    el("book-kinds").hidden = !!refundOf || hasLivePlan(row);
     el("book-time-row").hidden = false;
     el("book-note-row").hidden = false;
     if (!again) {
-      kind = row?.repaymentId ? "repay" : row?.kind || "expense";
+      kind = refundOf ? "income" : row?.repaymentId ? "repay" : row?.kind || "expense";
       const defaults = row ? null : lastUsedDefaults(record());
-      from = validPositionId(row?.account.id) ? row.account.id : (preset || defaults?.from || null);
+      // Default once. Rerendering a refund must preserve the chosen recipient.
+      from = refundOf ? (row ?? expense).account.id :
+        validPositionId(row?.account.id) ? row.account.id : (preset || defaults?.from || null);
       selectedCategories = row ? {} : {...(defaults?.categories || {})};
       category = row?.categoryId || (kind === "transfer" ? null : (selectedCategories[kind] || null));
       const defaultTo = defaults?.to && defaults.to !== from ? defaults.to : null;
@@ -1853,21 +2017,24 @@ const bookkeeping = (() => {
       dcaRepeatMode = "forever";
       dcaRepeatCount = 12;
     }
-    el("book-title").textContent = row ? "修改账单" : "记一笔";
+    el("book-title").textContent = refundOf ? (row ? "修改退款" : "退款") : row ? "修改账单" : "记一笔";
     el("book-delete").hidden = !row;
-    el("book-again").hidden = !!row;
+    el("book-again").hidden = !!row || !!refundOf;
     el("book-amount").value = row ? (row.amount / 100).toFixed(2) : "";
     const now = local(new Date());
     el("book-date").value = row ? local(new Date(row.at)) :
-      origin === "bills" && month !== thisMonth() ? month + "-01T" + now.slice(11) : now;
+      !refundOf && origin === "bills" && billAnchor ?
+        local(new Date(Math.max(+new Date(1970,0,1),selectedRange().start))).slice(0,10) + "T" + now.slice(11) : now;
     displayDate();
     if (typeof setInlinePicker === "function") setInlinePicker("");
-    el("book-note").value = row?.note || "";
+    el("book-note").value = row?.note ?? (refundOf ? "#退款#" : "");
     renderForm();
     showPage("book");
     if (!row && !group) el("book-amount").focus({preventScroll:true});
   }
   function leaveEntry() {
+    refundOf = null;
+    el("refund-original").hidden = true;
     setInterest(false);
     const wasPlan = Boolean(editingPlanId) || Boolean(batchEditingBills);
     editingPlanId = null;
@@ -1886,16 +2053,15 @@ const bookkeeping = (() => {
     window.scrollTo(0,originScroll);
   }
   function submit(action) {
-    if (page !== "book" || (action === "delete" && !previous)) return;
+    if (action === "delete" ? !pendingDelete || el("book-overlay").hidden : page !== "book") return;
     try {
       if (action === "delete") {
-        const deletedPlanId = previous?.planId || null;
-        const next = copy(state), active = next[state.mode], touched = new Set();
-        applyPost(active,previous,null,touched);
-        if (deletedPlanId) syncPlanAfterBillDeleteOnDraft(active,deletedPlanId);
-        commitBooks(next,touched);
+        bookkeeping.deleteBill(pendingDelete);
+        pendingDelete = null;
         hideDialog("book-overlay");
-        leaveEntry();
+        if (page === "book") leaveEntry();
+        else if (page === "bills") renderBills();
+        else renderDcaPlans();
         notify("账单已删除，余额已还原");
         return;
       }
@@ -1955,10 +2121,20 @@ const bookkeeping = (() => {
         return;
       }
       const amount = parseFixed(el("book-amount").value,maxAmount,true);
-      if (!amount) throw Error("请输入大于零的金额，最多两位小数。");
       const repay = kind === "repay";
       const transfer = repay || kind === "transfer";
       const interest = repay && !el("book-interest").hidden ? parseFixed(el("book-interest").value,maxAmount,true) : 0;
+      // A zero amount would otherwise reject the input or remove the fee
+      // before validateRefunds can compare it with the refunded total.
+      if (previous && ((kind === "expense" && amount === 0) || (repay && interest === 0))) {
+        const expense = groupFor(entries(),previous).find(row => row.kind === "expense");
+        const refunded = expense && refundTotals().get(expense.id);
+        if (refunded) {
+          notify((kind === "expense" ? "支出" : "利息") + "金额不能低于累计退款 " + money(refunded));
+          return;
+        }
+      }
+      if (!amount) throw Error("请输入大于零的金额，最多两位小数。");
       if (interest === null || interest + amount > maxAmount) throw Error("请填写有效利息，最多两位小数，本息合计不能超限。");
       if (!transfer && !category) throw Error("请选择" + kinds[kind] + "分类。");
       const list = accounts(record());
@@ -1971,6 +2147,8 @@ const bookkeeping = (() => {
         if (old && old.id === id && list.has(id)) return {...old};
         return accountSnapshot(list.get(id));
       }
+      if (refundOf && !list.has(from)) throw Error(refundExpense()?.account.isLiability ?
+        "原负债账户已删除，无法原路退款。" : "请选择有效的退款收款账户。");
       const account = snapshot(from,previous?.account);
       const target = transfer ? snapshot(to,previous?.to) : null;
       if (target?.id === account.id) throw Error("转入和转出账户不能相同。");
@@ -2174,12 +2352,13 @@ const bookkeeping = (() => {
       const billAt = useDca ? effectiveFirstAt : at;
       const planSlot = useDca ? local(new Date(effectiveFirstAt)).slice(0,10) : (keepPlanLink ? previous?.planSlot : undefined);
       const row = {kind:repay ? "transfer" : kind,amount,at:billAt,...(target ? {} : {categoryId:category}),
+        ...(refundOf ? {refundOf} : {}),
         ...(linkedPlanId ? {planId:linkedPlanId} : {}),
         ...(linkedPlanId && planSlot ? {planSlot} : {}),
         account,to:target,note:userNote};
       const next = copy(state), active = next[state.mode], touched = new Set();
       if (!deferFirstBill) applyPost(active,previous,row,touched,kind,interest);
-      if (!previous) {
+      if (!previous && !refundOf) {
         const prevLast = active.cashbook.last || {};
         const prevCats = prevLast.categories || {};
         active.cashbook.last = {
@@ -2220,7 +2399,7 @@ const bookkeeping = (() => {
       commitBooks(next,touched);
       el("book-error").textContent = "";
       if (origin === "bills") {
-        month = input.slice(0,7);
+        selectBillDate(new Date(at));
         filterKind = "";
       }
       if (action === "again") openEntry(null,true);
@@ -2232,9 +2411,14 @@ const bookkeeping = (() => {
         const repeatText = dcaRepeatMode === "forever" ? "永久" : "共 " + totalCount + " 次";
         notify("已开启定投（" + dcaCycleLabel(dcaFreq,dcaDay) + " · " + repeatText + "），首笔 " + money(amount) + " 已记账");
       } else {
-        notify("已记录" + (repay ? "还本" : kinds[kind]) + " " + money(amount) + (interest ? "，利息 " + money(interest) : ""));
+        notify("已记录" + (row.refundOf ? "退款" : repay ? "还本" : kinds[kind]) + " " + money(amount) + (interest ? "，利息 " + money(interest) : ""));
       }
     } catch (error) {
+      if (error.refundLimit) {
+        el("book-error").textContent = "";
+        notify(error.message);
+        return;
+      }
       el(action === "delete" ? "book-delete-error" : "book-error").textContent = error.message;
     }
   }
@@ -2243,8 +2427,9 @@ const bookkeeping = (() => {
     const list = accounts(record());
     const selected = picking === "from" ? from : to;
     const other = picking === "from" ? to : from;
+    const original = refundExpense();
     for (const [id,account] of list) {
-      if (!allowed(kind,picking,account,other,isPlanForm())) list.delete(id);
+      if (!allowed(kind,picking,account,other,isPlanForm(),original)) list.delete(id);
     }
     const pins = record().cashbook.pins.filter(id => list.has(id));
     const counts = new Map();
@@ -2312,7 +2497,7 @@ const bookkeeping = (() => {
     if (!term && !editingCategories) {
       for (let i = entries().length-1; i >= 0 && recent.size < 5; i--) {
         const row = entries()[i];
-        if (row.kind === kind) recent.add(row.categoryId);
+        if (!row.refundOf && row.kind === kind) recent.add(row.categoryId);
       }
     }
     for (const item of catalog()) {
@@ -2533,10 +2718,11 @@ const bookkeeping = (() => {
       if (event.target.closest(".bk-badge")) event.preventDefault();
     });
   }
-  function pick(button) {
+  function pick(button,deletion = previous,trigger = button) {
     el("toast").hidden = true;
     imageRequest++;
     picking = button.dataset.pick;
+    pendingDelete = picking === "delete" ? deletion : null;
     el("book-group-tools").hidden = true;
     el("book-backdrop-editor").hidden = picking !== "cover";
     editingCategories = false;
@@ -2549,6 +2735,7 @@ const bookkeeping = (() => {
     let scrollTarget;
     const scopedNode = picking === "from" && focusGroup && byId[focusGroup] ? byId[focusGroup] : null;
     el("book-picker-title").textContent = scopedNode ? "选择「" + scopedNode.name + "」下的账户" :
+      account && refundOf ? "选择收款账户" :
       account ? "选择" + (kind !== "transfer" && kind !== "repay" ? "" : picking === "from" ? "转出" : "转入") +
       "账户" : picking === "delete" ? "删除这笔账？" : "选择" + kinds[kind] + "分类";
     el("book-hint").hidden = !account;
@@ -2571,12 +2758,12 @@ const bookkeeping = (() => {
       el("book-search").value = "";
       categoryList();
     } else {
-      options.innerHTML = (previous.repaymentId ? '<p>将同时删除还本、关联利息和动账，并恢复账户余额。</p>' :
-        '<p>将同时撤销这笔' + kinds[previous.kind] + '对账户余额的影响。</p>') +
+      options.innerHTML = (deletion.repaymentId ? '<p>将同时删除还本、关联利息和动账，并恢复账户余额。</p>' :
+        '<p>将同时撤销这笔' + kinds[deletion.kind] + '对账户余额的影响。</p>') + refundDeleteNotice(deletion) +
         '<p role="alert" id="book-delete-error"></p><div class="bk-actions"><button class="secondary" data-cancel>取消</button>' +
         '<button class="danger" data-confirm>确认删除</button></div>';
     }
-    showDialog("book-overlay",button,"book-picker-title");
+    showDialog("book-overlay",trigger,"book-picker-title");
     options.scrollTop = 0;
     if (scrollTarget) {
       const offset = scrollTarget.getBoundingClientRect().top - options.getBoundingClientRect().top;
@@ -2657,7 +2844,74 @@ const bookkeeping = (() => {
       }
     });
   }
+  function bindRefundPicker() {
+    const overlay = el("refund-overlay"), list = el("refund-list"), handle = el("refund-handle");
+    const close = () => hideDialog("refund-overlay");
+    el("refund-original").onclick = () => {
+      if (!refundOf) return;
+      setInlinePicker("");
+      const totals = refundTotals(), months = new Map();
+      for (const row of entries().filter(r => r.kind === "expense").sort((a,b) => b.at - a.at)) {
+        const month = local(new Date(row.at)).slice(0,7);
+        if (!months.has(month)) months.set(month,[]);
+        months.get(month).push(row);
+      }
+      list.replaceChildren();
+      for (const [month,rows] of months) {
+        const group = document.createElement("details");
+        const [year,m] = month.split("-");
+        group.innerHTML = '<summary>' + year + '年' + Number(m) + '月</summary>';
+        // Defer building other months (including custom category images) until expanded.
+        const fill = () => {
+          if (!group.open || group.childElementCount > 1) return;
+          group.insertAdjacentHTML("beforeend",rows.map(row =>
+            '<button class="bk-line" data-expense="' + row.id + '" aria-pressed="' + (row.id === refundOf) + '">' +
+            billContent(row,totals.get(row.id),true) + '</button>').join(""));
+        };
+        group.ontoggle = fill;
+        group.open = rows.some(r => r.id === refundOf);
+        fill();
+        list.append(group);
+      }
+      showDialog("refund-overlay",el("refund-original"),"refund-title");
+      const selected = list.querySelector('[aria-pressed="true"]');
+      list.scrollTop = 0;
+      if (selected) selected.scrollIntoView({block:"nearest"});
+    };
+    for (const type of ["contextmenu","dragstart","selectstart"]) overlay.addEventListener(type,event => event.preventDefault());
+    overlay.onclick = event => {
+      if (event.target === overlay || event.target.closest("#refund-close")) return close();
+      const item = event.target.closest("[data-expense]");
+      if (!item) return;
+      if (refundOf !== item.dataset.expense) {
+        refundOf = item.dataset.expense;
+        from = refundExpense()?.account.id ?? null;
+      }
+      renderForm();
+      close();
+    };
+    let drag;
+    const sheet = handle.parentElement;
+    handle.onpointerdown = event => {
+      if (!event.isPrimary || event.button || event.target.closest("button")) return;
+      drag = {id:event.pointerId,y:event.clientY};
+      handle.setPointerCapture(drag.id);
+    };
+    handle.onpointermove = event => {
+      if (event.pointerId !== drag?.id) return;
+      sheet.style.transform = "translateY(" + Math.max(0,event.clientY-drag.y) + "px)";
+    };
+    handle.onpointerup = handle.onpointercancel = handle.onlostpointercapture = event => {
+      if (event.pointerId !== drag?.id) return;
+      const dismiss = event.type === "pointerup" && event.clientY-drag.y > 52;
+      drag = null;
+      sheet.style.transform = "";
+      if (dismiss) close();
+    };
+  }
   function back() {
+    if (!el("refund-overlay").hidden) { hideDialog("refund-overlay"); return true; }
+    if (!el("bill-picker").hidden) { closeBillPicker(); return true; }
     if (page === "billImport") return billImport.back();
     if (inlinePickerMode) { setInlinePicker(""); return true; }
     if (!el("dca-cycle-overlay").hidden) { closeCyclePicker(); return true; }
@@ -2756,6 +3010,7 @@ const bookkeeping = (() => {
     lockGuardInput(el("book-repeat-count"));
     lockGuardInput(el("book-repeat-mode"));
     el("book-kinds").onclick = event => {
+      if (refundOf) return;
       if (hasLivePlan(previous)) return;
       const next = event.target.closest("button")?.dataset.kind;
       if (next && next !== kind) {
@@ -2773,14 +3028,7 @@ const bookkeeping = (() => {
       event.preventDefault();
       submit(event.submitter?.id === "book-again" ? "again" : "save");
     };
-    el("book-banner").onclick = () => {
-      el("toast").hidden = true;
-      runDuePlans();
-      month = thisMonth();
-      filterKind = "";
-      showPage("bills");
-      renderBills();
-    };
+    const banner = el("book-banner");
     const periodRow = el("book-period-row");
     if (periodRow) {
       initGlassRefractMap();
@@ -2793,7 +3041,51 @@ const bookkeeping = (() => {
       let dragChaseRaf = 0, dragChaseLastTime = 0;
       let glideRaf = 0;
       let fadeTimer = 0;
-      let handledUntil = 0;
+      // A collapsed card starts expanding on pointerdown. Only a card that
+      // was already at rest then can open on the corresponding native click.
+      let tap = null;
+      const ready = () => !dragActive && !glideRaf && !dragChaseRaf;
+      const cancelTap = () => { tap = null; };
+      const beginTap = (event,period) => {
+        tap = ready() && event.isPrimary && event.button === 0 &&
+          (period === "month" || periodU === periodIndex(period)) ?
+          {period,id:event.pointerId,x:event.clientX,y:event.clientY,time:event.timeStamp} : null;
+      };
+      const trackTap = event => {
+        if (!tap || tap.id !== event.pointerId) return;
+        if (Math.hypot(event.clientX - tap.x,event.clientY - tap.y) > 8 ||
+            event.timeStamp - tap.time >= 450) cancelTap();
+        else if (event.type === "pointerup") tap.released = true;
+      };
+      const activate = event => {
+        const candidate = tap;
+        cancelTap();
+        if (!ready()) return;
+        const isBanner = event.currentTarget === banner;
+        // Pointer capture may retarget the click to the row. Keyboard and
+        // assistive activation have no pointer sequence and use the button.
+        if (event.detail) {
+          if (candidate?.released && isBanner === (candidate.period === "month") &&
+              (isBanner || candidate.period === activePeriod)) openBills(candidate.period);
+          return;
+        }
+        const period = isBanner ? "month" : event.target.closest(".bk-period-card")?.dataset.period;
+        if (!period) return;
+        if (isBanner || period === activePeriod) openBills(period);
+        else glideTo(periodIndex(period));
+      };
+      banner.addEventListener("pointerdown",event => beginTap(event,"month"));
+      window.addEventListener("pointerdown",cancelTap,true);
+      window.addEventListener("pointermove",trackTap,{passive:true});
+      window.addEventListener("pointerup",trackTap,{passive:true});
+      window.addEventListener("pointercancel",cancelTap);
+      window.addEventListener("blur",cancelTap);
+      for (const target of [banner,periodRow]) {
+        target.addEventListener("click",activate);
+        for (const type of ["contextmenu","selectstart","dragstart"]) {
+          target.addEventListener(type,event => { cancelTap(); event.preventDefault(); });
+        }
+      }
       const lensEl = () => periodRow.querySelector(".bk-period-lens");
       const lensOutset = () => (window.innerWidth || 390) <= 359 ? 5 : 6;
       const rowGap = () => (window.innerWidth || 390) <= 359 ? 6 : 8;
@@ -2983,7 +3275,7 @@ const bookkeeping = (() => {
       periodGlide = glideTo;
       const abortInteraction = () => {
         const restore = Math.round(dragActive ? startU : periodU);
-        if (dragActive) handledUntil = Date.now() + 360;
+        cancelTap();
         const pid = dragPointerId;
         dragActive = false;
         dragMoved = false;
@@ -3008,6 +3300,7 @@ const bookkeeping = (() => {
         const lens = lensEl();
         if (!card || !lens || !rowGeometry()) return;
         const hitIdx = periodIndex(card.dataset.period);
+        beginTap(event,card.dataset.period);
         clearFadeTimer();
         stopGlide();
         dragActive = true;
@@ -3089,7 +3382,7 @@ const bookkeeping = (() => {
         dragMoved = false;
         dragPointerId = null;
         stopDragChase();
-        handledUntil = Date.now() + 360;
+        if (wasMoved) cancelTap();
         if (pid !== null) {
           try { if (periodRow.hasPointerCapture?.(pid)) periodRow.releasePointerCapture(pid); } catch {}
         }
@@ -3123,19 +3416,8 @@ const bookkeeping = (() => {
       window.addEventListener("blur",onLensBlur);
       document.addEventListener("visibilitychange",onLensVisibility);
       periodRow.addEventListener("lostpointercapture",onLensCancel);
-      for (const blocked of ["contextmenu","selectstart","dragstart"]) {
-        periodRow.addEventListener(blocked,event => event.preventDefault());
-      }
-      periodRow.addEventListener("click",event => {
-        if (Date.now() < handledUntil) return;
-        const card = event.target.closest(".bk-period-card");
-        if (!card) return;
-        const targetIdx = periodIndex(card.dataset.period);
-        if (targetIdx !== Math.round(periodU)) {
-          glideTo(targetIdx);
-        }
-      });
       periodRow.addEventListener("keydown",event => {
+        if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault();
         if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
         const idx = periodIndex(activePeriod);
         event.preventDefault();
@@ -3144,16 +3426,10 @@ const bookkeeping = (() => {
         periodRow.querySelector('[data-period="' + periodOrder[nextIdx] + '"]')?.focus();
       });
     }
-    el("bill-month").onchange = event => {
-      const value = event.target.value;
-      if (/^\d{4}-(0[1-9]|1[0-2])$/.test(value) && value >= "1970-01") month = value;
-      renderBills();
-    };
+    const refreshBillCalendar = bindBillPicker();
     document.querySelectorAll("[data-month-step]").forEach(button => button.onclick = () => {
-      const date = new Date(month + "-01T12:00");
-      date.setMonth(date.getMonth() + Number(button.dataset.monthStep));
-      if (date.getFullYear() < 1970 || date.getFullYear() > 9999) return;
-      month = local(date).slice(0,7);
+      const date = stepDate(selectedRange(),Number(button.dataset.monthStep));
+      if (supportedDate(date)) selectBillDate(date);
       renderBills();
     });
     el("bill-filters").onclick = event => {
@@ -3162,6 +3438,8 @@ const bookkeeping = (() => {
       filterKind = button.dataset.filterKind;
       renderBills();
     };
+    bindCardPress(el("bill-days"),"[data-bill-id]",() => page === "bills",openBillMenu);
+    bindRefundPicker();
     el("bill-days").onclick = event => {
       const button = event.target.closest("[data-bill]");
       if (button) openEntry(entries()[button.dataset.bill]);
@@ -3187,12 +3465,15 @@ const bookkeeping = (() => {
       if (page === "dashboard") {
         if (ran) renderDashboard();
         else renderSummary();
-      } else if (page === "bills") renderBills();
-      else if (page === "dcaPlans") renderDcaPlans();
+      } else if (page === "bills") {
+        renderBills();
+        refreshBillCalendar();
+      } else if (page === "dcaPlans") renderDcaPlans();
       else if (page === "book" && editingPlanId) renderDcaControls();
       else if (ran && page === "assets") renderAmounts();
       else if (ran && page === "details") renderAssetDetails();
       else if (ran && page === "history") renderMovementHistory();
+      if (page === "book" && inlinePickerMode === "date" && !dtMonthPickMode) renderDtCalendar();
     }
     scheduleMidnight();
     document.addEventListener("visibilitychange",refreshTimeSensitiveViews);
@@ -3506,6 +3787,14 @@ const bookkeeping = (() => {
     },{passive:false});
 
     return {
+      // Freeze a dismissed dropdown, or finish the pending tap before accepting.
+      settle() {
+        const slot = snapping ? targetPos / WHEEL_ITEM_H : Math.round(pos / WHEEL_ITEM_H);
+        stopAnim();
+        dragging = false;
+        pos = (loop ? wrapIdx(slot) : clampIdx(slot)) * WHEEL_ITEM_H;
+        renderFrame();
+      },
       setItems(nextItems,selectedValue) {
         stopAnim();
         items = nextItems || [];
@@ -4084,6 +4373,83 @@ const bookkeeping = (() => {
       else if (action === "delete") deleteDcaPlan(plan.id);
     },"定投快捷操作",originPress);
   }
+  function bindCardPress(listEl,selector,enabled,openMenu) {
+    listEl.addEventListener("contextmenu",event => {
+      if (event.target.closest(selector)) event.preventDefault();
+    });
+    let press = null, blocked = false;
+    const cancel = () => {
+      if (!press) return;
+      clearTimeout(press.pressTimer);
+      clearTimeout(press.timer);
+      press.card.classList.remove("pressing");
+      press = null;
+    };
+    listEl.addEventListener("selectstart",event => { if (enabled()) event.preventDefault(); });
+    listEl.addEventListener("dragstart",event => { if (enabled()) event.preventDefault(); });
+    listEl.addEventListener("pointerdown",event => {
+      blocked = false;
+      if (!enabled() || (typeof cardMenuState !== "undefined" && cardMenuState) || (typeof cardMenuClosing !== "undefined" && cardMenuClosing)) return;
+      if (!event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return;
+      const card = event.target.closest(selector);
+      if (!card) return;
+      cancel();
+      const info = {card,id:event.pointerId,x:event.clientX,y:event.clientY,pressTimer:0,timer:0};
+      info.pressTimer = setTimeout(() => {
+        if (press !== info) return;
+        card.classList.add("pressing");
+      },110);
+      info.timer = setTimeout(() => {
+        if (press !== info) return;
+        if (!card.isConnected || !enabled()) return cancel();
+        press = null;
+        blocked = true;
+        openMenu(card, { id: info.id, x: info.x, y: info.y });
+      },310);
+      press = info;
+    });
+    window.addEventListener("pointermove",event => {
+      if (!press || event.pointerId !== press.id) return;
+      if (Math.hypot(event.clientX - press.x,event.clientY - press.y) > 10) { blocked = true; cancel(); }
+    },{passive:true});
+    window.addEventListener("pointerup",event => {
+      if (press && event.pointerId === press.id) cancel();
+    },{passive:true});
+    window.addEventListener("pointercancel",event => {
+      if (press && event.pointerId === press.id) cancel();
+    },{passive:true});
+    window.addEventListener("blur",cancel);
+    window.addEventListener("orientationchange",cancel);
+    document.addEventListener("visibilitychange",() => { if (document.hidden) cancel(); });
+    window.addEventListener("scroll",cancel,{passive:true,capture:true});
+    listEl.addEventListener("click",event => {
+      if (!blocked || !event.detail) return;
+      blocked = false;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    },true);
+  }
+  function openBillMenu(card,press) {
+    const findRow = () => entries().find(row => row.id === card.dataset.billId);
+    const row = findRow();
+    if (!row) return;
+    const expense = row.kind === "expense";
+    const specs = [];
+    if (expense) specs.push({
+      action:"refund",label:"退款",dx:-48,dyAbove:-104,dyBelow:22,delay:0,
+      svg:'<path d="m8 3-5 5 5 5M3 8h12a6 6 0 0 1 0 12h-4"/><path d="m11 11 2 3 2-3m-4 4h4m-2-1v4"/>'
+    });
+    specs.push({
+      action:"delete",label:"删除",dx:expense ? 48 : 0,dyAbove:-104,dyBelow:22,delay:expense ? 40 : 0,
+      svg:'<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6m4-6v6"/>'
+    });
+    openFloatingCardMenu(card,specs,action => {
+      const current = findRow();
+      if (!current || current.kind !== row.kind || !card.isConnected) return;
+      if (action === "refund" && expense) openEntry(null,false,null,null,current);
+      else if (action === "delete") pick(el("book-delete"),current,card);
+    },"账单快捷操作",press);
+  }
   function bindDcaPlansPage() {
     const billsPage = el("bills-page");
     if (billsPage) {
@@ -4153,6 +4519,7 @@ const bookkeeping = (() => {
     }
     const planBillsList = el("dca-plan-bills-list");
     if (planBillsList) {
+      bindCardPress(planBillsList,"[data-bill-id]",() => page === "dcaPlans" && !dcaBillBatching,openBillMenu);
       planBillsList.addEventListener("click",event => {
         const btn = event.target.closest("[data-bill]");
         if (!btn) return;
@@ -4171,51 +4538,8 @@ const bookkeeping = (() => {
     }
     const listEl = el("dca-plans-list");
     if (!listEl) return;
-    let planPress = null, suppressPlanClick = false;
-    const clearPlanPress = () => {
-      if (!planPress) return;
-      clearTimeout(planPress.pressTimer);
-      clearTimeout(planPress.timer);
-      planPress.card.classList.remove("pressing");
-      planPress = null;
-    };
-    listEl.addEventListener("selectstart",event => { if (page === "dcaPlans") event.preventDefault(); });
-    listEl.addEventListener("dragstart",event => { if (page === "dcaPlans") event.preventDefault(); });
-    listEl.addEventListener("pointerdown",event => {
-      if (page !== "dcaPlans" || (typeof cardMenuState !== "undefined" && cardMenuState) || (typeof cardMenuClosing !== "undefined" && cardMenuClosing)) return;
-      if (!event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return;
-      const card = event.target.closest(".dca-plan-card");
-      if (!card) return;
-      suppressPlanClick = false;
-      clearPlanPress();
-      const info = {card,id:event.pointerId,x:event.clientX,y:event.clientY,pressTimer:0,timer:0};
-      info.pressTimer = setTimeout(() => {
-        if (planPress !== info) return;
-        card.classList.add("pressing");
-      },110);
-      info.timer = setTimeout(() => {
-        if (planPress !== info) return;
-        planPress = null;
-        suppressPlanClick = true;
-        openPlanCardMenu(card, { id: info.id, x: info.x, y: info.y });
-      },310);
-      planPress = info;
-    });
-    window.addEventListener("pointermove",event => {
-      if (!planPress || event.pointerId !== planPress.id) return;
-      if (Math.hypot(event.clientX - planPress.x,event.clientY - planPress.y) > 10) clearPlanPress();
-    },{passive:true});
-    window.addEventListener("pointerup",event => {
-      if (planPress && event.pointerId === planPress.id) clearPlanPress();
-    },{passive:true});
-    window.addEventListener("pointercancel",event => {
-      if (planPress && event.pointerId === planPress.id) clearPlanPress();
-    },{passive:true});
-    window.addEventListener("blur",clearPlanPress);
-    window.addEventListener("orientationchange",clearPlanPress);
-    document.addEventListener("visibilitychange",() => { if (document.hidden) clearPlanPress(); });
+    bindCardPress(listEl,".dca-plan-card",() => page === "dcaPlans",openPlanCardMenu);
     listEl.addEventListener("click",event => {
-      if (suppressPlanClick) { suppressPlanClick = false; return; }
       const card = event.target.closest(".dca-plan-card");
       if (!card) return;
       runDuePlans();
@@ -4285,20 +4609,186 @@ const bookkeeping = (() => {
       });
       return;
     }
+    grid.innerHTML = calendarDays(dtViewYear,dtViewMonth,
+      dtViewYear === dtYear && dtViewMonth === dtMonth ? dtDay : 0);
+  }
+  function calendarCellAttrs(classes,isToday) {
+    return 'class="' + classes + (isToday ? ' today' : '') + '"' + (isToday ? ' aria-current="date"' : '');
+  }
+  function calendarDays(year,month,selectedDay) {
     const today = new Date();
     const tY = today.getFullYear(), tM = today.getMonth(), tD = today.getDate();
-    const firstDow = new Date(dtViewYear,dtViewMonth,1).getDay();
-    const daysInMonth = new Date(dtViewYear,dtViewMonth + 1,0).getDate();
+    const firstDow = new Date(year,month,1).getDay();
+    const daysInMonth = new Date(year,month + 1,0).getDate();
     let html = "";
     for (let i = 0; i < firstDow; i++) html += '<span class="dt-cal-blank" aria-hidden="true"></span>';
     for (let d = 1; d <= daysInMonth; d++) {
-      const isSelected = dtViewYear === dtYear && dtViewMonth === dtMonth && d === dtDay;
-      const isToday = dtViewYear === tY && dtViewMonth === tM && d === tD;
-      html += '<button type="button" class="dt-cal-day' + (isSelected ? " selected" : "") +
-        (isToday ? " today" : "") + '" data-cal-day="' + d + '" aria-pressed="' + isSelected + '">' + d + '</button>';
+      const isSelected = d === selectedDay;
+      const isToday = year === tY && month === tM && d === tD;
+      const attrs = calendarCellAttrs(isSelected ? "dt-cal-day selected" : "dt-cal-day",isToday);
+      html += '<button type="button" ' + attrs + ' data-cal-day="' + d + '" aria-pressed="' + isSelected + '">' + d + '</button>';
     }
-    grid.innerHTML = html;
+    return html;
   }
+  function calendarWeeks(year,month,range) {
+    const start = new Date(calendarWeekInfo(new Date(year,month,1)).start);
+    const today = new Date();
+    let html = "";
+    for (let offset = 0; offset < 42; offset += 7) {
+      const days = Array.from({length:7},(_,i) =>
+        new Date(start.getFullYear(),start.getMonth(),start.getDate() + offset + i));
+      if (days[0].getMonth() !== month && offset) break;
+      const {weekNo,weekYear} = calendarWeekInfo(days[0]);
+      const selected = +days[0] === range.start;
+      const title = weekYear + "年第" + weekNo + "周，" + formatYmd(days[0]) + "至" + formatYmd(days[6]);
+      // Anchor in the displayed month, including weeks straddling a year boundary.
+      const day = days.find(d => d.getMonth() === month).getDate();
+      html += '<button type="button" class="bill-week' + (selected ? ' selected' : '') +
+        '" aria-pressed="' + selected + '" aria-label="' + title + '" data-cal-day="' + day + '">' +
+        '<span class="week-number">' + weekNo + '</span>';
+      for (const d of days) {
+        const isToday = d.toDateString() === today.toDateString();
+        const attrs = calendarCellAttrs(d.getMonth() !== month ? "outside-month" : "",isToday);
+        html += '<span ' + attrs + '>' + d.getDate() + '</span>';
+      }
+      html += '</button>';
+    }
+    return html;
+  }
+
+  let closeBillPicker;
+  function bindBillPicker() {
+    const trigger = el("bill-month"), panel = el("bill-picker"), calendar = el("bill-calendar");
+    const wheels = el("bill-wheels"), yearCol = el("bill-wheel-year"), monthCol = el("bill-wheel-month");
+    const title = el("bill-cal-month-btn"), done = el("bill-picker-done");
+    const prev = el("bill-cal-prev"), next = el("bill-cal-next");
+    let year, month, yearWheel, monthWheel;
+    const withCalendar = () => billPeriod === "day" || billPeriod === "week";
+
+    function updateTitle() {
+      el("bill-cal-month-label").textContent = year + "年" + (billPeriod === "year" ? "" : (month + 1) + "月");
+      yearCol.setAttribute("aria-valuenow",year);
+      monthCol.setAttribute("aria-valuenow",month + 1);
+    }
+    function prepareWheels() {
+      if (!yearWheel) {
+        yearWheel = createIosWheel(yearCol,i => { year = 1970 + i; updateTitle(); });
+        monthWheel = createIosWheel(monthCol,i => { month = i; updateTitle(); },{loop:true});
+        yearWheel.setItems(Array.from({length:9999 - 1970 + 1},(_,i) =>
+          ({value:1970 + i,label:(1970 + i) + "年"})),year);
+        monthWheel.setItems(dtMonths,month);
+      } else {
+        yearWheel.setValue(year);
+        monthWheel.setValue(month);
+      }
+    }
+    function settleWheels() {
+      if (wheels.hidden) return;
+      yearWheel.settle();
+      monthWheel.settle();
+    }
+    function draw(showWheels) {
+      const week = billPeriod === "week";
+      title.disabled = !withCalendar();
+      title.classList.toggle("open",showWheels);
+      title.setAttribute("aria-expanded",String(showWheels));
+      el("bill-cal-nav").hidden = showWheels;
+      done.hidden = !showWheels;
+      calendar.hidden = showWheels;
+      wheels.hidden = !showWheels;
+      monthCol.hidden = billPeriod === "year";
+      wheels.classList.toggle("year-only",monthCol.hidden);
+      updateTitle();
+      if (showWheels) {
+        prepareWheels();
+        return;
+      }
+      prev.disabled = year === 1970 && month === 0;
+      next.disabled = year === 9999 && month === 11;
+      calendar.classList.toggle("is-week",week);
+      el("bill-cal-weekdays").innerHTML = (week ? ["周号","一","二","三","四","五","六","日"] :
+        ["周日","周一","周二","周三","周四","周五","周六"]).map(d => "<span>" + d + "</span>").join("");
+      const range = selectedRange(), day = new Date(range.start);
+      el("bill-cal-grid").innerHTML = week ? calendarWeeks(year,month,range) :
+        calendarDays(year,month,year === day.getFullYear() && month === day.getMonth() ? day.getDate() : 0);
+    }
+    closeBillPicker = () => {
+      settleWheels();
+      panel.hidden = true;
+      trigger.setAttribute("aria-expanded","false");
+      trigger.focus({preventScroll:true});
+    };
+    function accept(day) {
+      selectBillDate(new Date(year,month,day,12));
+      closeBillPicker();
+      renderBills();
+    }
+    trigger.onclick = () => {
+      if (!panel.hidden) return closeBillPicker();
+      const date = billAnchor || new Date();
+      year = date.getFullYear();
+      month = date.getMonth();
+      panel.hidden = false;
+      panel.scrollTop = 0;
+      trigger.setAttribute("aria-expanded","true");
+      draw(!withCalendar());
+      (wheels.hidden ? title : yearCol).focus({preventScroll:true});
+    };
+    for (const button of [prev,next]) button.onclick = () => {
+      const date = new Date(year,month + (button === prev ? -1 : 1),1);
+      year = date.getFullYear();
+      month = date.getMonth();
+      draw(false);
+    };
+    title.onclick = () => {
+      settleWheels();
+      draw(wheels.hidden);
+    };
+    done.onclick = () => {
+      settleWheels();
+      if (!withCalendar()) return accept(1);
+      draw(false);
+      title.focus({preventScroll:true});
+    };
+    calendar.onclick = event => {
+      const cell = event.target.closest("[data-cal-day]");
+      if (cell) accept(Number(cell.dataset.calDay));
+    };
+    // The pointer-driven wheels handle inertia. Suppress native touch flings
+    // here so the browser does not consume the next tap to stop scrolling.
+    wheels.addEventListener("touchstart",event => event.preventDefault(),{passive:false});
+    wheels.onkeydown = event => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        done.click();
+        return;
+      }
+      const step = {ArrowUp:-1,ArrowDown:1,PageUp:-10,PageDown:10}[event.key];
+      if (!step) return;
+      event.preventDefault();
+      settleWheels();
+      if (event.target === yearCol) {
+        year = Math.max(1970,Math.min(9999,year + step));
+        yearWheel.setValue(year);
+      } else {
+        month = (month + step + 12) % 12;
+        monthWheel.setValue(month);
+      }
+      updateTitle();
+    };
+    document.addEventListener("click",event => {
+      if (panel.hidden || panel.contains(event.target) || trigger.contains(event.target)) return;
+      closeBillPicker();
+      if (!event.target.closest("[data-month-step]")) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    },true);
+    return () => {
+      if (!panel.hidden && !calendar.hidden) draw(false);
+    };
+  }
+
   function setInlinePicker(mode) {
     const next = mode === inlinePickerMode ? "" : mode;
     inlinePickerMode = next;
@@ -4413,7 +4903,7 @@ const bookkeeping = (() => {
   }
   return {clean,bind,monthly,replayRepayment,validateMovement,renderSummary,runDuePlans,back,openFor,validBillId,movementTitle,
     calendarWeekInfo,computePeriodStats,setActivePeriodCard,
-    editBill:row => openEntry(row),deleteBill:row => {
+    refundDeleteNotice,editBill:row => openEntry(row),deleteBill:row => {
       const pid = row?.planId || null;
       const next = copy(state), active = next[state.mode], touched = new Set();
       applyPost(active,row,null,touched);
