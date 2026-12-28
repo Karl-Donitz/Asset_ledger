@@ -1832,7 +1832,7 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/></svg>
       </button></li>
       <li><button type="button" class="settings-row" id="offline-api-settings" hidden>联网请求密钥</button></li>
-      <li><button type="button" class="settings-row" id="open-changelog">更新日志<span class="settings-version">3.2.2</span></button></li>
+      <li><button type="button" class="settings-row" id="open-changelog">更新日志<span class="settings-version">3.2.3</span></button></li>
     </ul>
     <input type="file" id="ledger-backup-file" accept="application/json,.json" hidden>
   </section>
@@ -1842,6 +1842,17 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
       <h2 id="changelog-heading" tabindex="-1">更新日志</h2>
     </div>
     <ol class="changelog" reversed>
+      <li class="card">
+        <div class="release-head"><h3>3.2.3</h3><time datetime="2026-12-28">2026-12-28</time></div>
+        <ul class="release-items">
+          <li>新增日、周、年账单，点击首页已展开的收支卡片即可查看，返回时保留选中的卡片。</li>
+          <li>账单页支持用下拉日历选择日期或整周，用滚轮选择年月或年份，日历高亮今天并用绿框标出所选日期或周。</li>
+          <li>在账单和定投明细中长按流水并上滑即可快捷删除，首次使用时显示引导线。</li>
+          <li>长按支出可分次退款，支持按月换选原支出，原账单显示累计已退金额。</li>
+          <li>普通支出和还款利息可退到其他资产账户，负债支出只能退回原负债账户。</li>
+          <li>退款沿用原支出分类并计入收入，删除原支出时一并删除关联退款。</li>
+        </ul>
+      </li>
       <li class="card">
         <div class="release-head"><h3>3.2.2</h3><time datetime="2026-12-27">2026-12-27</time></div>
         <ul class="release-items">
@@ -2991,9 +3002,9 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
 <div id="toast" class="toast" role="status" hidden></div>
 
 <script src="./asset-details.js?v=3.2.0-47"></script>
-<script src="./movement-history.js?v=3.2.2-refunds"></script>
+<script src="./movement-history.js?v=3.2.3"></script>
 <script src="./category-motion.js?v=3.1.8.3"></script>
-<script src="./amount-edits.js?v=3.2.2-refund-undo"></script>
+<script src="./amount-edits.js?v=3.2.3"></script>
 <script src="./position-transfer.js?v=3.2.0-47"></script>
 <script src="./detail-actions.js?v=3.2.0-47"></script>
 <script src="./import-category-picker.js?v=3.1.7"></script>
@@ -3004,7 +3015,7 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
 <script src="./bill-file.js?v=3.1.7"></script>
 <script src="./bill-match.js?v=3.1.7"></script>
 <script src="./bill-import.js?v=3.2.0"></script>
-<script src="./bookkeeping.js?v=3.2.2-refund-undo"></script>
+<script src="./bookkeeping.js?v=3.2.3"></script>
 <script>
 "use strict";
 
