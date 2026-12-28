@@ -1892,7 +1892,7 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/></svg>
       </button></li>
       <li><button type="button" class="settings-row" id="offline-api-settings" hidden>联网请求密钥</button></li>
-      <li><button type="button" class="settings-row" id="open-changelog">更新日志<span class="settings-version">3.2.3</span></button></li>
+      <li><button type="button" class="settings-row" id="open-changelog">更新日志<span class="settings-version">3.2.4</span></button></li>
     </ul>
     <input type="file" id="ledger-backup-file" accept="application/json,.json" hidden>
   </section>
@@ -1902,6 +1902,17 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
       <h2 id="changelog-heading" tabindex="-1">更新日志</h2>
     </div>
     <ol class="changelog" reversed>
+      <li class="card">
+        <div class="release-head"><h3>3.2.4</h3><time datetime="2026-12-29">2026-12-29</time></div>
+        <ul class="release-items">
+          <li>日、周、月、年账单新增日期下拉箭头，左右切换箭头去掉底色，更易与返回键区分。</li>
+          <li>账单支持多选和批量删除，确认前显示包含关联还款本息和退款在内的实际删除笔数。</li>
+          <li>尚未退款的支出可批量全额原路退款，确认前可核对笔数、总金额和跳过的笔数。</li>
+          <li>在资产账户批量管理中，拖动右侧三条横线即可调整同一分类内的账户顺序，记账时同步显示，常用账户顺序不变。</li>
+          <li>前两次进入可排序的账户批量管理界面时，毛玻璃箭头和卡片交换动画会演示拖动方向。</li>
+          <li>修复长按账单时浮起卡片的圆角毛刺。</li>
+        </ul>
+      </li>
       <li class="card">
         <div class="release-head"><h3>3.2.3</h3><time datetime="2026-12-28">2026-12-28</time></div>
         <ul class="release-items">
@@ -3080,12 +3091,12 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
 </div>
 <div id="toast" class="toast" role="status" hidden></div>
 
-<script src="./asset-details.js?v=3.2.3-order"></script>
+<script src="./asset-details.js?v=3.2.4"></script>
 <script src="./movement-history.js?v=3.2.3"></script>
 <script src="./category-motion.js?v=3.1.8.3"></script>
 <script src="./amount-edits.js?v=3.2.3"></script>
 <script src="./position-transfer.js?v=3.2.0-47"></script>
-<script src="./detail-actions.js?v=3.2.3-swap"></script>
+<script src="./detail-actions.js?v=3.2.4"></script>
 <script src="./import-category-picker.js?v=3.1.7"></script>
 <script src="./deck-canvas.js?v=3.1.7"></script>
 <script src="./import-deck.js?v=3.1.7"></script>
@@ -3094,7 +3105,7 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
 <script src="./bill-file.js?v=3.1.7"></script>
 <script src="./bill-match.js?v=3.1.7"></script>
 <script src="./bill-import.js?v=3.2.0"></script>
-<script src="./bookkeeping.js?v=3.2.3-batch-undo"></script>
+<script src="./bookkeeping.js?v=3.2.4"></script>
 <script>
 "use strict";
 
