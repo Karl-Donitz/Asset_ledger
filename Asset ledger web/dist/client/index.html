@@ -215,9 +215,31 @@ h2 { font-size:17px; letter-spacing:.025em }
 .batch-choice { display:none }
 .batching .batch-choice { display:flex; padding:12px 15px; align-items:center; position:absolute; inset:0; cursor:pointer }
 .batching .position-card {
-  position:relative; padding-left:46px; scroll-margin-bottom:100px; display:grid;
+  position:relative; padding-inline:44px 48px; scroll-margin-bottom:100px; display:grid;
   grid-template-columns:minmax(0,1fr) auto; column-gap:10px; align-items:center;
 }
+.position-grip { display:none }
+.batching .batch-choice { right:44px }
+.batching .position-grip {
+  display:grid; place-items:center; position:absolute; inset:0 0 0 auto; width:44px;
+  border:0; padding:0; background:transparent; color:#70857a; border-radius:16px;
+  cursor:grab; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none
+}
+.position-grip svg { width:21px; height:21px; fill:none; stroke:currentColor; stroke-width:1.85; stroke-linecap:round; stroke-linejoin:round; pointer-events:none }
+.position-grip:disabled { opacity:.35; cursor:default }
+.position-grip:focus-visible { outline-offset:-5px }
+#detail-page.batching #detail-items { overflow-anchor:none }
+.batching .position-card.lifted {
+  z-index:2; box-shadow:0 8px 22px #153f302b; border-color:#78aa92
+}
+.batching .lifted .position-grip { cursor:grabbing; color:var(--forest) }
+.position-swap-cue {
+  display:grid; place-items:center; position:absolute; width:38px; height:38px; border-radius:50%;
+  background:linear-gradient(145deg,#f5fff7a1,#d3ead8c2); border:1px solid #ffffffed; color:var(--forest);
+  box-shadow:inset 0 1px 3px #fff,0 4px 12px #1a473032; pointer-events:none;
+  backdrop-filter:blur(7px) saturate(1.25); -webkit-backdrop-filter:blur(7px) saturate(1.25)
+}
+.position-swap-cue svg { width:23px; height:23px; stroke-width:2.1 }
 .batching .position-foot { grid-column:2; grid-row:1/3; max-width:min(35vw,236px) }
 .batching .position-share { margin:3px 0 0 }
 .batching .position-amount { font-size:17px }
@@ -1138,7 +1160,11 @@ body[data-page="assets"] .main { padding-bottom:calc(var(--asset-nav-offset, 74p
 #dca-batch-cancel { border:none; background:transparent; color:var(--muted); font-size:13px; font-weight:620; padding:0 6px; min-height:38px; cursor:pointer; white-space:nowrap }
 .bk-day .card { padding:0 15px }
 .bk-line { width:100%; gap:12px; padding:15px 0; text-align:left }
-.bk-line+.bk-line { border-top:1px solid var(--line) }
+.bk-line { position:relative }
+.bk-line+.bk-line::after {
+  content:""; position:absolute; inset:0 0 auto; height:1px; background:var(--line); pointer-events:none
+}
+.bk-line.pressing::after,.bk-line.menu-origin::after { opacity:0 }
 .bk-line,.bk-line *,#refund-overlay *,#refund-original,#refund-original * {
   -webkit-tap-highlight-color:transparent; -webkit-touch-callout:none; -webkit-user-select:none; user-select:none
 }
@@ -1146,9 +1172,21 @@ body[data-page="assets"] .main { padding-bottom:calc(var(--asset-nav-offset, 74p
 .bk-line[data-bill-id] { touch-action:pan-y; transition:transform .18s ease }
 .bk-line.menu-origin { visibility:hidden }
 .bk-line.pressing { transform:scale(.976) }
-.card-menu-stage .bk-line.card-menu-clone { border:0; touch-action:none }
+/* The content keeps its original width. Only the rounded plate paints the lifted row. */
+.card-menu-stage .bk-line.card-menu-clone {
+  background:transparent; border:0; border-radius:17px; box-shadow:none; touch-action:none;
+  isolation:isolate; will-change:transform; transition-property:transform
+}
+.card-menu-stage:not(.open):not(.closing) .bk-line.card-menu-clone { transform:scale(.976) }
 .card-menu-stage .bk-line.card-menu-clone::before {
-  content:""; position:absolute; inset:0 -10px; background:var(--paper); border-radius:16px; z-index:-1
+  content:""; position:absolute; inset:0 -10px; border-radius:inherit; z-index:-1;
+  background:var(--paper); box-shadow:0 14px 32px rgba(10,26,21,.24);
+  opacity:0; transition:opacity .16s ease
+}
+.card-menu-stage.open .bk-line.card-menu-clone::before { opacity:1 }
+.card-menu-stage .bk-line.card-menu-clone::after { content:none }
+@media(prefers-reduced-motion:reduce) {
+  .card-menu-stage .bk-line.card-menu-clone::before { transition:none }
 }
 .bk-line>span.bill-copy:last-child {
   display:grid; grid-template-columns:minmax(0,1fr) auto; min-width:0; align-items:center
@@ -3042,12 +3080,12 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
 </div>
 <div id="toast" class="toast" role="status" hidden></div>
 
-<script src="./asset-details.js?v=3.2.0-47"></script>
+<script src="./asset-details.js?v=3.2.3-order"></script>
 <script src="./movement-history.js?v=3.2.3"></script>
 <script src="./category-motion.js?v=3.1.8.3"></script>
 <script src="./amount-edits.js?v=3.2.3"></script>
 <script src="./position-transfer.js?v=3.2.0-47"></script>
-<script src="./detail-actions.js?v=3.2.0-47"></script>
+<script src="./detail-actions.js?v=3.2.3-order"></script>
 <script src="./import-category-picker.js?v=3.1.7"></script>
 <script src="./deck-canvas.js?v=3.1.7"></script>
 <script src="./import-deck.js?v=3.1.7"></script>
@@ -4415,6 +4453,7 @@ document.fonts?.ready.then(() => { scheduleDashboardFit(); });
 function showPage(nextPage) {
   if (nextPage === page) return;
   if (typeof closeCardMenu === "function" && (cardMenuState || cardMenuClosing)) { closeCardMenu(); finishCardMenuClose(); }
+  if (page === "details" && batching) setBatchMode(false);
   categoryMotion.finish();
   page = nextPage;
   syncDashboardPageAttr();
@@ -5466,7 +5505,7 @@ function openFloatingCardMenu(row, specs, onAction, label = "快捷操作", orig
     clone.style.setProperty("--inset", groupsStyle.getPropertyValue("--inset"));
     clone.style.setProperty("--slot", groupsStyle.getPropertyValue("--slot"));
   }
-  clone.style.borderRadius = rowStyle.borderRadius;
+  if (!row.classList.contains("bk-line")) clone.style.borderRadius = rowStyle.borderRadius;
   clone.style.left = rect.left + "px";
   clone.style.top = rect.top + "px";
   clone.style.width = rect.width + "px";

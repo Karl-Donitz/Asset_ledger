@@ -1,23 +1,243 @@
 let batching = false;
 
 function setBatchMode(enabled) {
+  positionOrder.cancel();
   batching = enabled;
   el("detail-back").textContent = enabled ? "取消选择" : "返回管理";
   el("detail-page").classList.toggle("batching",enabled);
   el("detail-batch").setAttribute("aria-pressed",String(enabled));
   el("batch-bar").inert = !enabled;
-  for (const id of ["detail-add","detail-import","detail-history","detail-save","detail-clear","remainder-edit","remainder-transfer","detail-undo","detail-redo"]) {
-    el(id).disabled = enabled;
-  }
-  if (!enabled) {
+  if (enabled) prepareBatchSelection(true);
+  else {
+    for (const id of batchLockedControls) el(id).disabled = false;
     renderAssetDetails();
     renderAmountEditButtons();
     el(el("detail-batch").disabled ? "detail-heading" : "detail-batch").focus({preventScroll:true});
-  } else {
-    el("detail-error").hidden = true;
-    updateBatchSelection();
   }
 }
+
+const batchLockedControls = ["detail-add","detail-import","detail-history","detail-save","detail-clear","remainder-edit","remainder-transfer","detail-undo","detail-redo"];
+
+function prepareBatchSelection(showHint) {
+  for (const id of batchLockedControls) el(id).disabled = true;
+  el("detail-error").hidden = true;
+  updateBatchSelection();
+  positionOrder.prepare(showHint);
+}
+
+// Reorder only the displayed IDs in each copy. Archived accounts and unsaved
+// amounts stay in their own slots. Amount undo must not undo a later sort.
+function savePositionOrder(category,ids) {
+  const wanted = new Set(ids);
+  function ordered(items) {
+    const byId = new Map(items.map(item => [item.id,item]));
+    const present = ids.filter(id => byId.has(id));
+    let i = 0;
+    return items.map(item => wanted.has(item.id) ? byId.get(present[i++]) : item);
+  }
+  const next = copy(state), saved = next[state.mode].positions;
+  if (saved[category]) {
+    const result = ordered(saved[category]);
+    if (result.some((item,i) => item !== saved[category][i])) {
+      saved[category] = result;
+      if (!save(next,true)) {
+        notify("账户排序未保存，已恢复原顺序");
+        return false;
+      }
+    }
+  }
+  for (const positions of [positionsDraft,...undoAmountEdits.map(s => s.positions),...redoAmountEdits.map(s => s.positions)]) {
+    if (positions?.[category]) positions[category] = ordered(positions[category]);
+  }
+  return true;
+}
+
+const positionOrder = (() => {
+  const hintKey = "asset-ledger.position-order-hint.v1";
+  const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const cards = () => [...el("detail-items").children];
+  const categoryOf = row => row.dataset.positionCategory;
+  let drag = null, guide = null;
+  const motions = new Set();
+
+  function stopGuide() {
+    if (!guide) return;
+    for (const animation of guide.animations) animation.cancel();
+    for (const cue of guide.cues) cue.remove();
+    guide = null;
+  }
+
+  function prepare(showHint) {
+    const rows = cards();
+    const counts = new Map();
+    for (const row of rows) counts.set(categoryOf(row),(counts.get(categoryOf(row)) || 0) + 1);
+    for (const row of rows) row.querySelector(".position-grip").disabled = counts.get(categoryOf(row)) < 2;
+    if (!showHint) return;
+    const first = rows.findIndex((row,i) => rows[i+1] && categoryOf(row) === categoryOf(rows[i+1]));
+    if (first < 0) return;
+    try {
+      const seen = Number(localStorage.getItem(hintKey)) || 0;
+      if (seen >= 2) return;
+      localStorage.setItem(hintKey,String(seen + 1));
+    } catch { return; }
+    const a = rows[first], b = rows[first+1];
+    if (b.getBoundingClientRect().bottom > innerHeight - el("batch-bar").offsetHeight - 24) {
+      a.scrollIntoView({block:"center",behavior:"instant"});
+    }
+    const top = a.getBoundingClientRect(), bottom = b.getBoundingClientRect();
+    const gap = bottom.top - top.bottom;
+    const cueSet = guide = {animations:[],cues:[]};
+    const still = reduced();
+    for (const row of [a,b]) {
+      const cue = document.createElement("span");
+      cue.className = "position-swap-cue";
+      cue.setAttribute("aria-hidden","true");
+      cue.innerHTML = '<svg viewBox="0 0 24 24"><path d="M7.5 20V4m-4 4 4-4 4 4M16.5 4v16m-4-4 4 4 4-4"/></svg>';
+      row.querySelector(".position-grip").append(cue);
+      cueSet.cues.push(cue);
+      const timing = {duration:1900,delay:100,fill:"both"};
+      cueSet.animations.push(cue.animate([{opacity:0},{opacity:1,offset:.12},{opacity:1,offset:.87},{opacity:0}],timing));
+      if (still) continue;
+      const distance = row === a ? bottom.height + gap : -top.height - gap;
+      const rest = "translate3d(0,0,0)", swap = "translate3d(0," + distance + "px,0)";
+      const pass = "translate3d(" + (row === a ? -7 : 7) + "px," + distance/2 + "px,0) scale(.97)";
+      cueSet.animations.push(row.animate([
+        {transform:rest,offset:0},{transform:rest,offset:.12,easing:"ease-in"},
+        {transform:pass,offset:.26,easing:"ease-out"},{transform:swap,offset:.4},
+        {transform:swap,offset:.58,easing:"ease-in"},{transform:pass,offset:.72,easing:"ease-out"},
+        {transform:rest,offset:.86},{transform:rest,offset:1}
+      ],timing));
+    }
+    cueSet.animations[0].onfinish = () => { if (guide === cueSet) stopGuide(); };
+  }
+
+  function move(rows,from,to) {
+    if (from === to || !rows[to]) return false;
+    const row = rows[from], target = rows[to], category = categoryOf(row);
+    const order = rows.map(r => r.dataset.position);
+    order.splice(to,0,order.splice(from,1)[0]);
+    if (!savePositionOrder(category,order)) return false;
+    target.parentNode.insertBefore(row,to > from ? target.nextSibling : target);
+    return true;
+  }
+
+  function finish(commit) {
+    if (!drag) return;
+    const {rows,from,to,grip,pointer,frame} = drag;
+    drag = null;
+    cancelAnimationFrame(frame);
+    if (grip.hasPointerCapture(pointer)) grip.releasePointerCapture(pointer);
+    const row = rows[from];
+    const animate = !reduced() && row.isConnected;
+    const starts = animate ? rows.map(item => item.getBoundingClientRect().top) : [];
+    for (const item of rows) {
+      item.style.transform = "";
+      item.style.transition = "";
+    }
+    row.classList.remove("lifted");
+    if (commit && batching && row.isConnected) move(rows,from,to);
+    const shifts = starts.map((y,i) => y - rows[i].getBoundingClientRect().top);
+    shifts.forEach((dy,i) => {
+      if (Math.abs(dy) < 1) return;
+      const animation = rows[i].animate([{transform:"translateY(" + dy + "px)"},{transform:"translateY(0)"}],
+        {duration:180,easing:"cubic-bezier(.2,.8,.25,1)"});
+      motions.add(animation);
+      animation.onfinish = () => motions.delete(animation);
+    });
+  }
+
+  function cancel() {
+    stopGuide();
+    finish(false);
+    for (const motion of motions) motion.cancel();
+    motions.clear();
+  }
+
+  function position() {
+    const {rows,from,boxes,startY,startScroll,y,gap} = drag;
+    const origin = boxes[from];
+    const dy = Math.max(boxes[0].top-origin.top,Math.min(boxes.at(-1).bottom-origin.bottom,y-startY+scrollY-startScroll));
+    rows[from].style.transform = "translate3d(0," + dy + "px,0) scale(1.015)";
+    let to = from;
+    // The leading edge crosses the midpoint of its neighbour, including
+    // when a long name wraps and adjacent cards have different heights.
+    while (to+1 < rows.length && origin.bottom+dy > boxes[to+1].top + boxes[to+1].height/2) to++;
+    while (dy < 0 && to > 0 && origin.top+dy < boxes[to-1].bottom - boxes[to-1].height/2) to--;
+    if (to === drag.to) return;
+    drag.to = to;
+    rows.forEach((row,i) => {
+      if (i === from) return;
+      const shift = i > from && i <= to ? -1 : i < from && i >= to ? 1 : 0;
+      row.style.transform = shift ? "translateY(" + shift*(origin.height + gap) + "px)" : "";
+    });
+  }
+
+  function tick() {
+    if (!drag) return;
+    const {y,limit,boxes,startScroll,startY} = drag;
+    const before = scrollY;
+    const offset = before - startScroll;
+    // Stop at this category's edges even in a parent category's combined list.
+    if (y < 64 && y < startY - 5 && boxes[0].top < offset) {
+      window.scrollBy(0,Math.max(-14,(y-64)/4,boxes[0].top-offset));
+    } else if (y > limit-60 && y > startY + 5 && boxes.at(-1).bottom > offset+limit) {
+      window.scrollBy(0,Math.min(14,(y-limit+60)/4,boxes.at(-1).bottom-offset-limit));
+    }
+    position();
+    drag.frame = before !== scrollY ? requestAnimationFrame(tick) : 0;
+  }
+
+  function bind() {
+    const list = el("detail-items");
+    const siblings = row => cards().filter(item => categoryOf(item) === categoryOf(row));
+    document.addEventListener("pointerdown",event => {
+      if (guide) stopGuide();
+      if (drag && event.pointerId !== drag.pointer) cancel();
+    },true);
+    list.addEventListener("pointerdown",event => {
+      const grip = event.target.closest(".position-grip");
+      if (!batching || !grip || grip.disabled || !event.isPrimary || event.button !== 0) return;
+      event.preventDefault();
+      cancel();
+      const row = grip.closest(".position-card"), rows = siblings(row), from = rows.indexOf(row);
+      const boxes = rows.map(item => item.getBoundingClientRect());
+      const limit = Math.min(innerHeight,el("batch-bar").getBoundingClientRect().top);
+      grip.setPointerCapture(event.pointerId);
+      drag = {grip,pointer:event.pointerId,rows,boxes,from,to:from,startY:event.clientY,y:event.clientY,
+        startScroll:scrollY,gap:boxes[1].top-boxes[0].bottom,limit,frame:0};
+      row.classList.add("lifted");
+      if (!reduced()) for (const item of rows) if (item !== row) item.style.transition = "transform .18s ease";
+    });
+    list.addEventListener("pointermove",event => {
+      if (drag?.pointer !== event.pointerId) return;
+      drag.y = event.clientY;
+      if (!drag.frame) drag.frame = requestAnimationFrame(tick);
+    });
+    list.addEventListener("pointerup",event => {
+      if (drag?.pointer !== event.pointerId) return;
+      drag.y = event.clientY;
+      position();
+      finish(true);
+    });
+    for (const type of ["pointercancel","lostpointercapture"]) list.addEventListener(type,event => {
+      if (event.pointerId === drag?.pointer) finish(false);
+    });
+    list.addEventListener("contextmenu",event => {
+      if (event.target.closest(".position-grip")) event.preventDefault();
+    });
+    list.addEventListener("keydown",event => {
+      if (!batching || !event.target.matches(".position-grip") || !["ArrowUp","ArrowDown"].includes(event.key)) return;
+      event.preventDefault();
+      cancel();
+      const row = event.target.closest(".position-card"), rows = siblings(row), from = rows.indexOf(row);
+      if (move(rows,from,from + (event.key === "ArrowUp" ? -1 : 1))) event.target.focus();
+    });
+    window.addEventListener("blur",cancel);
+    window.addEventListener("resize",cancel);
+    document.addEventListener("visibilitychange",() => { if (document.hidden) cancel(); });
+  }
+  return {prepare,bind,cancel};
+})();
 
 function updateBatchSelection() {
   const choices = el("detail-items").querySelectorAll(".batch-choice input");
@@ -162,6 +382,7 @@ function submitRemainders(event) {
 }
 
 function bindDetailActions() {
+  positionOrder.bind();
   el("detail-batch").addEventListener("click",() => setBatchMode(!batching));
   el("batch-cancel").addEventListener("click",() => setBatchMode(false));
   el("detail-items").addEventListener("change",updateBatchSelection);

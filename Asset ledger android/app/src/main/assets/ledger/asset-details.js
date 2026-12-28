@@ -209,6 +209,7 @@ function categoryButton(action, id, label) {
 }
 
 function renderAssetDetails() {
+  if (batching) positionOrder.cancel();
   el("detail-error").hidden = true;
   const node = byId[detailsCategory];
   const categories = detailCategories();
@@ -243,8 +244,12 @@ function renderAssetDetails() {
       '<button type="button" class="secondary" data-position-action="book">记账</button>' +
       detailRowButton("item-history",item.id,item.name) +
       '<button type="button" class="danger" data-position-action="delete">删除</button></div>' +
-      '<strong class="position-amount">' + money(item.amount) + '</strong></div></article>';
+      '<strong class="position-amount">' + money(item.amount) + '</strong></div>' +
+      '<button type="button" class="position-grip" aria-label="拖动排序 · ' + escapeHtml(item.name) +
+      '" aria-keyshortcuts="ArrowUp ArrowDown" title="上下拖动或按方向键排序">' +
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5h16M4 12h16M4 17.5h16"/></svg></button></article>';
   }).join("");
+  if (batching) prepareBatchSelection(false);
   el("detail-empty").hidden = active.length > 0;
   el("detail-archived").hidden = archived.length === 0;
   el("detail-archived-items").innerHTML = archived.map(({category,item}) =>
