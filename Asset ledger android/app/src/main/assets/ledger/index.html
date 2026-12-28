@@ -1014,6 +1014,28 @@ body[data-page="assets"] .main { padding-bottom:calc(var(--asset-nav-offset, 74p
 .dt-time-card { padding:8px 12px }
 .bill-date-wrap { position:relative; margin:8px 0 14px }
 .bk-month { justify-content:space-between }
+.bk-month [data-month-step] { background:transparent; color:var(--forest) }
+#bill-month-label { display:inline-flex; align-items:center; gap:5px }
+#bill-month-label::after {
+  content:""; width:7px; height:7px; border:solid currentColor; border-width:0 2px 2px 0;
+  margin:0 2px 4px; transform:rotate(45deg); transition:transform .18s ease
+}
+#bill-month[aria-expanded=true] #bill-month-label::after { transform:translateY(4px) rotate(225deg) }
+#bill-batch[aria-pressed=true] { background:var(--green); color:white }
+#bill-batch-cancel { background:transparent }
+#bill-batch-bar { bottom:calc(12px + max(env(safe-area-inset-bottom,0px), var(--safe-bottom,0px))) }
+#bill-batch-bar output { white-space:nowrap }
+#bill-batch-bar input { width:19px; height:19px }
+#bills-page.batching { padding-bottom:calc(90px + max(env(safe-area-inset-bottom,0px), var(--safe-bottom,0px))) }
+#bills-page.batching .bk-line { gap:8px }
+#bill-batch-copy { line-height:1.65; overflow-wrap:anywhere }
+@media(max-width:349px) {
+  #bills-page .bk-head [data-book-open] .bk-icon { display:none }
+  #bills-page .bk-head [data-book-open] { padding-inline:8px; font-size:14px }
+  #bills-page.batching .bk-line { gap:6px }
+  #bills-page.batching .bk-line .bill-copy { font-size:14px }
+  #bill-batch-bar .detail-icon { width:38px }
+}
 .bk-month .bk-calendar { background:none; gap:0; display:flex; flex-wrap:wrap; justify-content:center; align-items:center; align-content:center; flex:1; min-width:0; min-height:40px; color:var(--ink); font-size:17px; font-weight:680 }
 #bill-week-dates { width:100%; text-align:center; color:var(--muted); font-size:clamp(11px,3.45vw,13px); font-weight:550; line-height:1.5 }
 .bk-calendar[aria-expanded="true"] { color:var(--green) }
@@ -1086,10 +1108,10 @@ body[data-page="assets"] .main { padding-bottom:calc(var(--asset-nav-offset, 74p
 .dca-bill-batching #dca-plan-bills-list { padding-bottom:calc(88px + max(env(safe-area-inset-bottom, 0px), var(--safe-bottom, 0px))) }
 .dca-bill-check { display:none; flex:none; width:20px; height:20px; border-radius:50%; border:1.8px solid #b5c6bc; background:#fff; align-items:center; justify-content:center; color:#fff; transition:background .14s ease, border-color .14s ease }
 .dca-bill-check svg { width:12px; height:12px; fill:none; stroke:currentColor; stroke-width:2.5; stroke-linecap:round; stroke-linejoin:round; opacity:0 }
-.dca-bill-batching .dca-bill-check { display:inline-flex }
-.dca-bill-batching .bk-line.selected { background:#f3faf4; border-radius:12px; width:calc(100% + 16px); padding-inline:8px; margin-inline:-8px }
-.dca-bill-batching .bk-line.selected .dca-bill-check { background:var(--green); border-color:var(--green) }
-.dca-bill-batching .bk-line.selected .dca-bill-check svg { opacity:1 }
+:is(.dca-bill-batching,#bills-page.batching) .dca-bill-check { display:inline-flex }
+:is(.dca-bill-batching,#bills-page.batching) .bk-line.selected { background:#f3faf4; border-radius:12px; width:calc(100% + 16px); padding-inline:8px; margin-inline:-8px }
+:is(.dca-bill-batching,#bills-page.batching) .bk-line.selected .dca-bill-check { background:var(--green); border-color:var(--green) }
+:is(.dca-bill-batching,#bills-page.batching) .bk-line.selected .dca-bill-check svg { opacity:1 }
 .dca-batch-bar {
   position:fixed; left:50%; transform:translateX(-50%) translateY(18px);
   bottom:calc(16px + max(env(safe-area-inset-bottom, 0px), var(--safe-bottom, 0px)));
@@ -2348,6 +2370,7 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
   </section>
   <section class="bk-page" id="bills-page" hidden>
     <div class="bk-head"><button data-book-back data-bk-icon="back" aria-label="返回总览"></button><h2 id="bill-heading">月账单</h2>
+      <button type="button" id="bill-batch" aria-label="批量管理" title="批量管理" aria-controls="bill-batch-bar" aria-pressed="false" data-bk-icon="batch"></button>
       <button type="button" id="bill-import-open" data-bk-icon="importBill" aria-label="导入账单" title="导入账单"></button>
       <button data-book-open><span data-bk-icon="plus"></span>记一笔</button>
     </div>
@@ -2389,6 +2412,13 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
       <button type="button" class="bk-dca-pill" data-open-dca-plans><span data-bk-icon="dca"></span><span>我的定投</span></button>
     </div>
     <div id="bill-days"></div>
+    <div class="batch-bar" id="bill-batch-bar" role="group" aria-label="批量管理账单" inert>
+      <label class="check-field"><input type="checkbox" id="bill-batch-all">全选</label>
+      <output id="bill-batch-count" aria-live="polite"></output>
+      <button type="button" id="bill-batch-delete" class="detail-icon clear-button" data-bk-icon="batchDelete" aria-label="批量删除" title="批量删除" disabled></button>
+      <button type="button" id="bill-batch-refund" class="detail-icon export-button" data-bk-icon="batchRefund" aria-label="批量全额退款" title="批量全额退款" disabled></button>
+      <button type="button" id="bill-batch-cancel" class="detail-icon" data-bk-icon="close" aria-label="退出批量管理" title="退出批量管理"></button>
+    </div>
     <div class="bk-empty card" id="bill-empty"><span data-bk-icon="note"></span><p>这个月还没有符合条件的记录</p><button class="secondary" data-book-open>记一笔</button></div>
   </section>
   <section class="bk-page" id="dca-plans-page" hidden>
@@ -2877,6 +2907,17 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
     </div>
   </section>
 </div>
+<div class="overlay" id="bill-batch-overlay" hidden>
+  <section class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="bill-batch-title" aria-describedby="bill-batch-copy">
+    <div class="dialog-head"><h2 id="bill-batch-title"></h2><button class="close" type="button" id="bill-batch-close" aria-label="关闭">×</button></div>
+    <p id="bill-batch-copy"></p>
+    <p class="modal-error" id="bill-batch-error" role="alert" hidden></p>
+    <div class="dialog-actions">
+      <button type="button" class="secondary" id="bill-batch-dismiss">取消</button>
+      <button type="button" class="danger" id="bill-batch-confirm"></button>
+    </div>
+  </section>
+</div>
 <div class="overlay" id="clear-overlay" hidden>
   <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="clear-title" aria-describedby="clear-copy">
     <div class="dialog-head"><h2 id="clear-title"></h2><button class="close" type="button" id="clear-close" aria-label="关闭">×</button></div>
@@ -3015,7 +3056,7 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
 <script src="./bill-file.js?v=3.1.7"></script>
 <script src="./bill-match.js?v=3.1.7"></script>
 <script src="./bill-import.js?v=3.2.0"></script>
-<script src="./bookkeeping.js?v=3.2.3"></script>
+<script src="./bookkeeping.js?v=3.2.3-batch"></script>
 <script>
 "use strict";
 
@@ -5848,8 +5889,8 @@ document.addEventListener("keydown", event => {
     else backFromMovementHistory();
     return;
   }
-  const resetOpen = !el("reset-demo-overlay").hidden;
-  if (!editingLimit && !categoryAction && !importing && !detailOverlay && !resetOpen) return;
+  const prompt = ["reset-demo-overlay","bill-batch-overlay"].find(id => !el(id).hidden);
+  if (!editingLimit && !categoryAction && !importing && !detailOverlay && !prompt) return;
   if (event.key === "Escape") {
     if (detailOverlay) closeDetailOverlay();
     else if (importing) dismissImport();
@@ -5857,7 +5898,7 @@ document.addEventListener("keydown", event => {
     else dismissLimit();
   }
   if (event.key === "Tab") {
-    const overlay = resetOpen ? el("reset-demo-overlay") : el(detailOverlay || (importing ? "import-overlay" : categoryAction ? "category-overlay" : "limit-overlay"));
+    const overlay = el(prompt || detailOverlay || (importing ? "import-overlay" : categoryAction ? "category-overlay" : "limit-overlay"));
     const focusable = Array.from(overlay.querySelectorAll("button, input, select, summary")).filter(item => !item.disabled && !item.closest("[inert]") && item.getClientRects().length);
     let target;
     if (event.shiftKey && (document.activeElement === focusable[0] || overlay.querySelector("h2") === document.activeElement)) target = focusable[focusable.length - 1];
