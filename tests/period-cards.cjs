@@ -1316,6 +1316,7 @@ test("借债退款只能抵欠款，退款改单、删除和导入校验不丢�
     const rejected = [];
     for (const change of [
       r=>r.refundOf=demoBillId(23),r=>r.refundOf=demoBillId(777),r=>r.refundOf=r.id,
+      r=>r.refundOf=demoBillId(12),r=>r.refundOf=demoBillId(16),
       r=>r.amount=3001,r=>r.refundOf="",r=>r.id=demoBillId(15),r=>delete r.refundOf
     ]) {
       const snapshot=copy(record());
@@ -1328,7 +1329,7 @@ test("借债退款只能抵欠款，退款改单、删除和导入校验不丢�
   assert.match(result.error,/余额将为正/);
   assert.equal(result.untouched,true);
   assert.deepEqual(result.payment,[-1000,0,-2400,-1000,-1400,"snacks",true,24]);
-  assert.deepEqual(result.rejected,Array(7).fill(true));
+  assert.deepEqual(result.rejected,Array(9).fill(true));
   assert.equal(result.restored,true);
 });
 
@@ -1388,45 +1389,53 @@ test("周月年账单与定投明细共用快捷删除，取消不改账，单�
   assert.equal(await p.evaluate(id=>record().cashbook.entries.some(r=>r.id===id || r.id===demoBillId(24)),id),false);
 });
 
-for (const mobile of [false,true]) test((mobile ? "Android" : "Web")+" 退款可改收款账户，普通收入不能选负债",async t => {
+for (const mobile of [false,true]) test((mobile ? "Android" : "Web")+" 普通退款可换资产，负债退款锁定原账户，普通收入禁选负债",async t => {
   const p = await openDash(t,360,780,undefined,false,mobile);
   const result = await p.evaluate(() => {
     const find = n => record().cashbook.entries.find(r => r.id === demoBillId(n));
-    const debt = find(15).account.id;
-    const original = find(12).account.id;
+    const target = find(13).account.id;
+    const picker = document.querySelector('#book-accounts [data-pick="from"]');
     const receiver = () => el("book-from").firstChild.textContent;
-    const openPicker = () => el("book-accounts").querySelector('[data-pick="from"]').click();
-    const debtChoice = () => el("book-options").querySelector('[data-account="' + debt + '"]');
-    const cash = record().amounts.cash, liability = record().amounts.liability;
+    const choice = id => el("book-options").querySelector('[data-account="'+id+'"]');
+    const hasDebt = () => !!(choice(find(15).account.id) || choice(find(16).account.id));
+    const select = n => {
+      el("refund-original").click();
+      for (const group of el("refund-list").children) {
+        group.open = true;
+        group.ontoggle();
+      }
+      el("refund-list").querySelector('[data-expense="'+demoBillId(n)+'"]').click();
+    };
     bookkeeping.editBill(find(23));
-    openPicker();
-    const excluded = !debtChoice();
+    picker.click();
+    const incomeExcluded = !hasDebt();
     el("book-close").click();
     bookkeeping.back();
     bookkeeping.editBill(find(24));
     const initial = receiver() === find(12).account.name.split(" / ").pop();
-    openPicker();
-    debtChoice().click();
-    const selected = receiver() === find(15).account.name.split(" / ").pop();
+    select(15);
+    picker.click();
+    const locked = picker.disabled && el("book-overlay").hidden &&
+      picker.querySelector('[data-bk-icon="arrow"]').hidden && receiver() === find(15).account.name.split(" / ").pop();
+    select(12);
+    picker.click();
+    const unlocked = !picker.disabled && !hasDebt() && !el("book-overlay").hidden;
+    choice(target).click();
     el("book-amount").value = "10";
     el("book-form").requestSubmit();
     const row = find(24);
     const moves = record().movements.filter(e=>e.bookId===row.id);
     const restored = cleanRecord(record()).cashbook.entries.find(r=>r.id===row.id);
     bookkeeping.editBill(row);
-    const retained = receiver() === find(15).account.name.split(" / ").pop();
-    el("refund-original").click();
-    el("refund-list").querySelector('[data-expense="'+demoBillId(13)+'"]').click();
-    const changed = receiver() === find(13).account.name.split(" / ").pop();
+    const retained = receiver() === find(13).account.name.split(" / ").pop();
     bookkeeping.back();
-    return [excluded,initial,selected,retained,changed,restored.account.id===debt,restored.refundOf===demoBillId(12),
-      record().amounts.cash-cash,record().amounts.liability-liability,
-      moves.length,moves[0].item===debt,find(12).account.id===original];
+    return [incomeExcluded,initial,locked,unlocked,retained,restored.account.id===target,
+      restored.refundOf===demoBillId(12),moves.length,moves[0].item===target];
   });
-  assert.deepEqual(result,[true,true,true,true,true,true,true,-2400,1000,1,true,true]);
+  assert.deepEqual(result,[true,true,true,true,true,true,true,1,true]);
   await p.reload();
   assert.ok(await p.evaluate(() => {
     const find = n => record().cashbook.entries.find(r=>r.id===demoBillId(n));
-    return find(24).account.id === find(15).account.id && find(24).refundOf === find(12).id;
+    return find(24).account.id === find(13).account.id && find(24).refundOf === find(12).id;
   }));
 });

@@ -538,10 +538,13 @@ const bookkeeping = (() => {
   }
 
   // Account permissions are shared by the form, import, posting and restoration.
-  function allowed(mode,role,account,otherId,plan = false,refundId = null) {
+  function allowed(mode,role,account,otherId,plan = false,refundSource = null) {
     if (!account || account.id === otherId) return false;
     if (role === "to") return mode === "repay" ? account.isLiability : mode === "transfer" && !account.isLiability;
-    if (mode === "income" && role === "from" && !plan && validBillId(refundId)) return true;
+    if (mode === "income" && role === "from" && !plan && refundSource?.kind === "expense") {
+      const paid = refundSource.account;
+      return paid.isLiability ? account.isLiability && account.id === paid.id : !account.isLiability;
+    }
     if (mode === "income" || mode === "repay" || plan) return !account.isLiability;
     return mode === "expense" || mode === "transfer";
   }
@@ -554,6 +557,9 @@ const bookkeeping = (() => {
       if (!row.refundOf) continue;
       const expense = expenses.get(row.refundOf);
       if (row.kind !== "income" || !expense) throw Error("退款必须关联有效支出，请核对关联条目。");
+      if (!allowed("income","from",row.account,null,false,expense)) {
+        throw Error(expense.account.isLiability ? "负债支出只能退回原负债账户。" : "普通支出只能退到资产账户。");
+      }
       row.categoryId = expense.categoryId;
     }
     for (const [id,sum] of refundTotals(rows)) {
@@ -568,7 +574,7 @@ const bookkeeping = (() => {
   function validateDirection(mode,row) {
     if (row.refundOf) {
       if (!validBillId(row.refundOf) || row.kind !== "income" || mode !== "income" || row.to ||
-          row.planId || row.repaymentId || !allowed(mode,"from",row.account,null,false,row.refundOf)) {
+          row.planId || row.repaymentId) {
         throw Error("退款关联无效");
       }
       return "none";
@@ -877,6 +883,13 @@ const bookkeeping = (() => {
     const cleared = (active.checks || []).filter(e => oldRows.some(r => r.id === e.bookId))
       .map(e => e.bookId + "/" + e.item);
     replaceRows(active,oldRows,nextRows,touched);
+    // Refunds may touch only a third category, or none when merely relinked.
+    // Invalidate repayment snapshots by fee ID, without discarding unrelated drafts.
+    if (prior?.refundOf !== entry?.refundOf || (entry?.refundOf && touched.size)) {
+      touched.refundSources ??= new Set();
+      if (prior?.refundOf) touched.refundSources.add(prior.refundOf);
+      if (entry?.refundOf) touched.refundSources.add(entry.refundOf);
+    }
     billMatch.rememberEdit(active.cashbook,prior,entry);
     if (oldRows.some(r => r.repaymentId) || entry?.repaymentId) {
       if (!touched.size && prior?.note === entry?.note) return;
@@ -941,11 +954,9 @@ const bookkeeping = (() => {
     if (!save(next,true)) throw Error("保存失败，余额未变动。请重试。");
     // A note edit has no balance changes. It still owns a separate undo
     // step, but must not discard drafts or unrelated amount snapshots.
-    if (touched.size) {
-      resetCategoryDrafts(touched);
-      pruneAmountEdits(touched);
-    }
-    if (touched.size || touched.repayment) {
+    if (touched.size) resetCategoryDrafts(touched);
+    if (touched.size || touched.refundSources) pruneAmountEdits(touched);
+    if (touched.size || touched.repayment || touched.refundSources) {
       redoAmountEdits.length = 0;
       if (touched.repayment) undoAmountEdits.push({repayment:copy(touched.repayment),categories:[...touched]});
       renderAmountEditButtons();
@@ -1643,13 +1654,21 @@ const bookkeeping = (() => {
   function isPlanForm() {
     return !!(editingPlanId || batchEditingBills || hasLivePlan(previous) || (kind === "transfer" && dcaEnabled));
   }
+  function refundExpense() {
+    return refundOf && entries().find(r => r.id === refundOf && r.kind === "expense");
+  }
   function renderForm() {
     const repay = kind === "repay";
     const transfer = kind === "transfer" || repay;
     const list = accounts(record());
-    const original = refundOf && entries().find(r => r.id === refundOf && r.kind === "expense");
+    const original = refundExpense();
     el("refund-original").hidden = !refundOf;
-    if (!allowed(kind,"from",list.get(from),null,isPlanForm(),refundOf)) from = null;
+    const locked = !!original?.account.isLiability;
+    const picker = el("book-accounts").querySelector('[data-pick="from"]');
+    picker.disabled = locked;
+    picker.querySelector('[data-bk-icon="arrow"]').hidden = locked;
+    if (locked) from = original.account.id;
+    if (!allowed(kind,"from",list.get(from),null,isPlanForm(),original)) from = null;
     if (refundOf) {
       to = null;
       category = original?.categoryId;
@@ -2128,7 +2147,8 @@ const bookkeeping = (() => {
         if (old && old.id === id && list.has(id)) return {...old};
         return accountSnapshot(list.get(id));
       }
-      if (refundOf && !list.has(from)) throw Error("请选择有效的退款收款账户。");
+      if (refundOf && !list.has(from)) throw Error(refundExpense()?.account.isLiability ?
+        "原负债账户已删除，无法原路退款。" : "请选择有效的退款收款账户。");
       const account = snapshot(from,previous?.account);
       const target = transfer ? snapshot(to,previous?.to) : null;
       if (target?.id === account.id) throw Error("转入和转出账户不能相同。");
@@ -2407,8 +2427,9 @@ const bookkeeping = (() => {
     const list = accounts(record());
     const selected = picking === "from" ? from : to;
     const other = picking === "from" ? to : from;
+    const original = refundExpense();
     for (const [id,account] of list) {
-      if (!allowed(kind,picking,account,other,isPlanForm(),refundOf)) list.delete(id);
+      if (!allowed(kind,picking,account,other,isPlanForm(),original)) list.delete(id);
     }
     const pins = record().cashbook.pins.filter(id => list.has(id));
     const counts = new Map();
@@ -2864,7 +2885,7 @@ const bookkeeping = (() => {
       if (!item) return;
       if (refundOf !== item.dataset.expense) {
         refundOf = item.dataset.expense;
-        from = entries().find(r => r.id === refundOf && r.kind === "expense")?.account.id ?? null;
+        from = refundExpense()?.account.id ?? null;
       }
       renderForm();
       close();
