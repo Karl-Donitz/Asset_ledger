@@ -969,3 +969,92 @@ for (const scenario of ["新还款","调高利息","仅改退款关联"]) {
     assert.deepEqual(result,[saved,[0,50000,-450000,1,0],saved]);
   });
 }
+
+for (const mobile of [false,true]) test((mobile ? "Android 资源" : "网页") +
+  " · 批量删除已改备注的还款后，一次撤销即可恢复无关持仓",async t => {
+  const p = await ledger(t,mobile);
+  const start = await p.evaluate(mobile => {
+    setup(10000,-8000);
+    openAssetDetails("longBond");
+    el("detail-add").click();
+    el("position-name").value = "独立持仓";
+    el("position-value").value = "100";
+    el("position-submit").click();
+    backFromAssetDetails();
+    enter("repay",1,3,100,50);
+    // Select only one leg: the batch must expand to both principal and fee.
+    const row = record().cashbook.entries.find(r => r.kind === (mobile ? "expense" : "transfer"));
+    bookkeeping.editBill(row);
+    el("book-note").value = "修改后的还款备注";
+    el("book-form").requestSubmit();
+    showPage("dashboard");
+    el("book-banner").click();
+    return {id:row.id,stack:undoAmountEdits.map(s => s.repayment?.metadataOnly ?? null),
+      categories:undoAmountEdits.at(-1).categories,notes:record().cashbook.entries.map(r => r.note)};
+  },mobile);
+  assert.deepEqual(start.stack,[null,false,true]);
+  assert.deepEqual(start.categories,[]);
+  assert.deepEqual(start.notes,["修改后的还款备注","修改后的还款备注"]);
+  await p.tap("#bill-batch");
+  await p.tap('#bill-days [data-bill-id="'+start.id+'"]');
+  await p.tap("#bill-batch-delete");
+  assert.equal(await p.innerText("#bill-batch-title"),"删除 2 笔账单？");
+  const failed = await p.evaluate(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = () => { throw Error("quota"); };
+    try { el("bill-batch-confirm").click(); }
+    finally { Storage.prototype.setItem = write; }
+    return [undoAmountEdits.length,record().cashbook.entries.length,el("bill-batch-error").hidden];
+  });
+  assert.deepEqual(failed,[3,2,false]);
+  await p.tap("#bill-batch-confirm");
+  const result = await p.evaluate(() => {
+    showPage("assets");
+    const snapshot = () => {
+      const r = record();
+      return [undoAmountEdits.length,redoAmountEdits.length,r.amounts.longBond || 0,
+        r.amounts.cash,r.amounts.liability,r.cashbook.entries.length,r.movements.filter(m => m.bookId).length];
+    };
+    const afterDelete = snapshot();
+    el("undo-amount").click();
+    const afterUndo = snapshot(), message = el("toast").textContent;
+    el("redo-amount").click();
+    return {afterDelete,afterUndo,message,afterRedo:snapshot()};
+  });
+  const saved = [1,0,10000,1000000,-800000,0,0];
+  assert.deepEqual(result.afterDelete,saved);
+  assert.deepEqual(result.afterUndo,[0,1,0,1000000,-800000,0,0]);
+  assert.doesNotMatch(result.message,/还款已变更|无法恢复/);
+  assert.deepEqual(result.afterRedo,saved);
+});
+
+test("批量删除已改备注的还款时，保留同账户另一笔还款的备注撤销",async t => {
+  const p = await ledger(t);
+  const id = await p.evaluate(() => {
+    setup(10000,-8000);
+    enter("repay",1,3,100,50);
+    enter("repay",1,3,200,30);
+    const fees = record().cashbook.entries.filter(r => r.kind === "expense");
+    for (const row of fees) {
+      bookkeeping.editBill(row);
+      el("book-note").value = "已修改";
+      el("book-form").requestSubmit();
+    }
+    showPage("dashboard");
+    el("book-banner").click();
+    return fees[1].id;
+  });
+  await p.tap("#bill-batch");
+  await p.tap('#bill-days [data-bill-id="'+id+'"]');
+  await p.tap("#bill-batch-delete");
+  await p.tap("#bill-batch-confirm");
+  const result = await p.evaluate(() => {
+    showPage("assets");
+    const snapshot = () => [undoAmountEdits.length,record().cashbook.entries.map(r => r.note),
+      record().amounts.cash,record().amounts.liability];
+    const before = snapshot();
+    el("undo-amount").click();
+    return [before,snapshot()];
+  });
+  assert.deepEqual(result,[[1,["已修改","已修改"],985000,-790000],[0,["核对","核对"],985000,-790000]]);
+});

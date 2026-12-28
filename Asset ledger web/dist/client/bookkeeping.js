@@ -1737,7 +1737,9 @@ const bookkeeping = (() => {
       } else {
         const ids = new Set(rows.map(r => r.id));
         const removed = active.cashbook.entries.filter(r => ids.has(r.id));
-        touched.refundSources = new Set(removed.map(r => r.refundOf).filter(Boolean));
+        // Note-only repayment snapshots have no categories. Invalidate them by
+        // bill ID before pruning, including both legs and any refund sources.
+        touched.refundSources = new Set(removed.flatMap(r => [r.id,r.refundOf]).filter(Boolean));
         replaceRows(active,removed,[],touched);
         for (const id of new Set(removed.map(r => r.planId).filter(Boolean))) syncPlanAfterBillDeleteOnDraft(active,id);
       }
