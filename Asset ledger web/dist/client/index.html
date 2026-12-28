@@ -233,13 +233,13 @@ h2 { font-size:17px; letter-spacing:.025em }
   z-index:2; box-shadow:0 8px 22px #153f302b; border-color:#78aa92
 }
 .batching .lifted .position-grip { cursor:grabbing; color:var(--forest) }
-.position-swap-cue {
-  display:grid; place-items:center; position:absolute; width:38px; height:38px; border-radius:50%;
-  background:linear-gradient(145deg,#f5fff7a1,#d3ead8c2); border:1px solid #ffffffed; color:var(--forest);
-  box-shadow:inset 0 1px 3px #fff,0 4px 12px #1a473032; pointer-events:none;
-  backdrop-filter:blur(7px) saturate(1.25); -webkit-backdrop-filter:blur(7px) saturate(1.25)
+.batching .position-card.swap-focus {
+  z-index:5; box-shadow:0 12px 28px rgba(10,26,21,.24)
 }
-.position-swap-cue svg { width:23px; height:23px; stroke-width:2.1 }
+.card-menu-arrow.position-swap-cue {
+  z-index:6; transition:none; transform:translate3d(0,-50%,0) rotate(var(--angle));
+  filter:drop-shadow(0 1px 3px #123a30a6) drop-shadow(0 1px 6px #15382870)
+}
 .batching .position-foot { grid-column:2; grid-row:1/3; max-width:min(35vw,236px) }
 .batching .position-share { margin:3px 0 0 }
 .batching .position-amount { font-size:17px }
@@ -549,7 +549,7 @@ body[data-page="assets"] .main { padding-bottom:calc(var(--asset-nav-offset, 74p
 .amount-row-tools .detail-icon { width:var(--slot); min-height:var(--slot) }
 .amount-face button:focus-visible { outline-offset:-2px }
 /* 长按分类卡片弹出层（澎湃OS风格弹性缩放 + 适度高斯模糊，仅动画 transform/opacity 保证流畅） */
-.card-menu-backdrop {
+.card-menu-backdrop,.position-swap-backdrop {
   position:fixed; inset:0; z-index:4;
   background:rgba(14,24,20,.34);
   -webkit-backdrop-filter:blur(11px) brightness(.72) saturate(1.05);
@@ -3085,7 +3085,7 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
 <script src="./category-motion.js?v=3.1.8.3"></script>
 <script src="./amount-edits.js?v=3.2.3"></script>
 <script src="./position-transfer.js?v=3.2.0-47"></script>
-<script src="./detail-actions.js?v=3.2.3-order"></script>
+<script src="./detail-actions.js?v=3.2.3-swap"></script>
 <script src="./import-category-picker.js?v=3.1.7"></script>
 <script src="./deck-canvas.js?v=3.1.7"></script>
 <script src="./import-deck.js?v=3.1.7"></script>
@@ -5311,12 +5311,12 @@ function updateCardMenuHover(px, py) {
   }
 }
 
-function createGuideArrowEl(cx, cy, tx, ty, delayMs) {
+function createGuideArrowEl(cx, cy, tx, ty, delayMs, targetPadding) {
   const vx = tx - cx;
   const vy = ty - cy;
   const dist = Math.hypot(vx, vy);
   const startPad = 8;
-  const endPad = Math.abs(vx) < 24 && vy < 0 ? 52 : 36;
+  const endPad = targetPadding ?? (Math.abs(vx) < 24 && vy < 0 ? 52 : 36);
   const len = Math.max(32, Math.round(dist - startPad - endPad));
   const angle = Math.atan2(vy, vx);
   const sx = cx + Math.cos(angle) * startPad;

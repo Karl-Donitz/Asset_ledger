@@ -1633,34 +1633,66 @@ async function openCashBatch(p) {
   await p.tap("#detail-batch");
 }
 
-test("排序引导只在前两次出现，演示交换不修改账户，减少动态效果时只显示箭头", async t => {
+test("排序引导只在前两次出现，交换不修改账户，减少动态效果时保留箭头但不移动", async t => {
   const p = await openDash(t);
   const snapshot = () => p.evaluate(() => JSON.stringify(record()));
   const before = await snapshot();
   await openCashBatch(p);
   assert.equal(await p.locator(".position-swap-cue").count(),2);
-  const swapped = await p.evaluate(() => {
-    const [a,b] = el("detail-items").children;
-    for (const row of [a,b]) {
-      const [animation] = row.getAnimations();
+  const guide = await p.evaluate(() => {
+    const [a,b,c] = el("detail-items").children;
+    const veil = document.querySelector(".position-swap-backdrop");
+    const cues = [...document.querySelectorAll(".position-swap-cue")];
+    for (const node of [a,b,veil,...cues]) {
+      const [animation] = node.getAnimations();
       animation.pause();
-      animation.currentTime = 1050;
+      animation.currentTime = 1100;
     }
-    return a.getBoundingClientRect().top > b.getBoundingClientRect().top;
+    const style = getComputedStyle(veil);
+    const z = node => Number(getComputedStyle(node).zIndex) || 0;
+    return {
+      swapped:a.getBoundingClientRect().top > b.getBoundingClientRect().top,
+      isolated:[a,b].every(row => z(row)>z(veil)) && z(c)<z(veil),
+      blurred:style.backdropFilter.includes("blur(") && style.opacity === "1",
+      arrows:cues.map(cue => [cue.style.getPropertyValue("--angle"),z(cue)>z(a),
+        !!cue.querySelector(".card-menu-arrow-glass"),!!cue.querySelector(".card-menu-arrow-stroke")])
+    };
   });
-  assert.ok(swapped);
+  assert.deepEqual(guide,{swapped:true,isolated:true,blurred:true,arrows:[
+    ["90.00deg",true,true,true],["-90.00deg",true,true,true]
+  ]});
   assert.equal(await snapshot(),before);
   await p.tap("#batch-cancel");
-  assert.equal(await p.locator(".position-swap-cue").count(),0);
+  assert.equal(await p.locator(".position-swap-cue,.position-swap-backdrop,.swap-focus").count(),0);
   await p.emulateMedia({reducedMotion:"reduce"});
   await p.tap("#detail-batch");
   assert.equal(await p.locator(".position-swap-cue").count(),2);
   assert.equal(await p.locator(".position-card").first().evaluate(row => row.getAnimations().length),0);
   await p.waitForSelector(".position-swap-cue",{state:"detached"});
+  assert.equal(await p.locator(".position-swap-backdrop,.swap-focus").count(),0);
   assert.equal(await snapshot(),before);
   await p.reload();
   await openCashBatch(p);
-  assert.equal(await p.locator(".position-swap-cue").count(),0);
+  assert.equal(await p.locator(".position-swap-cue,.position-swap-backdrop,.swap-focus").count(),0);
+});
+
+test("Android 排序引导自动结束后清除模糊、恢复两卡位置，滚动可立即中断", async t => {
+  const p = await openDash(t,320,710,undefined,false,true);
+  await openCashBatch(p);
+  const rows = p.locator("#detail-items .position-card");
+  const original = await rows.evaluateAll(nodes => nodes.map(n => [n.dataset.position,n.offsetTop]));
+  await p.waitForSelector(".position-swap-backdrop");
+  assert.equal(await p.locator(".swap-focus").count(),2);
+  await p.waitForSelector(".position-swap-backdrop",{state:"detached"});
+  assert.deepEqual(await rows.evaluateAll(nodes => nodes.map(n => [n.dataset.position,n.offsetTop])),original);
+  assert.ok(await rows.evaluateAll(nodes => nodes.every(n => getComputedStyle(n).transform === "none")));
+  await p.tap("#batch-cancel");
+  await p.tap("#detail-batch");
+  await p.waitForSelector(".position-swap-backdrop");
+  await p.evaluate(() => scrollBy(0,56));
+  await p.waitForSelector(".position-swap-backdrop",{state:"detached",timeout:1000});
+  assert.equal(await p.locator(".swap-focus,.position-swap-cue").count(),0);
+  assert.equal(await p.getAttribute("#detail-batch","aria-pressed"),"true");
 });
 
 for (const mobile of [false,true]) test((mobile ? "Android" : "Web")+" 账户排序保留勾选和金额草稿，取消不写入，记账同步且常用顺序独立", async t => {

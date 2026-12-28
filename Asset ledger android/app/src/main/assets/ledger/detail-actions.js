@@ -63,7 +63,9 @@ const positionOrder = (() => {
   function stopGuide() {
     if (!guide) return;
     for (const animation of guide.animations) animation.cancel();
+    for (const row of guide.rows) row.classList.remove("swap-focus");
     for (const cue of guide.cues) cue.remove();
+    guide.backdrop.remove();
     guide = null;
   }
 
@@ -86,29 +88,51 @@ const positionOrder = (() => {
     }
     const top = a.getBoundingClientRect(), bottom = b.getBoundingClientRect();
     const gap = bottom.top - top.bottom;
-    const cueSet = guide = {animations:[],cues:[]};
     const still = reduced();
-    for (const row of [a,b]) {
-      const cue = document.createElement("span");
-      cue.className = "position-swap-cue";
-      cue.setAttribute("aria-hidden","true");
-      cue.innerHTML = '<svg viewBox="0 0 24 24"><path d="M7.5 20V4m-4 4 4-4 4 4M16.5 4v16m-4-4 4 4 4-4"/></svg>';
-      row.querySelector(".position-grip").append(cue);
-      cueSet.cues.push(cue);
-      const timing = {duration:1900,delay:100,fill:"both"};
-      cueSet.animations.push(cue.animate([{opacity:0},{opacity:1,offset:.12},{opacity:1,offset:.87},{opacity:0}],timing));
-      if (still) continue;
-      const distance = row === a ? bottom.height + gap : -top.height - gap;
-      const rest = "translate3d(0,0,0)", swap = "translate3d(0," + distance + "px,0)";
-      const pass = "translate3d(" + (row === a ? -7 : 7) + "px," + distance/2 + "px,0) scale(.97)";
-      cueSet.animations.push(row.animate([
-        {transform:rest,offset:0},{transform:rest,offset:.12,easing:"ease-in"},
-        {transform:pass,offset:.26,easing:"ease-out"},{transform:swap,offset:.4},
-        {transform:swap,offset:.58,easing:"ease-in"},{transform:pass,offset:.72,easing:"ease-out"},
-        {transform:rest,offset:.86},{transform:rest,offset:1}
+    const spread = still ? 0 : Math.max(0,Math.min(20,top.top-6,innerHeight-bottom.bottom-6));
+    const grip = a.querySelector(".position-grip").getBoundingClientRect();
+    const x = grip.left + grip.width/2;
+    // Keep the two glass paths between the handles, independent of the moving cards.
+    const upper = top.top + top.height/2 - spread, lower = bottom.top + bottom.height/2 + spread;
+    const cues = [
+      createGuideArrowEl(x-10,upper+6,x-10,lower,0,18),
+      createGuideArrowEl(x+10,lower-6,x+10,upper,0,18)
+    ];
+    const backdrop = document.createElement("div");
+    backdrop.className = "position-swap-backdrop";
+    backdrop.setAttribute("aria-hidden","true");
+    const timing = {duration:2200,fill:"both"};
+    const fade = backdrop.animate([{opacity:0},{opacity:1,offset:.1},{opacity:1,offset:.9},{opacity:0}],timing);
+    const session = guide = {backdrop,cues,rows:[a,b],animations:[fade],scroll:scrollY};
+    // After exchanging unequal-height cards the two handle centres shift together.
+    const shift = still ? 0 : (bottom.height-top.height)/2;
+    for (const cue of cues) {
+      cue.classList.add("position-swap-cue");
+      session.animations.push(cue.animate([
+        {opacity:0},{opacity:0,offset:.06},{opacity:1,offset:.16},
+        {translate:"0 0",offset:.2},{translate:"0 " + shift + "px",offset:.44},
+        {translate:"0 " + shift + "px",offset:.56},{translate:"0 0",offset:.8},
+        {opacity:1,offset:.84},{opacity:0,offset:.94},{opacity:0}
       ],timing));
     }
-    cueSet.animations[0].onfinish = () => { if (guide === cueSet) stopGuide(); };
+    document.body.append(backdrop,...cues);
+    for (const row of session.rows) {
+      row.classList.add("swap-focus");
+      if (still) continue;
+      const distance = row === a ? bottom.height + gap : -top.height - gap;
+      const lift = row === a ? -spread : spread;
+      const rest = "translate3d(0,0,0)", raised = "translate3d(0," + lift + "px,0)";
+      const swap = "translate3d(0," + (distance-lift) + "px,0)";
+      const pass = "translate3d(" + (row === a ? -7 : 7) + "px," + distance/2 + "px,0) scale(.97)";
+      session.animations.push(row.animate([
+        {transform:rest,easing:"ease-out"},{transform:raised,offset:.1},
+        {transform:raised,offset:.2,easing:"ease-in"},{transform:pass,offset:.32,easing:"ease-out"},
+        {transform:swap,offset:.44},{transform:swap,offset:.56,easing:"ease-in"},
+        {transform:pass,offset:.68,easing:"ease-out"},{transform:raised,offset:.8},
+        {transform:raised,offset:.9,easing:"ease-in-out"},{transform:rest}
+      ],timing));
+    }
+    fade.onfinish = () => { if (guide === session) stopGuide(); };
   }
 
   function move(rows,from,to) {
@@ -232,6 +256,9 @@ const positionOrder = (() => {
       const row = event.target.closest(".position-card"), rows = siblings(row), from = rows.indexOf(row);
       if (move(rows,from,from + (event.key === "ArrowUp" ? -1 : 1))) event.target.focus();
     });
+    window.addEventListener("scroll",() => {
+      if (guide && scrollY !== guide.scroll) stopGuide();
+    },{passive:true});
     window.addEventListener("blur",cancel);
     window.addEventListener("resize",cancel);
     document.addEventListener("visibilitychange",() => { if (document.hidden) cancel(); });
