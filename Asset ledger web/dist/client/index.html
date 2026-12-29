@@ -1254,6 +1254,30 @@ body[data-page="assets"] .main { padding-bottom:calc(var(--asset-nav-offset, 74p
 #book-category-tools .bk-icon { width:22px; height:22px }
 #book-add-category .bk-icon { width:26px; height:26px }
 #book-category-tools button:hover,#book-edit-categories[aria-pressed=true] { color:var(--green) }
+.bk-wallet img { width:100%; height:100%; object-fit:cover }
+.bk-pencil { position:relative; flex:none }
+.bk-pencil > .bk-icon { position:absolute; right:-5px; bottom:-3px; width:18px; height:18px; padding:3px; background:var(--forest); color:white; border-radius:50%; box-shadow:0 0 0 1.5px #fff }
+#account-editor { display:flex; flex-direction:column; min-height:0; font-size:14px; font-weight:600 }
+#account-editor .bk-actions { margin-top:10px }
+.account-summary { display:flex; gap:14px; align-items:center }
+.account-summary label { flex:1; min-width:0 }
+#account-preview .bk-wallet { width:62px; height:62px; border-radius:21px }
+#account-preview .bk-icon { width:30px; height:30px }
+.account-label { display:block; margin:14px 0 6px }
+#account-name,#account-initial { display:block; width:100%; min-width:0; background:#f6f8f5; color:var(--ink); border:1px solid var(--line); border-radius:12px; font-size:16px; padding:10px; margin-top:6px }
+#account-category { font-size:15px; padding:10px; border-radius:12px }
+#account-allocate-row { display:flex; align-items:center; margin-top:8px; gap:6px; font-size:13px; font-weight:500 }
+#account-editor .bk-art-head { margin:16px 0 6px; gap:6px; flex-wrap:wrap }
+#account-editor .bk-art-head strong { margin-right:auto }
+#account-editor .bk-art-head button { min-height:36px; padding:6px 9px; font-size:13px }
+#account-auto-icon[aria-pressed=true] { background:var(--forest); color:white }
+#account-art { display:grid; grid-template-columns:repeat(auto-fit,minmax(60px,1fr)); gap:5px 3px }
+#account-art button { display:flex; flex-direction:column; align-items:center; gap:5px; padding:6px 0; font-size:12px; color:var(--muted); border:0; background:transparent; border-radius:13px }
+#account-art button[aria-pressed=true] { background:#e4f3e9; color:var(--forest); box-shadow:inset 0 0 0 1px var(--green) }
+#account-art .bk-wallet { width:40px; height:40px; border-radius:14px }
+#account-error { margin:6px 0 0; color:var(--rust); overflow-wrap:anywhere }
+#account-editor button,#account-editor button *,#book-options .bk-account * { -webkit-touch-callout:none; -webkit-tap-highlight-color:transparent; user-select:none; -webkit-user-select:none }
+#account-editor button:focus:not(:focus-visible),.bk-account button:focus:not(:focus-visible) { outline:none }
 #book-category-name { display:block; height:48px; margin:8px 0 }
 #book-category-editor { display:flex; flex-direction:column; min-height:0; font-size:14px; font-weight:600 }
 .bk-editor-body,#book-backdrop-editor { overflow:auto; overscroll-behavior:contain; padding:5px 4px }
@@ -2793,6 +2817,30 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
       <span id="book-group-tip">按一级分类查找</span>
       <button type="button" id="book-add-group">＋ 新增一级分类</button>
     </div>
+    <form id="account-editor" hidden>
+      <div class="bk-editor-body">
+        <div class="account-summary">
+          <span id="account-preview" aria-hidden="true"></span>
+          <label>账户名称<input id="account-name" maxlength="64" autocomplete="off" placeholder="填写账户名称"></label>
+        </div>
+        <label class="account-label" for="account-category">所属分类</label>
+        <button class="import-category-trigger" type="button" id="account-category" aria-controls="import-category-menu" aria-expanded="false"><span></span></button>
+        <label id="account-initial-row" class="account-label"><span>初始金额（元）</span>
+          <input id="account-initial" inputmode="decimal" autocomplete="off" placeholder="0.00">
+        </label>
+        <label id="account-allocate-row" hidden><input type="checkbox" id="account-allocate">优先使用本级未分配金额</label>
+        <div class="bk-art-head"><strong>账户图标</strong>
+          <button type="button" class="secondary" id="account-auto-icon">自动匹配</button>
+          <button type="button" class="secondary" id="account-upload">上传图标</button>
+        </div>
+        <div id="account-art" role="group" aria-label="账户图标库"></div>
+      </div>
+      <p id="account-error" role="alert"></p>
+      <div class="bk-actions">
+        <button class="secondary" type="button" id="account-cancel">取消</button>
+        <button class="primary" type="submit" id="account-save">完成</button>
+      </div>
+    </form>
     <form id="book-category-editor" hidden>
       <div class="bk-editor-body">
         <label><span id="book-name-label">分类名称</span><input id="book-category-name" placeholder="请输入名称" maxlength="24" autocomplete="off"></label>
@@ -3122,21 +3170,21 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
 </div>
 <div id="toast" class="toast" role="status" hidden></div>
 
-<script src="./asset-details.js?v=recycle-1"></script>
+<script src="./asset-details.js?v=accounts-1"></script>
 <script src="./movement-history.js?v=recycle-1"></script>
 <script src="./category-motion.js?v=3.1.8.3"></script>
-<script src="./amount-edits.js?v=recycle-1"></script>
-<script src="./position-transfer.js?v=3.2.0-47"></script>
-<script src="./detail-actions.js?v=3.2.4"></script>
-<script src="./import-category-picker.js?v=3.1.7"></script>
+<script src="./amount-edits.js?v=accounts-1"></script>
+<script src="./position-transfer.js?v=accounts-1"></script>
+<script src="./detail-actions.js?v=accounts-1"></script>
+<script src="./import-category-picker.js?v=accounts-1"></script>
 <script src="./deck-canvas.js?v=3.1.7"></script>
 <script src="./import-deck.js?v=3.1.7"></script>
 <script src="./screenshot-import.js?v=3.1.7"></script>
-<script src="./book-art.js?v=3.2.0-icons"></script>
+<script src="./book-art.js?v=accounts-1"></script>
 <script src="./bill-file.js?v=3.1.7"></script>
 <script src="./bill-match.js?v=3.1.7"></script>
 <script src="./bill-import.js?v=3.2.0"></script>
-<script src="./bookkeeping.js?v=recycle-1"></script>
+<script src="./bookkeeping.js?v=accounts-1"></script>
 <script src="./recycle-bin.js?v=recycle-1"></script>
 <script>
 "use strict";
@@ -6024,7 +6072,7 @@ document.addEventListener("keydown", event => {
     else backFromMovementHistory();
     return;
   }
-  const prompt = ["reset-demo-overlay","bill-batch-overlay"].find(id => !el(id).hidden);
+  const prompt = ["reset-demo-overlay","bill-batch-overlay","book-overlay"].find(id => !el(id).hidden);
   if (!editingLimit && !categoryAction && !importing && !detailOverlay && !prompt) return;
   if (event.key === "Escape") {
     if (detailOverlay) closeDetailOverlay();

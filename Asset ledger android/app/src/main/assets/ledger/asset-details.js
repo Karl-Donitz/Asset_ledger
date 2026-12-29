@@ -109,7 +109,9 @@ function cleanAssetDetails(source, catalog, amounts, legacy) {
       movements.push(movement);
     }
   }
-  return {positions,movements};
+  const accountOrder = Array.isArray(source?.accountOrder) ?
+    [...new Set(source.accountOrder.filter(id => ids.has(id)))] : [];
+  return {positions,movements,...(accountOrder.length ? {accountOrder} : {})};
 }
 
 function draftPositions() {
@@ -219,6 +221,7 @@ function renderAssetDetails() {
   const complete = current.every(amount => amount !== null);
   const total = current.reduce((sum,amount) => sum + (amount ?? 0),0);
   const active = entries.filter(({item}) => !item.archived);
+  if (node.children) mixedPositionOrder(active);
   const archived = entries.filter(({item}) => item.archived);
   const allocated = active.reduce((sum,{item}) => sum + item.amount,0);
   el("detail-heading").textContent = node.name;

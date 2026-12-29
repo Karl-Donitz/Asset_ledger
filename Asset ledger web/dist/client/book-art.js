@@ -324,7 +324,7 @@ const bookArt = (() => {
       returnFocus = options.returnFocus || el(cover ? "book-upload-cover" : "book-upload-icon");
       activeAccept = options.onAccept || onAccept;
       configureLayout(cover, options.aspect);
-      title.textContent = cover ? "裁剪账单背景" : "裁剪分类图标";
+      title.textContent = options.title || (cover ? "裁剪账单背景" : "裁剪分类图标");
       if (returnPanel) returnPanel.hidden = true;
       panel.hidden = false;
       el("book-crop-error").textContent = "";
@@ -618,8 +618,11 @@ const bookArt = (() => {
     return null;
   }
 
-  function accountBadge(accountName,node,byIdMap,fallbackSvg) {
-    const key = matchAccountIcon(accountName,node,byIdMap);
+  function accountBadge(accountName,node,byIdMap,fallbackSvg,override) {
+    if (validImage(override,false)) {
+      return '<span class="bk-wallet bk-account-art" data-account-icon="custom"><img src="' + override + '" alt=""></span>';
+    }
+    const key = Object.hasOwn(accountIcons,override) ? override : matchAccountIcon(accountName,node,byIdMap);
     const art = key ? accountIcons[key] : null;
     if (art) {
       return '<span class="bk-wallet bk-account-art" data-account-icon="' + key +

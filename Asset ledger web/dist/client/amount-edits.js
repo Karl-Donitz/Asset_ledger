@@ -170,7 +170,7 @@ function replayAmountEdit(undo) {
     return;
   }
   if (snapshot.transfer) {
-    const moves = undo ? snapshot.transfer.map(move => ({...move,source:move.target,target:move.source})) : snapshot.transfer;
+    const moves = undo ? snapshot.transfer.map(move => ({...move,source:move.target,target:move.source,name:move.oldName})) : snapshot.transfer;
     try {
       commitTransfers(moves);
     } catch (error) {
