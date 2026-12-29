@@ -651,7 +651,7 @@ const bookkeeping = (() => {
     reviseHistory(active,[],[],list,[id],event.at);
   }
 
-  function reviseHistory(active,oldRows,newRows,list,ids,manualAt,restoreHidden) {
+  function reviseHistory(active,oldRows,newRows,list,ids,manualAt,restoreHidden,restored) {
     const removed = new Set(oldRows.map(r => r.id));
     const oldLegs = new Map();
     const hidden = new Set((active.checks || []).map(expandCheck));
@@ -671,7 +671,7 @@ const bookkeeping = (() => {
     // A later posting cannot change earlier balances or ownership. Freeze the
     // prefix, including a cleared transfer at the same instant as a new bill.
     const frozen = new Set(history.filter(e => e.at < changedAt ||
-      (e.at === changedAt && !oldRows.length && manualAt === undefined) ||
+      (e.at === changedAt && !oldRows.length && manualAt === undefined && !restored) ||
       e.at <= (boundary.get(e.category) ?? -1)));
     for (const e of history) {
       if (e.kind !== "transferOut" || !affected.has(e.item) || frozen.has(e)) continue;
@@ -687,13 +687,18 @@ const bookkeeping = (() => {
       oldLegs.set(event.bookId + "/" + event.item,{event,index});
       return null;
     });
+    const recovered = new Map(restored?.map(e => [e.bookId + "/" + e.item,e]));
     for (const row of newRows) {
       for (const {id,kind,delta} of legs(row)) {
         const key = row.id + "/" + id;
         const old = oldLegs.get(key)?.event;
+        const saved = recovered.get(key);
         const {node,item} = list.get(id);
         const event = {category:node.id,categoryName:node.name,parents:node.parents,kind,at:row.at,
-          before:0,after:delta,item:id,itemName:old?.itemName ?? item.name,itemBefore:0,itemAfter:delta,bookId:row.id};
+          before:0,after:delta,item:id,itemName:saved?.itemName ?? old?.itemName ?? item.name,itemBefore:0,itemAfter:delta,bookId:row.id};
+        if (saved) event.binOrder = saved.binOrder;
+        if (saved?.categoryName) Object.assign(event,{category:saved.category,categoryName:saved.categoryName,parents:saved.parents});
+        if (old?.at === row.at && old.binOrder !== undefined) event.binOrder = old.binOrder;
         if (hidden.has(old) || restoreHidden?.includes(key)) hidden.add(event);
         // Retain posting order for edits at an unchanged timestamp.
         if (old && old.at === row.at) timeline[oldLegs.get(key).index] = event;
@@ -702,7 +707,7 @@ const bookkeeping = (() => {
     }
     // Existing postings precede new ones at the same timestamp. Keep the
     // original slot for edits, even when the old movement was cleared.
-    const ordered = timeline.filter(Boolean).sort((a,b) => a.at - b.at);
+    const ordered = timeline.filter(Boolean).sort(restored ? comparePosting : (a,b) => a.at - b.at);
     const categories = new Set();
     const items = new Map();
     const locations = new Map();
@@ -786,7 +791,16 @@ const bookkeeping = (() => {
     active.movements = ordered.filter(e => !hidden.has(e));
   }
 
-  function replaceRows(active,oldRows,newRows,touched,restoreHidden) {
+  function checkDraft(active,category) {
+    const node = byId[category];
+    if (active.legacyDeficits?.[category]) throw Error(deficitMessage(node));
+    if (categoryDraftAmount(category) !== (record().amounts[category] || 0) || pendingMovements.some(e => e.category === category) ||
+        (positionsDraft && JSON.stringify(positionsDraft[category] || []) !== JSON.stringify(record().positions[category] || []))) {
+      throw Error("「" + node.name + "」有未保存的修改，请先到「资产管理」保存修改。");
+    }
+  }
+
+  function replaceRows(active,oldRows,newRows,touched,restoreHidden,restored) {
     // Metadata-only edits need no historical replay or new movement. In
     // particular, changing a note on a pre-upgrade bill must not resurrect it.
     if (oldRows.length === newRows.length && oldRows.every((old,i) => {
@@ -815,16 +829,12 @@ const bookkeeping = (() => {
       const node = account?.node ?? byId[id];
       if (!node) throw Error("原账户已删除，无法调整这笔账的余额。");
       const category = node.id;
-      if (active.legacyDeficits?.[category]) throw Error(deficitMessage(node));
-      if (categoryDraftAmount(category) !== (record().amounts[category] || 0) || pendingMovements.some(e => e.category === category) ||
-          (positionsDraft && JSON.stringify(positionsDraft[category] || []) !== JSON.stringify(record().positions[category] || []))) {
-        throw Error("「" + node.name + "」有未保存的修改，请先到「资产管理」保存修改。");
-      }
+      checkDraft(active,category);
       if (account) account.item.amount += delta;
       active.amounts[category] = (active.amounts[category] || 0) + delta;
       touched.add(category);
     }
-    reviseHistory(active,oldRows,newRows,list,changes.keys(),undefined,restoreHidden);
+    reviseHistory(active,oldRows,newRows,list,changes.keys(),undefined,restoreHidden,restored);
     const at = (newRows[0] ?? oldRows[0]).at;
     for (const id of changes.keys()) {
       const account = list.get(id);
@@ -883,6 +893,7 @@ const bookkeeping = (() => {
     }
     const cleared = (active.checks || []).filter(e => oldRows.some(r => r.id === e.bookId))
       .map(e => e.bookId + "/" + e.item);
+    const deletedAt = !entry ? recycleBin.bills(active,oldRows) : undefined;
     replaceRows(active,oldRows,nextRows,touched);
     // Refunds may touch only a third category, or none when merely relinked.
     // Invalidate repayment snapshots by fee ID, without discarding unrelated drafts.
@@ -894,7 +905,7 @@ const bookkeeping = (() => {
     billMatch.rememberEdit(active.cashbook,prior,entry);
     if (oldRows.some(r => r.repaymentId) || entry?.repaymentId) {
       if (!touched.size && prior?.note === entry?.note) return;
-      touched.repayment = {before:oldRows,after:nextRows,cleared,metadataOnly:!touched.size};
+      touched.repayment = {before:oldRows,after:nextRows,cleared,deletedAt,metadataOnly:!touched.size};
     }
   }
 
@@ -906,9 +917,15 @@ const bookkeeping = (() => {
     if (JSON.stringify(rows) !== JSON.stringify(expected)) throw Error("还款已变更，无法恢复。");
     const cleared = (active.checks || []).filter(e => rows.some(r => r.id === e.bookId))
       .map(e => e.bookId + "/" + e.item);
-    replaceRows(active,rows,copy(desired),touched,change.cleared);
+    let restored, deletedAt;
+    if (change.deletedAt !== undefined) {
+      if (undo) restored = recycleBin.undoDelete(active,desired);
+      else deletedAt = recycleBin.bills(active,rows);
+    }
+    replaceRows(active,rows,copy(desired),touched,change.cleared,restored);
     validateRefunds(active.cashbook.entries);
     if (!save(next,true)) throw Error("保存失败，余额未变动。");
+    if (deletedAt !== undefined) change.deletedAt = deletedAt;
     change.cleared = [...new Set([...change.cleared,...cleared])];
     if (touched.size) resetCategoryDrafts(touched);
   }
@@ -951,6 +968,70 @@ const bookkeeping = (() => {
       filterKind = "";
     }
   }
+  function checkDeletedBills({rows,events,hidden}) {
+    const ids = new Set(rows.map(r => r.id));
+    const roots = new Set();
+    const expected = new Map();
+    if (ids.size !== rows.length) throw Error("回收站账单重复");
+    for (const r of rows) {
+      if (!validBillId(r.id) || !Object.hasOwn(kinds,r.kind) ||
+          !text(r.account?.name,180) || (r.to && !text(r.to.name,180)) || (r.planId && !validPlanId(r.planId)) || !validBalance(r.amount,false) || !r.amount ||
+          !Number.isSafeInteger(r.at) || r.at < 0 || r.at >= 253402214400000 || !validHistoricalAccount(r.account.id) ||
+          (r.to && !validHistoricalAccount(r.to.id)) ||
+          validateDirection(r.debtAction === "repay" ? "repay" : r.kind,r) !== r.debtAction) throw Error("回收站账单无效");
+      if (!ids.has(r.refundOf)) roots.add(r.repaymentId || r.id);
+      for (const leg of legs(r)) expected.set(r.id + "/" + leg.id,{...leg,at:r.at});
+    }
+    validateGroups(rows);
+    if (roots.size !== 1) throw Error("回收站关联无效");
+    for (const e of events.concat(hidden.map(expandCheck))) {
+      const key = e.bookId + "/" + (e.item || e.category);
+      const leg = expected.get(key);
+      if (!leg || leg.at !== e.at || leg.kind !== e.kind || leg.delta !== e.after-e.before ||
+          (e.item && leg.delta !== e.itemAfter-e.itemBefore)) throw Error("回收站动账与账单不一致");
+      expected.delete(key);
+    }
+    if (expected.size) throw Error("缺少关联动账，历史余额无法核对。");
+  }
+
+  function restoreBills(active,group,touched) {
+    const {rows,events,hidden} = group;
+    const live = active.cashbook.entries, list = accounts(active);
+    const imported = new Set(live.flatMap(r => r.source?.members || [r.source?.key]).filter(Boolean));
+    for (const row of rows) {
+      if ((row.source?.members || [row.source?.key]).some(k => imported.has(k)) ||
+          live.some(r => r.id === row.id || (row.repaymentId && r.repaymentId === row.repaymentId))) {
+        throw Error("账单已存在，请勿重复还原。");
+      }
+      for (const snap of [row.account,row.to].filter(Boolean)) {
+        const account = list.get(snap.id);
+        if (!account || account.isLiability !== snap.isLiability) throw Error("原账户已删除或已变更，无法还原。");
+      }
+      if (row.debtAction === "repay" && list.get(row.to.id).balance + row.amount > 0) {
+        throw Error("请先确保负债欠额不小于还款金额");
+      }
+      if (row.planId) {
+        const plan = active.cashbook.plans.find(p => p.id === row.planId);
+        if (!plan || (plan.totalCount != null && plan.doneCount >= plan.totalCount) ||
+            live.some(r => r.planId === row.planId && slotTimestamp(r,plan) === slotTimestamp(row,plan))) {
+          throw Error("定投计划已删除、次数已满或该期已记账。");
+        }
+      }
+    }
+    validateGroups(live.concat(rows));
+    validateRefunds(live.concat(rows));
+    touched.refundSources = new Set(rows.flatMap(r => [r.id,r.refundOf]).filter(Boolean));
+    replaceRows(active,[],rows,touched,hidden.map(e => e.bookId + "/" + e.item),events.concat(hidden));
+    for (const id of new Set(rows.map(r => r.planId).filter(Boolean))) {
+      syncPlanAfterBillDeleteOnDraft(active,id);
+      const plan = active.cashbook.plans.find(p => p.id === id);
+      if (plan.repeatMode === "custom" && plan.totalCount !== null && plan.doneCount >= plan.totalCount) {
+        plan.active = false;
+        plan.stopReason = "completed";
+      }
+    }
+  }
+
   function commitBooks(next,touched = new Set()) {
     if (!save(next,true)) throw Error("保存失败，余额未变动。请重试。");
     // A note edit has no balance changes. It still owns a separate undo
@@ -1597,18 +1678,22 @@ const bookkeeping = (() => {
     }
     return totals;
   }
-  function billContent(row,refunded,linked = false) {
+  function billContent(row,refunded,linked = false,fullDate = false) {
     const type = row.refundOf ? "expense" : row.kind;
     const name = row.debtAction === "repay" ? "还本" : categoryInfo(type,row.categoryId).name;
     const amount = row.to ? money(row.amount) : signedMoney(row.kind === "expense" ? -row.amount : row.amount);
     const when = local(new Date(row.at));
     const meta = linked ? when.replace("T"," ") :
-      when.slice(11) + " · " + row.account.name + (row.to ? " → " + row.to.name : "");
+      (fullDate ? when.replace("T"," ") : when.slice(11)) + " · " + row.account.name + (row.to ? " → " + row.to.name : "");
     const status = row.refundOf ? '<span class="refund-tag">退款</span>' :
       refunded ? '<span class="refunded">已退' + (refunded/100).toFixed(2) + '元</span>' : "";
     return badge(row.categoryId,type) + '<span class="bill-copy' + (status ? ' with-refund' : '') + '"><strong>' + escapeHtml(name) +
       '</strong><b class="bk-' + row.kind + '">' + amount + '</b><small>' + escapeHtml(meta) + '</small>' +
       (row.note ? '<small>' + escapeHtml(row.note) + '</small>' : '') + status + '</span>';
+  }
+  function recycledContent(rows) {
+    const totals = refundTotals(rows);
+    return rows.map(row => '<span class="bk-line">' + billContent(row,totals.get(row.id),false,true) + '</span>').join("");
   }
   // Selection is limited to the visible period and filter. Keep stable IDs across refreshes.
   const billCheck = '<span class="dca-bill-check" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-6.5"/></svg></span>';
@@ -1697,7 +1782,7 @@ const bookkeeping = (() => {
       if (diff > refunds) linked.push((diff - refunds) + " 笔关联还款本息");
       if (refunds) linked.push(refunds + " 笔关联退款");
       message = "已选 " + billSelection.size + " 笔" + (linked.length ? "，还将一并删除 " + linked.join("和") : "") +
-        "。账户余额和动账将同步更新。" + (rows.some(r => r.planId) ? "定投执行记录也会更新。" : "") + "删除后无法撤销。";
+        "。账户余额和动账将同步更新。" + (rows.some(r => r.planId) ? "定投执行记录也会更新。" : "") + recycleBin.notice;
     }
     batchRequest = {action,snapshot:JSON.stringify(rows)};
     el("bill-batch-title").textContent = refund ? "全额退回 " + count + " 笔支出？" : "删除 " + count + " 笔账单？";
@@ -1740,6 +1825,7 @@ const bookkeeping = (() => {
         // Note-only repayment snapshots have no categories. Invalidate them by
         // bill ID before pruning, including both legs and any refund sources.
         touched.refundSources = new Set(removed.flatMap(r => [r.id,r.refundOf]).filter(Boolean));
+        recycleBin.bills(active,removed);
         replaceRows(active,removed,[],touched);
         for (const id of new Set(removed.map(r => r.planId).filter(Boolean))) syncPlanAfterBillDeleteOnDraft(active,id);
       }
@@ -2924,7 +3010,7 @@ const bookkeeping = (() => {
       categoryList();
     } else {
       options.innerHTML = (deletion.repaymentId ? '<p>将同时删除还本、关联利息和动账，并恢复账户余额。</p>' :
-        '<p>将同时撤销这笔' + kinds[deletion.kind] + '对账户余额的影响。</p>') + refundDeleteNotice(deletion) +
+        '<p>将同时撤销这笔' + kinds[deletion.kind] + '对账户余额的影响。</p>') + refundDeleteNotice(deletion) + '<p>' + recycleBin.notice + '</p>' +
         '<p role="alert" id="book-delete-error"></p><div class="bk-actions"><button class="secondary" data-cancel>取消</button>' +
         '<button class="danger" data-confirm>确认删除</button></div>';
     }
@@ -4668,7 +4754,7 @@ const bookkeeping = (() => {
       batchDeleteBtn.onclick = () => {
         const ids = [...dcaSelectedBillIds];
         if (!ids.length) return;
-        if (!window.confirm("确定删除已选的 " + ids.length + " 笔定投账单？账户余额将还原，定投已执行次数与到期日期会同步更新。")) return;
+        if (!window.confirm("确定删除已选的 " + ids.length + " 笔定投账单？账户余额将还原，定投已执行次数与到期日期会同步更新。" + recycleBin.notice)) return;
         try {
           const next = copy(state), active = next[state.mode], touched = new Set();
           const affectedPlans = new Set();
@@ -5073,7 +5159,8 @@ const bookkeeping = (() => {
       renderDtCalendar();
     });
   }
-  return {clean,bind,monthly,replayRepayment,validateMovement,renderSummary,runDuePlans,back,openFor,validBillId,movementTitle,
+  return {legs,checkDraft,checkDeletedBills,restoreBills,recycledContent,commitBooks,
+    clean,bind,monthly,replayRepayment,validateMovement,renderSummary,runDuePlans,back,openFor,validBillId,movementTitle,
     calendarWeekInfo,computePeriodStats,setActivePeriodCard,
     refundDeleteNotice,editBill:row => openEntry(row),deleteBill:row => {
       const pid = row?.planId || null;

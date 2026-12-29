@@ -82,7 +82,11 @@ for (const mode of ["demo","personal"]) test("reset demo from " + mode + " prese
   await p.reload();
   const restored = await snapshot(p);
   assert.equal(restored.mode,mode);
-  assert.deepEqual(restored.personal,before.personal);
+  // The fixture jumps from July 15 to August 17. Reset itself leaves the
+  // personal bin intact, then startup must remove only its expired groups.
+  assert.equal(before.personal.recycleBin.length,6);
+  assert.deepEqual(restored.personal,{...before.personal,recycleBin:[]});
+  assert.deepEqual(JSON.parse(restored.raw).personal,{...JSON.parse(before.raw).personal,recycleBin:[]});
   assert.deepEqual(restored.demo,after.demo);
   if (mode === "personal") await p.tap("#switch-mode");
   await p.tap("#book-banner");

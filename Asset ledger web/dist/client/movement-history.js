@@ -1,7 +1,8 @@
 // A cleared movement no longer has display data. Keep only the changes needed
 // to replay balances, including the original order when timestamps coincide.
 function comparePosting(a,b) {
-  return a.at - b.at || (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER);
+  return a.at - b.at || (a.binOrder ?? Number.MAX_SAFE_INTEGER) - (b.binOrder ?? Number.MAX_SAFE_INTEGER) ||
+    (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER);
 }
 
 function validHistoryPath(id,parents) {
@@ -95,6 +96,7 @@ function repairPreviewTransfers(source,catalog) {
 
 function balanceCheck(e) {
   const result = {category:e.category,at:e.at,order:e.order,delta:e.after-e.before};
+  if (e.binOrder !== undefined) result.binOrder = e.binOrder;
   if (!e.partialPath && validHistoryPath(e.category,e.parents)) result.parents = e.parents;
   if (e.item) Object.assign(result,{item:e.item,itemDelta:e.itemAfter-e.itemBefore});
   if (e.bookId) Object.assign(result,{bookId:e.bookId,kind:e.kind});
@@ -112,13 +114,14 @@ function expandCheck(check) {
       (item !== undefined && (!validPositionId(item) || !validHistoryAmount(itemDelta,true))) ||
       (bookId !== undefined ? !bookkeeping.validBillId(bookId) || !["bookIncome","bookExpense","bookIn","bookOut"].includes(kind) :
         kind !== undefined && !isTransferMovement(check))) throw Error("余额校验数据无效");
-  return {category,at,order,kind:kind || "edit",before:0,after:delta,
+  return {category,at,order,...(Number.isSafeInteger(check.binOrder) && check.binOrder >= 0 ? {binOrder:check.binOrder} : {}),kind:kind || "edit",before:0,after:delta,
     ...(check.parents ? {parents:check.parents} : {}),
     ...(item ? {item,itemBefore:0,itemAfter:itemDelta} : {}),...(bookId ? {bookId} : {}),
     ...(legacyBalance === true ? {legacyBalance:true} : {})};
 }
 
 function clearVisibleHistory(active, matches = matchesMovementHistory) {
+  recycleBin.movements(active,active.movements.filter(matches),true);
   const hidden = new Set((active.checks || []).map(expandCheck));
   const timeline = [...hidden,...active.movements].sort(comparePosting);
   active.checks = [];
@@ -182,6 +185,20 @@ function signedMoney(delta) {
   return (delta < 0 ? "−" : delta > 0 ? "+" : "") + money(Math.abs(delta));
 }
 
+function movementContent(event,bill,toggle = "") {
+  const [before,after] = movementAmounts(event);
+  const categoryDelta = event.after - event.before;
+  const title = bookkeeping.movementTitle(event,bill);
+  const context = [movementDate.format(event.at),event.categoryName,event.itemName,bill?.note].filter(Boolean);
+  const total = event.item && categoryDelta !== after - before ?
+    '<p class="section-copy">分类变动 ' + signedMoney(categoryDelta) + '</p>' : '';
+  return '<div class="history-card"><div class="history-head"><strong>' + escapeHtml(title) +
+    '</strong><div class="history-more"><strong class="history-delta">' + signedMoney(after - before) +
+    '</strong>' + toggle + '</div></div>' +
+    '<p>' + money(before) + ' → ' + money(after) + '</p>' + total +
+    '<p class="section-copy">' + context.map(escapeHtml).join(" · ") + '</p></div>';
+}
+
 function renderMovementHistory() {
   setHistoryRow(null);
   const entries = visibleMovements();
@@ -190,23 +207,13 @@ function renderMovementHistory() {
   el("history-export").disabled = !entries.length;
   el("history-clear").disabled = !entries.length;
   el("history-entries").innerHTML = entries.map(({event,index,bill}) => {
-    const [before,after] = movementAmounts(event);
-    const categoryDelta = event.after - event.before;
-    const title = bookkeeping.movementTitle(event,bill);
-    const context = [movementDate.format(event.at),event.categoryName,event.itemName,bill?.note].filter(Boolean);
-    const total = event.item && categoryDelta !== after - before ?
-      '<p class="section-copy">分类变动 ' + signedMoney(categoryDelta) + '</p>' : '';
     return '<li class="card history-row" data-movement="' + index + '">' +
       '<div class="history-actions" id="actions-movement-' + index + '" inert>' +
       '<button type="button" class="secondary" data-movement-action="edit"' +
       (isTransferMovement(event) ? ' disabled title="请在资产项目页转移资产"' : '') + '>编辑</button>' +
       '<button type="button" class="danger" data-movement-action="delete">删除</button></div>' +
-      '<div class="history-card"><div class="history-head"><strong>' + escapeHtml(title) +
-      '</strong><div class="history-more"><strong class="history-delta">' + signedMoney(after - before) +
-      '</strong><button type="button" class="detail-icon history-toggle" data-movement-toggle aria-expanded="false" ' +
-      'aria-label="动账记录操作" aria-controls="actions-movement-' + index + '">⋯</button></div></div>' +
-      '<p>' + money(before) + ' → ' + money(after) + '</p>' + total +
-      '<p class="section-copy">' + context.map(escapeHtml).join(" · ") + '</p></div></li>';
+      movementContent(event,bill,'<button type="button" class="detail-icon history-toggle" data-movement-toggle aria-expanded="false" ' +
+      'aria-label="动账记录操作" aria-controls="actions-movement-' + index + '">⋯</button>') + '</li>';
   }).join("");
 }
 
@@ -297,6 +304,7 @@ function openMovementAction(row, button) {
     "确定删除这条转移记录？所记资产和当前余额会保留。" :
     "确定删除这条动账记录并扣回它对余额的影响？";
   if (bill) el("movement-delete-copy").textContent += bookkeeping.refundDeleteNotice(bill);
+  if (deleting) el("movement-delete-copy").textContent += recycleBin.notice;
   el("movement-value").value = ((after - before) / 100).toFixed(2);
   el("movement-error").hidden = true;
   el("movement-submit").className = deleting ? "danger" : "primary";
@@ -379,7 +387,10 @@ function updateMovement(index, delta, deleting) {
     throw Error("这笔记录之后资产已转移。请在资产项目页更正当前金额。");
   }
 
-  if (deleting) active.movements.splice(index,1);
+  if (deleting) {
+    recycleBin.movements(active,[event],false);
+    active.movements.splice(index,1);
+  }
   else {
     shiftMovement(event,category,item,categoryChange,itemChange,false);
     if (event.kind === "income" && delta < 0) event.kind = "expense";

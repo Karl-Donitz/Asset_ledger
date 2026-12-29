@@ -1058,3 +1058,184 @@ test("批量删除已改备注的还款时，保留同账户另一笔还款的�
   });
   assert.deepEqual(result,[[1,["已修改","已修改"],985000,-790000],[0,["核对","核对"],985000,-790000]]);
 });
+
+for (const mobile of [false,true]) test((mobile ? "Android 资源" : "网页") +
+  " · 回收站还款整组还原、相等归零、超额拦截及撤销重做",async t => {
+  const p = await ledger(t,mobile);
+  const before = await p.evaluate(() => {
+    setup(10000,-500);
+    enter("repay",1,3,500,50);
+    const snapshot = record().cashbook.entries.map(r => [r.id,r.note,r.at,r.amount,r.repaymentId]);
+    updateMovement(2,0,true);
+    replayAmountEdit(true);
+    const undo = [record().recycleBin.length,record().movements.length,record().amounts.liability];
+    replayAmountEdit(false);
+    return {snapshot,undo,redo:[record().recycleBin.length,record().movements.length,record().amounts.liability]};
+  });
+  assert.deepEqual(before.undo,[0,3,0]);
+  assert.deepEqual(before.redo,[1,0,-50000]);
+  await p.evaluate(() => { showPage("dashboard"); el("open-settings").click(); });
+  await p.tap("#open-recycle");
+  assert.equal(await p.locator(".recycle-card").count(),1);
+  assert.equal(await p.locator(".recycle-card .bk-line").count(),2);
+  await p.tap(".recycle-card");
+  await p.tap("#recycle-cancel");
+  await p.tap(".recycle-card");
+  await p.tap("#recycle-confirm");
+  assert.equal(await p.innerText("#toast"),"已还原");
+  assert.deepEqual(await p.evaluate(() => [
+    record().cashbook.entries.map(r => [r.id,r.note,r.at,r.amount,r.repaymentId]),
+    record().movements.length,record().amounts.cash,record().amounts.liability,
+    record().recycleBin.length,undoAmountEdits.length,redoAmountEdits.length
+  ]),[before.snapshot,3,945000,0,0,0,0]);
+  assert.deepEqual(await p.evaluate(() => {
+    setup(10000,-600);
+    enter("repay",1,3,600,50);
+    bookkeeping.deleteBill(record().cashbook.entries[0]);
+    enter("repay",1,3,100,null,"2026-07-06T12:00");
+    showPage("dashboard");
+    el("open-settings").click();
+    el("open-recycle").click();
+    const previous = JSON.stringify(state);
+    document.querySelector(".recycle-card").click();
+    el("recycle-confirm").click();
+    return [previous === JSON.stringify(state),el("toast").textContent,record().recycleBin.length];
+  }),[true,"请先确保负债欠额不小于还款金额",1]);
+});
+
+test("回收站清空仅恢复可见性、同刻双向转账及新增项目的未分配金额",async t => {
+  const p = await ledger(t);
+  const out = await p.evaluate(() => {
+    setup(10000,0,0);
+    enter("transfer",1,2,400);
+    record().cashbook.last = {from:demoPosition(2).id,to:demoPosition(1).id};
+    enter("transfer",2,1,200);
+    const result = [];
+    const snapshot = () => [record().amounts.cash,record().amounts.growth,record().cashbook.entries.length,
+      record().movements.length,record().checks?.length || 0,record().recycleBin?.length || 0];
+    const n = copy(state);
+    clearVisibleHistory(n.personal,()=>true);
+    save(n,true);
+    result.push(snapshot());
+    recycleBin.restore(record().recycleBin[0]);
+    result.push(snapshot());
+    recycleBin.restore(record().recycleBin[0]);
+    result.push(snapshot());
+    bookkeeping.deleteBill(record().cashbook.entries[1]);
+    bookkeeping.deleteBill(record().cashbook.entries[0]);
+    result.push(snapshot());
+    recycleBin.restore(record().recycleBin[1]);
+    recycleBin.restore(record().recycleBin[0]);
+    result.push(snapshot());
+    result.push(cleanRecord(record()).movements.map(e=>e.itemAfter));
+    setup();
+    const draft = copy(state), r = draft.personal;
+    r.amounts.cash += 10000;
+    r.positions.cash.push(demoPosition(9,"使用未分配",6000));
+    r.movements.push({category:"cash",categoryName:"现金",parents:[],at:Date.now(),kind:"create",
+      before:r.amounts.cash,after:r.amounts.cash,item:demoPosition(9).id,itemName:"使用未分配",itemBefore:0,itemAfter:6000});
+    save(draft,true);
+    updateMovement(0,0,true);
+    result.push([record().amounts.cash,record().positions.cash[1].amount]);
+    recycleBin.restore(record().recycleBin[0]);
+    result.push([record().amounts.cash,record().positions.cash[1].amount]);
+    return result;
+  });
+  assert.deepEqual(out,[[980000,20000,2,0,4,2],[980000,20000,2,2,2,1],[980000,20000,2,4,0,0],
+    [1000000,0,0,0,0,2],[980000,20000,2,4,0,0],[960000,40000,20000,980000],[1010000,0],[1010000,6000]]);
+});
+
+test("回收站退款需原支出，写入失败不丢记录，备份往返及 168 小时到期清理",async t => {
+  const p = await ledger(t);
+  const result = await p.evaluate(async () => {
+    const row = n => record().cashbook.entries.find(r=>r.id===demoBillId(n));
+    const group = n => record().recycleBin.find(g=>g.rows.some(r=>r.id===demoBillId(n)));
+    bookkeeping.deleteBill(row(24));
+    bookkeeping.deleteBill(row(12));
+    let missing,quota;
+    try { recycleBin.restore(group(24)); } catch (e) { missing = e.message; }
+    const before = JSON.stringify(state);
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = () => { throw Error("quota"); };
+    try { recycleBin.restore(group(12)); } catch (e) { quota = e.message; }
+    finally { Storage.prototype.setItem = write; }
+    const atomic = before === JSON.stringify(state);
+    recycleBin.restore(group(12));
+    recycleBin.restore(group(24));
+    const link = row(24).refundOf === row(12).id;
+    setup();
+    enter("income",1,null,100);
+    bookkeeping.deleteBill(record().cashbook.entries[0]);
+    let backup;
+    window.ledgerOffline = {exportBackup:value => { backup = value; }};
+    await exportLedger();
+    setup();
+    window.confirm = ()=>true;
+    await importLedgerBackup(new File([backup],"ledger.json"));
+    return [missing,quota,atomic,link,state.demo.recycleBin.length,state.personal.recycleBin.length];
+  });
+  assert.match(result[0],/关联有效支出/);
+  assert.match(result[1],/保存失败/);
+  assert.deepEqual(result.slice(2),[true,true,6,1]);
+  const deleted = await p.evaluate(()=>record().recycleBin[0].deletedAt);
+  await p.clock.setFixedTime(new Date(deleted+168*3600000-1));
+  await p.reload();
+  assert.equal(await p.evaluate(()=>record().recycleBin.length),1);
+  await p.clock.setFixedTime(new Date(deleted+168*3600000));
+  await p.reload();
+  assert.deepEqual(await p.evaluate(()=>[record().recycleBin.length,state.demo.recycleBin.length,
+    JSON.parse(localStorage.getItem(storageKey)).personal.recycleBin.length]),[0,0,0]);
+});
+
+test("回收站按账户清空转账后再删整单，重载只显示一组，缺失账户阻止双方还原",async t => {
+  const p = await ledger(t);
+  await p.evaluate(() => {
+    setup();
+    enter("transfer",1,2,300);
+    const next = copy(state);
+    clearVisibleHistory(next.personal,e=>e.category === "cash");
+    save(next,true);
+    updateMovement(0,0,true);
+  });
+  await p.reload();
+  await p.tap("#open-settings");
+  await p.tap("#open-recycle");
+  assert.equal(await p.locator(".recycle-card").count(),1);
+  const failed = await p.evaluate(() => {
+    const positions = record().positions;
+    const [account] = positions.growth.splice(0,1);
+    const before = JSON.stringify(state);
+    document.querySelector(".recycle-card").click();
+    el("recycle-confirm").click();
+    const result = [el("toast").textContent,before === JSON.stringify(state)];
+    positions.growth.push(account);
+    return result;
+  });
+  assert.match(failed[0],/原账户/);
+  assert.equal(failed[1],true);
+  await p.tap(".recycle-card");
+  await p.tap("#recycle-confirm");
+  assert.deepEqual(await p.evaluate(() => {
+    const r = load().personal;
+    return [r.amounts.cash,r.amounts.growth,r.cashbook.entries.length,r.movements.length,
+      r.checks?.length || 0,r.recycleBin.length];
+  }),[970000,30000,1,2,0,0]);
+});
+
+test("回收站从 3.2.4 升级只补原样示例，保留个人账本和已修改的示例",async t => {
+  const stable = await ledger(t,false,"d3a0382e0b5ab42fc6d899839bd515f92d615b74");
+  await stable.tap("#switch-mode");
+  const saved = await stable.evaluate(() => JSON.parse(localStorage.getItem(storageKey)));
+  const p = await ledger(t);
+  for (const changed of [false,true]) {
+    if (changed) saved.demo.cashbook.entries[0].note = "我的备注";
+    const loaded = await p.evaluate(data => {
+      localStorage.setItem(storageKey,JSON.stringify(data));
+      return copy(load());
+    },saved);
+    const {recycleBin,...prior} = loaded.demo;
+    assert.equal(recycleBin?.length || 0,changed ? 0 : 6);
+    assert.deepEqual(prior,saved.demo);
+    assert.deepEqual(loaded.personal,saved.personal);
+  }
+});
