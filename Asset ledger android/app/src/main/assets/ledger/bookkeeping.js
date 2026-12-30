@@ -1001,24 +1001,38 @@ const bookkeeping = (() => {
     const {rows,events,hidden} = group;
     const live = active.cashbook.entries, list = accounts(active);
     const imported = new Set(live.flatMap(r => r.source?.members || [r.source?.key]).filter(Boolean));
+    const ids = new Set(live.map(r => r.id));
+    const repayments = new Set(live.map(r => r.repaymentId).filter(Boolean));
+    const slots = new Map(), deltas = new Map();
     for (const row of rows) {
-      if ((row.source?.members || [row.source?.key]).some(k => imported.has(k)) ||
-          live.some(r => r.id === row.id || (row.repaymentId && r.repaymentId === row.repaymentId))) {
+      const keys = (row.source?.members || [row.source?.key]).filter(Boolean);
+      if (keys.some(k => imported.has(k)) || ids.has(row.id) || repayments.has(row.repaymentId)) {
         throw Error("账单已存在，请勿重复还原。");
       }
+      ids.add(row.id);
+      keys.forEach(k => imported.add(k));
       for (const snap of [row.account,row.to].filter(Boolean)) {
         const account = list.get(snap.id);
         if (!account || account.isLiability !== snap.isLiability) throw Error("原账户已删除或已变更，无法还原。");
       }
-      if (row.debtAction === "repay" && list.get(row.to.id).balance + row.amount > 0) {
-        throw Error("请先确保负债欠额不小于还款金额");
-      }
+      for (const {id,delta} of legs(row)) deltas.set(id,(deltas.get(id) || 0) + delta);
       if (row.planId) {
         const plan = active.cashbook.plans.find(p => p.id === row.planId);
-        if (!plan || (plan.totalCount != null && plan.doneCount >= plan.totalCount) ||
-            live.some(r => r.planId === row.planId && slotTimestamp(r,plan) === slotTimestamp(row,plan))) {
+        if (!plan) throw Error("定投计划已删除、次数已满或该期已记账。");
+        if (!slots.has(plan.id)) slots.set(plan.id,new Set());
+        const pending = slots.get(plan.id), slot = slotTimestamp(row,plan);
+        if ((plan.totalCount != null && plan.doneCount + pending.size >= plan.totalCount) ||
+            pending.has(slot) || live.some(r => r.planId === plan.id && slotTimestamp(r,plan) === slot)) {
           throw Error("定投计划已删除、次数已满或该期已记账。");
         }
+        pending.add(slot);
+      }
+    }
+    // Check closing balances across the whole selection. replaceRows also
+    // replays every intermediate posting, including same-time repayments.
+    for (const row of rows) {
+      if (row.debtAction === "repay" && list.get(row.to.id).balance + deltas.get(row.to.id) > 0) {
+        throw Error("请先确保负债欠额不小于还款金额");
       }
     }
     validateGroups(live.concat(rows));

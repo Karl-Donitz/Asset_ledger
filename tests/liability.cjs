@@ -1239,3 +1239,197 @@ test("回收站从 3.2.4 升级只补原样示例，保留个人账本和已修�
     assert.deepEqual(loaded.personal,saved.personal);
   }
 });
+
+for (const mobile of [false,true]) test((mobile ? "Android 资源" : "网页") +
+  " · 回收站批量编辑仅选可见卡片，全选、取消、永久删除和混合还原",async t => {
+  const p = await ledger(t,mobile);
+  const before = await p.evaluate(()=>copy(record()));
+  await p.tap("#open-settings");
+  await p.tap("#open-recycle");
+  const cards = p.locator(".recycle-card");
+  assert.equal(await cards.count(),6);
+  await p.tap("#recycle-batch");
+  assert.ok(await p.isDisabled("#recycle-delete"));
+  assert.ok(await p.isDisabled("#recycle-restore"));
+  await cards.nth(3).tap();
+  assert.equal(await p.innerText("#recycle-count"),"已选 1");
+  assert.equal(await p.evaluate(()=>el("recycle-all").indeterminate),true);
+  assert.equal(await p.isVisible("#recycle-overlay"),false);
+  await p.tap("#recycle-all");
+  assert.equal(await p.innerText("#recycle-count"),"已选 6");
+  await p.tap("#recycle-all");
+  assert.equal(await p.innerText("#recycle-count"),"已选 0");
+  await cards.first().tap();
+  await cards.last().tap();
+  await p.tap("#recycle-delete");
+  assert.match(await p.innerText("#recycle-title"),/永久删除.*2 条/);
+  assert.match(await p.innerText("#recycle-warning"),/无法恢复/);
+  assert.equal(await p.evaluate(()=>document.activeElement.id),"recycle-cancel");
+  await p.keyboard.press("Escape");
+  assert.deepEqual(await p.evaluate(()=>copy(record())),before);
+  assert.equal(await p.innerText("#recycle-count"),"已选 2");
+  await p.tap("#recycle-delete");
+  await p.tap("#recycle-confirm");
+  const expected = structuredClone(before);
+  expected.recycleBin = before.recycleBin.slice(1,-1);
+  assert.deepEqual(await p.evaluate(()=>copy(record())),expected);
+  await p.reload();
+  await p.tap("#open-settings");
+  await p.tap("#open-recycle");
+  assert.equal(await cards.count(),4);
+  await p.tap("#recycle-batch");
+  await p.evaluate(()=>closeLedgerSettings());
+  assert.equal(await p.getAttribute("#recycle-batch","aria-pressed"),"false");
+  await p.tap("#recycle-batch");
+  await p.tap("#recycle-all");
+  await p.tap("#recycle-restore");
+  assert.ok(await p.isHidden("#recycle-warning"));
+  await p.tap("#recycle-confirm");
+  assert.ok(await p.isVisible("#recycle-empty"));
+  assert.ok(await p.isDisabled("#recycle-batch"));
+  const after = await p.evaluate(()=>load().demo);
+  assert.equal(after.recycleBin.length,0);
+  assert.equal(after.cashbook.entries.length,before.cashbook.entries.length+4);
+  assert.equal(after.movements.length,before.movements.length+7);
+  assert.equal(after.amounts.liability,before.amounts.liability+50000);
+  assert.equal(after.amounts.cash,before.amounts.cash-3600-20000-50000-1500);
+});
+
+test("回收站批量还原独立删除的退款和支出，写入失败保留选择，过期后不替换所选项",async t => {
+  const p = await ledger(t);
+  const result = await p.evaluate(()=>{
+    const before = copy(record());
+    const row = n => record().cashbook.entries.find(r=>r.id===demoBillId(n));
+    bookkeeping.deleteBill(row(24));
+    bookkeeping.deleteBill(row(12));
+    el("open-settings").click();
+    el("open-recycle").click();
+    el("recycle-batch").click();
+    const cards = document.querySelectorAll(".recycle-card");
+    cards[0].click();
+    cards[1].click();
+    const previous = JSON.stringify(state);
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = ()=>{throw Error("quota");};
+    try {
+      for (const action of ["delete","restore"]) {
+        el("recycle-"+action).click();
+        el("recycle-confirm").click();
+        if (JSON.stringify(state)!==previous || el("recycle-count").textContent!=="已选 2") return false;
+      }
+    } finally { Storage.prototype.setItem = write; }
+    el("recycle-restore").click();
+    el("recycle-confirm").click();
+    const r = record();
+    if (JSON.stringify(r.amounts)!==JSON.stringify(before.amounts) || row(24)?.refundOf!==demoBillId(12) ||
+        r.movements.length!==before.movements.length || r.recycleBin.length!==before.recycleBin.length) return false;
+    el("recycle-batch").click();
+    el("recycle-all").click();
+    el("recycle-delete").click();
+    r.recycleBin.at(-1).deletedAt = Date.now()-168*3600000;
+    el("recycle-confirm").click();
+    return [record().recycleBin.length,el("recycle-count").textContent,el("toast").textContent];
+  });
+  assert.deepEqual(result,[5,"已选 5","记录已过期或已还原。"]);
+});
+
+test("回收站合计还本超过当前欠额时整批回滚，永久删除后清理关联撤销",async t => {
+  const p = await ledger(t);
+  const result = await p.evaluate(()=>{
+    setup(10000,-600);
+    enter("repay",1,3,300,10);
+    enter("repay",1,3,300,20,"2026-07-06T12:00");
+    bookkeeping.deleteBill(record().cashbook.entries.at(-1));
+    bookkeeping.deleteBill(record().cashbook.entries[0]);
+    enter("repay",1,3,100,null,"2026-07-07T12:00");
+    el("open-settings").click();
+    el("open-recycle").click();
+    el("recycle-batch").click();
+    el("recycle-all").click();
+    const previous = JSON.stringify(state);
+    el("recycle-restore").click();
+    el("recycle-confirm").click();
+    const status = [previous===JSON.stringify(state),el("toast").textContent,el("recycle-count").textContent];
+    el("recycle-delete").click();
+    el("recycle-confirm").click();
+    return [...status,record().recycleBin.length,record().cashbook.entries.length,
+      record().amounts.liability,undoAmountEdits.some(s=>s.repayment?.deletedAt!==undefined)];
+  });
+  assert.deepEqual(result,[true,"请先确保负债欠额不小于还款金额","已选 2",0,1,-50000,false]);
+});
+
+test("回收站批量永久删除转账清空记录，保留余额校验，关联账单再删除时不复活动账",async t => {
+  const p = await ledger(t);
+  const result = await p.evaluate(()=>{
+    setup();
+    enter("transfer",1,2,300);
+    const balances = copy(record().amounts);
+    for (const category of ["cash","growth"]) {
+      const next = copy(state);
+      clearVisibleHistory(next.personal,e=>e.category === category);
+      save(next,true);
+    }
+    el("open-settings").click();
+    el("open-recycle").click();
+    const cards = document.querySelectorAll(".recycle-card").length;
+    el("recycle-batch").click();
+    el("recycle-all").click();
+    el("recycle-delete").click();
+    el("recycle-confirm").click();
+    const deleted = [record().recycleBin.length,record().cashbook.entries.length,record().checks.length];
+    bookkeeping.deleteBill(record().cashbook.entries[0]);
+    recycleBin.restore(record().recycleBin[0]);
+    return [cards,deleted,record().movements.length,record().checks.length,
+      JSON.stringify(record().amounts)===JSON.stringify(balances)];
+  });
+  assert.deepEqual(result,[1,[0,1,2],0,2,true]);
+});
+
+for (const mobile of [false,true]) test((mobile ? "Android 资源" : "网页") +
+  " · 回收站批量跳过未同选原支出的退款，其余记录照常还原",async t => {
+  const p = await ledger(t,mobile);
+  const before = await p.evaluate(()=>{
+    const row = n => record().cashbook.entries.find(r=>r.id===demoBillId(n));
+    bookkeeping.deleteBill(row(24));
+    bookkeeping.deleteBill(row(12));
+    el("open-settings").click();
+    el("open-recycle").click();
+    return copy(record());
+  });
+  await p.tap("#recycle-batch");
+  const cards = p.locator(".recycle-card");
+  await cards.nth(1).tap();
+  await p.tap("#recycle-restore");
+  assert.ok(await p.isHidden("#recycle-overlay"));
+  assert.match(await p.innerText("#toast"),/跳过.*退款/);
+  assert.deepEqual(await p.evaluate(()=>copy(record())),before);
+  await cards.nth(2).tap();
+  await p.tap("#recycle-restore");
+  assert.match(await p.innerText("#recycle-title"),/1 条/);
+  await p.tap("#recycle-confirm");
+  assert.match(await p.innerText("#toast"),/已还原.*跳过.*退款/);
+  assert.deepEqual(await p.evaluate(()=>{
+    const r = load().demo;
+    return [r.recycleBin.length,r.cashbook.entries.length,r.amounts.cash,
+      r.recycleBin.some(g=>g.rows.some(row=>row.id===demoBillId(24))),
+      r.cashbook.entries.some(row=>row.id===demoBillId(24))];
+  }),[before.recycleBin.length-1,before.cashbook.entries.length+1,before.amounts.cash+320000,true,false]);
+});
+
+test("回收站批量还原原支出仍在账单中的退款，不提示跳过",async t => {
+  const p = await ledger(t);
+  const result = await p.evaluate(()=>{
+    const row = n => record().cashbook.entries.find(r=>r.id===demoBillId(n));
+    const before = copy(record().amounts);
+    bookkeeping.deleteBill(row(24));
+    el("open-settings").click();
+    el("open-recycle").click();
+    el("recycle-batch").click();
+    document.querySelector(".recycle-card").click();
+    el("recycle-restore").click();
+    el("recycle-confirm").click();
+    return [el("toast").textContent,row(24)?.refundOf===row(12).id,record().amounts,before];
+  });
+  assert.deepEqual(result.slice(0,2),["已还原",true]);
+  assert.deepEqual(result[2],result[3]);
+});

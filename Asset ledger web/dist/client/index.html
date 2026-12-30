@@ -189,8 +189,8 @@ h2 { font-size:17px; letter-spacing:.025em }
 .details-total,.position-amount { font-size:20px; font-weight:720; font-variant-numeric:tabular-nums }
 .details-actions { display:flex; align-items:center; gap:7px; flex-wrap:wrap; margin-bottom:12px }
 .details-actions .primary { min-height:44px }
-#detail-batch { margin-left:auto }
-#detail-batch[aria-pressed=true] { color:white; background:var(--green) }
+#detail-batch,#recycle-batch { margin-left:auto }
+:is(#detail-batch,#recycle-batch)[aria-pressed=true] { color:white; background:var(--green) }
 .remainder-row { display:flex; align-items:center; flex-wrap:wrap; gap:2px 6px; overflow-wrap:anywhere }
 .remainder-row .position-tools { margin-left:auto }
 .remainder-fields { margin:12px 0; display:grid; gap:10px }
@@ -210,7 +210,7 @@ h2 { font-size:17px; letter-spacing:.025em }
 .batch-bar .check-field { align-items:center; margin:0 auto 0 3px; min-height:44px; cursor:pointer; white-space:nowrap }
 .batch-bar .check-field input,.batch-choice input { margin:0; width:19px; height:19px; accent-color:var(--green); cursor:pointer }
 .batch-bar output { font-variant-numeric:tabular-nums; color:var(--forest); font-size:13px }
-#batch-cancel { background:transparent }
+#batch-cancel,#recycle-batch-cancel { background:transparent }
 .batching #detail-items .position-tools,.batching .position-actions,.batching #detail-archived { display:none }
 .batch-choice { display:none }
 .batching .batch-choice { display:flex; padding:12px 15px; align-items:center; position:absolute; inset:0; cursor:pointer }
@@ -1045,7 +1045,7 @@ body[data-page="assets"] .main { padding-bottom:calc(var(--asset-nav-offset, 74p
 #bill-month[aria-expanded=true] #bill-month-label::after { transform:translateY(4px) rotate(225deg) }
 #bill-batch[aria-pressed=true] { background:var(--green); color:white }
 #bill-batch-cancel { background:transparent }
-#bill-batch-bar { bottom:calc(12px + max(env(safe-area-inset-bottom,0px), var(--safe-bottom,0px))) }
+#bill-batch-bar,#recycle-batch-bar { bottom:calc(12px + max(env(safe-area-inset-bottom,0px), var(--safe-bottom,0px))) }
 #bill-batch-bar output { white-space:nowrap }
 #bill-batch-bar input { width:19px; height:19px }
 #bills-page.batching { padding-bottom:calc(90px + max(env(safe-area-inset-bottom,0px), var(--safe-bottom,0px))) }
@@ -1898,9 +1898,24 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
 .recycle-card { display:block; text-align:left; width:100%; padding:0 14px; overflow:hidden; border-radius:18px }
 .recycle-card:focus:not(:focus-visible) { outline:none }
 .recycle-card:active { background:#f4f8f3 }
-.recycle-card .bk-line,.recycle-card .history-card { padding:13px 0 8px; background:transparent }
+.recycle-card .bk-line,.recycle-card .history-card { padding:13px 0; background:transparent }
 .recycle-card .bill-copy small { white-space:normal; overflow-wrap:anywhere }
-.recycle-meta { display:flex; justify-content:space-between; font-size:12px; line-height:1.4; color:#697d73; padding-bottom:11px }
+#recycle-page.batching #recycle-list { padding-bottom:calc(88px + max(env(safe-area-inset-bottom,0px),var(--safe-bottom,0px))) }
+.recycle-card .recycle-footer { display:flex; align-items:flex-end; gap:3px 8px; flex-wrap:wrap }
+.recycle-card .bill-copy.with-refund>small:only-of-type { grid-column:1/-1 }
+.recycle-footer>span:first-child { flex:1 1 6em; min-width:0; overflow-wrap:anywhere }
+.recycle-meta { margin-left:auto; font-size:11px; line-height:1.4; font-weight:400; white-space:nowrap; color:#62776c }
+.recycle-card .history-more,.recycle-card .history-delta { flex:0 1 auto; min-width:0 }
+.recycle-card .bill-copy>b { overflow-wrap:anywhere; max-width:39vw }
+.recycle-card[aria-pressed] { display:grid; grid-template-columns:19px minmax(0,1fr); align-items:center; gap:9px; padding-left:11px }
+.recycle-card[aria-pressed] .bk-line { gap:7px }
+.recycle-card[aria-pressed] .dca-bill-check { display:inline-flex; border-radius:5px; width:19px; height:19px }
+.recycle-card[aria-pressed=true] { background:#f3faf4; box-shadow:inset 0 0 0 1px var(--green) }
+.recycle-card[aria-pressed=true] .dca-bill-check { background:var(--green); border-color:var(--green) }
+.recycle-card[aria-pressed=true] .dca-bill-check svg { opacity:1 }
+#recycle-warning { color:var(--rust); margin-top:12px; line-height:1.6 }
+#recycle-confirm.clear-button { background:#af302c; color:white }
+#recycle-count { white-space:nowrap }
 #recycle-empty { text-align:center; margin:20vh 0 }
 #recycle-overlay .dialog-actions button { flex:1 }
 </style>
@@ -1937,10 +1952,20 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
     <div class="settings-head">
       <button type="button" class="secondary" id="back-from-recycle">返回设置</button>
       <h2 id="recycle-heading" tabindex="-1">回收站</h2>
+      <button type="button" class="icon-button" id="recycle-batch" aria-label="批量编辑" title="批量编辑" aria-pressed="false" aria-controls="recycle-batch-bar" data-bk-icon="batch"></button>
     </div>
-    <p class="section-copy">删除的记录保留 7 天。点按卡片可还原记录。</p>
+    <p class="section-copy" id="recycle-help">删除的记录保留 7 天。点按卡片可还原记录。</p>
     <p class="section-copy" id="recycle-empty" hidden>回收站为空</p>
     <ul class="history-entries" id="recycle-list"></ul>
+    <div class="batch-bar" id="recycle-batch-bar" role="group" aria-label="批量编辑回收站" inert>
+      <label class="check-field"><input type="checkbox" id="recycle-all">全选</label>
+      <output id="recycle-count" aria-live="polite"></output>
+      <button type="button" id="recycle-restore" class="detail-icon" aria-label="批量还原" title="批量还原" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M3.5 10a9 9 0 1 1 1.4 8M12 16V8m-3 3 3-3 3 3"/></svg>
+      </button>
+      <button type="button" id="recycle-delete" class="detail-icon clear-button" data-bk-icon="batchDelete" aria-label="永久删除" title="永久删除" disabled></button>
+      <button type="button" id="recycle-batch-cancel" class="detail-icon" data-bk-icon="close" aria-label="退出批量编辑" title="退出批量编辑"></button>
+    </div>
   </section>
   <section id="changelog-page" aria-labelledby="changelog-heading" hidden>
     <div class="settings-head">
@@ -3018,6 +3043,7 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
 <div class="overlay" id="recycle-overlay" hidden>
   <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="recycle-title">
     <h2 id="recycle-title">是否还原该条记录？</h2>
+    <p id="recycle-warning" hidden>所选记录及其关联记录将无法恢复。</p>
     <div class="dialog-actions">
       <button type="button" class="secondary" id="recycle-cancel">取消</button>
       <button type="button" class="primary" id="recycle-confirm">还原</button>
@@ -3184,8 +3210,8 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
 <script src="./bill-file.js?v=3.1.7"></script>
 <script src="./bill-match.js?v=3.1.7"></script>
 <script src="./bill-import.js?v=3.2.0"></script>
-<script src="./bookkeeping.js?v=accounts-1"></script>
-<script src="./recycle-bin.js?v=recycle-1"></script>
+<script src="./bookkeeping.js?v=recycle-batch-1"></script>
+<script src="./recycle-bin.js?v=recycle-batch-1"></script>
 <script>
 "use strict";
 

@@ -5,7 +5,8 @@ const recycleBin = (() => {
   const notice = "7天内可在［设置］-［回收站］中找回。";
   const expired = (group,now = Date.now()) => now - group.deletedAt >= lifetime;
   const key = e => e.bookId ? e.bookId + "/" + e.item : e.at + "/" + e.binOrder;
-  let selected, timer;
+  let request, selection, timer;
+  const cards = new Map();
 
   function check(group) {
     const {rows,events,deletedAt,hidden,historyOnly} = group;
@@ -159,7 +160,7 @@ const recycleBin = (() => {
     for (const e of group.events) bookkeeping.validateMovement(active,e);
   }
 
-  function restoreMovement(active,event,touched) {
+  function stageMovement(active,event,touched) {
     const {category,item} = event;
     const node = byId[category];
     const position = active.positions[category]?.find(p => p.id === item);
@@ -176,26 +177,18 @@ const recycleBin = (() => {
         position.archived = true;
       }
     }
-    if ((position && !validBalance(position.amount,node.isLiability)) ||
-        !validBalance(amount,node.isLiability) || !validBalance(amount-positionTotal(category,active.positions),node.isLiability)) {
-      throw Error("还原后余额不足或超过上限。");
-    }
     active.amounts[category] = amount;
     active.movements.push(event);
-    active.movements.sort(comparePosting);
     if (item && [...active.movements,...(active.checks || [])].some(e =>
       e.item === item && isTransferMovement(e) && comparePosting(e,event) > 0)) throw Error("该账户之后已转移，无法还原。");
-    bookkeeping.validateMovement(active,event);
     touched.add(category);
   }
 
-  function restore(group) {
-    const index = record().recycleBin?.indexOf(group);
-    if (!(index >= 0) || expired(group)) throw Error("记录已过期或已还原。");
-    const next = copy(state), active = next[state.mode], touched = new Set();
-    const [g] = active.recycleBin.splice(index,1);
+  // A visible card owns its hidden legs, whether restoring or discarding it.
+  function takeGroup(active,g) {
     check(g);
     if (g.historyOnly) {
+      if (!g.events[0].bookId) return;
       const bills = new Map(active.cashbook.entries.map(r => [r.id,r]));
       const id = billKey(g.events[0],bills);
       // Two account-scoped clears can hide opposite sides on different days.
@@ -204,8 +197,7 @@ const recycleBin = (() => {
         g.events.push(...other.events);
         return false;
       });
-      restoreHistory(active,g);
-    } else if (g.rows.length) {
+    } else if (g.hidden.length) {
       // Restore still-recoverable cleared legs together with the bill. Older
       // expired clears remain invisible balance checks, including on undo.
       const hidden = new Map(g.hidden.map(e => [key(e),e]));
@@ -221,12 +213,58 @@ const recycleBin = (() => {
         return other.events.length > 0;
       });
       g.hidden = [...hidden.values()];
-      bookkeeping.restoreBills(active,g,touched);
-    } else restoreMovement(active,g.events[0],touched);
-    // Enforce the same association and amount checks as a backup reload
-    // before committing the draft or invalidating any undo history.
+    }
+  }
+
+  function applySelection(groups,discard) {
+    const bin = record().recycleBin || [];
+    const indices = new Map(bin.map((g,i) => [g,i]));
+    if (!groups.length || groups.some(g => !indices.has(g) || expired(g))) throw Error("记录已过期或已还原。");
+    if (localStorage.getItem(storageKey) !== lastStoredLedger) throw Error("账本已变更，请刷新后重试。");
+    const next = copy(state), active = next[state.mode], touched = new Set();
+    const chosen = new Set(groups.map(g => active.recycleBin[indices.get(g)]));
+    active.recycleBin = active.recycleBin.filter(g => !chosen.has(g));
+    const bills = {rows:[],events:[],hidden:[]}, history = [], manual = [];
+    for (const g of chosen) {
+      takeGroup(active,g);
+      if (g.historyOnly) history.push(g);
+      else if (g.rows.length) {
+        bills.rows.push(...g.rows);
+        bills.events.push(...g.events);
+        bills.hidden.push(...g.hidden);
+      } else manual.push(g.events[0]);
+    }
+    if (discard) {
+      // Never reverse a deletion twice. Invalidate only snapshots that could
+      // bring back a discarded repayment, and only after a successful write.
+      if (!save(next,true)) throw Error("保存失败，记录未删除。请重试。");
+      touched.refundSources = new Set(bills.rows.map(row => row.id));
+      if (touched.refundSources.size) pruneAmountEdits(touched);
+      return;
+    }
+    // Stage all deltas before replay. In particular a separately deleted refund
+    // and its expense must be validated together, regardless of selection order.
+    manual.sort(comparePosting);
+    for (const event of manual) stageMovement(active,event,touched);
+    if (manual.length) active.movements.sort(comparePosting);
+    if (bills.rows.length) bookkeeping.restoreBills(active,bills,touched);
+    for (const event of manual) {
+      const {category,item} = event;
+      const debt = byId[category].isLiability;
+      const amount = active.amounts[category];
+      if ((item && !validBalance(active.positions[category].find(p => p.id === item).amount,debt)) ||
+          !validBalance(amount,debt) || !validBalance(amount-positionTotal(category,active.positions),debt)) {
+        throw Error("还原后余额不足或超过上限。");
+      }
+      bookkeeping.validateMovement(active,event);
+    }
+    for (const group of history) restoreHistory(active,group);
     cleanRecord(active);
     bookkeeping.commitBooks(next,touched);
+  }
+
+  function restore(group) {
+    applySelection([group],false);
   }
 
   function remaining(g) {
@@ -235,9 +273,54 @@ const recycleBin = (() => {
       hours >= 1 ? "剩余" + Math.ceil(hours) + "小时" : "剩余不足1小时";
   }
 
+  function updateSelection() {
+    const count = selection?.size || 0;
+    const all = el("recycle-all");
+    all.checked = !!count && count === cards.size;
+    all.indeterminate = !!count && count < cards.size;
+    el("recycle-count").textContent = "已选 " + count;
+    el("recycle-restore").disabled = el("recycle-delete").disabled = !count;
+    for (const [group,button] of cards) {
+      if (selection) button.setAttribute("aria-pressed",String(selection.has(group)));
+    }
+  }
+
+  function setBatch(enabled) {
+    selection = enabled ? new Set() : null;
+    render();
+    if (!enabled) el("recycle-batch").focus({preventScroll:true});
+  }
+
+  function ask(groups,discard,trigger) {
+    if (!groups.length || request) return;
+    // Refunds may have been deleted separately. Check all selected expenses
+    // at once so neither card order nor selection order changes eligibility.
+    let skipped = 0;
+    if (!discard && selection) {
+      const expenses = new Set(record().cashbook.entries.filter(r => r.kind === "expense").map(r => r.id));
+      for (const g of groups) for (const row of g.rows) if (row.kind === "expense") expenses.add(row.id);
+      const ready = groups.filter(g => g.rows.every(r => !r.refundOf || expenses.has(r.refundOf)));
+      skipped = groups.length - ready.length;
+      if (!ready.length) return notify("已跳过退款，请同时选择原支出");
+      groups = ready;
+    }
+    request = {groups,discard,skipped};
+    const verb = discard ? "永久删除" : "还原";
+    el("recycle-title").textContent = selection ?
+      "是否" + verb + "选中的 " + groups.length + " 条记录？" : "是否还原该条记录？";
+    el("recycle-warning").hidden = !discard;
+    const dialog = el("recycle-overlay").querySelector(".dialog");
+    if (discard) dialog.setAttribute("aria-describedby","recycle-warning");
+    else dialog.removeAttribute("aria-describedby");
+    el("recycle-confirm").textContent = verb;
+    el("recycle-confirm").classList.toggle("clear-button",discard);
+    showDialog("recycle-overlay",trigger,"recycle-cancel");
+  }
+
   function render() {
     clearTimeout(timer);
     sweep();
+    cards.clear();
     const active = record();
     const bills = new Map(active.cashbook.entries.map(r => [r.id,r]));
     const grouped = new Map();
@@ -260,32 +343,59 @@ const recycleBin = (() => {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "card recycle-card";
-      button.setAttribute("aria-haspopup","dialog");
-      button.innerHTML = (rows.length ? bookkeeping.recycledContent(rows) : movementContent(g.events[0])) +
-        '<span class="recycle-meta"><span>' + (g.historyOnly ? "仅动账记录" : "") + '</span>' + remaining(g) + '</span>';
+      const body = document.createElement("div");
+      body.innerHTML = rows.length ? bookkeeping.recycledContent(rows) : movementContent(g.events[0]);
+      // Share the last line with the note or account. Only wrap when space runs out.
+      const footer = body.querySelector(rows.length ? ".bk-line:last-child small:last-of-type" : ".history-card p:last-child");
+      const detail = document.createElement("span"), meta = document.createElement("span");
+      detail.textContent = (g.historyOnly ? "仅动账记录 · " : "") + footer.textContent;
+      meta.className = "recycle-meta";
+      meta.textContent = remaining(g);
+      footer.classList.add("recycle-footer");
+      // Without a note, the refund tag and date occupy the same grid row.
+      const tag = footer.matches(".with-refund small:only-of-type") && footer.nextElementSibling;
+      if (tag) footer.replaceChildren(detail,tag,meta);
+      else footer.replaceChildren(detail,meta);
+      if (selection) {
+        button.innerHTML = '<span class="dca-bill-check" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-6.5"/></svg></span>';
+      } else button.setAttribute("aria-haspopup","dialog");
+      button.append(body);
+      cards.set(g,button);
       button.onclick = () => {
-        selected = g;
-        showDialog("recycle-overlay",button,"recycle-cancel");
+        if (!selection) return ask([g],false,button);
+        if (!selection.delete(g)) selection.add(g);
+        updateSelection();
       };
       const item = document.createElement("li");
       item.append(button);
       list.append(item);
     }
-    el("recycle-empty").hidden = !!list.childElementCount;
+    if (!cards.size) selection = null;
+    if (selection) for (const g of selection) if (!cards.has(g)) selection.delete(g);
+    el("recycle-empty").hidden = !!cards.size;
+    el("recycle-batch").disabled = !cards.size;
+    el("recycle-page").classList.toggle("batching",!!selection);
+    el("recycle-batch").setAttribute("aria-pressed",String(!!selection));
+    el("recycle-batch-bar").inert = !selection;
+    el("back-from-recycle").textContent = selection ? "取消选择" : "返回设置";
+    el("recycle-help").textContent = selection ? "点按卡片选择要还原或永久删除的记录。" : "删除的记录保留 7 天。点按卡片可还原记录。";
+    updateSelection();
     if (groups.length) timer = setTimeout(() => {
       if (page !== "recycle") return;
-      if (selected && expired(selected)) back();
+      if (request?.groups.some(g => expired(g))) back();
       render();
     },Math.max(1,Math.min(3600000,groups.at(-1).deletedAt+lifetime-Date.now())));
   }
 
   function back() {
-    if (!el("recycle-overlay").hidden) {
-      selected = null;
+    if (request) {
+      request = null;
       hideDialog("recycle-overlay");
       return;
     }
+    if (selection) return setBatch(false);
     clearTimeout(timer);
+    cards.clear();
     showPage("settings");
     el("open-recycle").focus({preventScroll:true});
   }
@@ -293,23 +403,34 @@ const recycleBin = (() => {
   function bind() {
     el("open-recycle").onclick = () => {
       showPage("recycle");
+      selection = null;
       render();
       el("recycle-heading").focus({preventScroll:true});
     };
-    el("back-from-recycle").onclick = el("recycle-cancel").onclick = back;
+    el("recycle-batch").onclick = () => setBatch(!selection);
+    el("recycle-all").onchange = e => {
+      selection = new Set(e.target.checked ? cards.keys() : []);
+      updateSelection();
+    };
+    el("recycle-restore").onclick = e => ask([...selection],false,e.currentTarget);
+    el("recycle-delete").onclick = e => ask([...selection],true,e.currentTarget);
+    el("recycle-batch-cancel").onclick = el("back-from-recycle").onclick = el("recycle-cancel").onclick = back;
     el("recycle-overlay").onclick = e => { if (e.target === e.currentTarget) back(); };
     el("recycle-confirm").onclick = () => {
-      const g = selected;
+      if (!request) return;
+      const {groups,discard,skipped} = request;
       back();
       try {
-        restore(g);
-        notify("已还原");
+        applySelection(groups,discard);
+        selection = null;
+        if (skipped) notify("已还原 " + groups.length + " 条，跳过 " + skipped + " 笔缺少原支出的退款");
+        else notify(discard ? "已永久删除" : "已还原");
       } catch (error) { notify(error.message); }
       render();
     };
     for (const type of ["contextmenu","selectstart","dragstart"]) el("recycle-list").addEventListener(type,e => e.preventDefault());
     document.addEventListener("visibilitychange",() => {
-      if (!document.hidden && page === "recycle" && !selected) render();
+      if (!document.hidden && page === "recycle" && !request) render();
     });
   }
   return {notice,clean,purge,sweep,movements,bills,undoDelete,restore,bind,back};
