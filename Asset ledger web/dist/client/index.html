@@ -1944,7 +1944,7 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/></svg>
       </button></li>
       <li><button type="button" class="settings-row" id="offline-api-settings" hidden>联网请求密钥</button></li>
-      <li><button type="button" class="settings-row" id="open-changelog">更新日志<span class="settings-version">3.2.4</span></button></li>
+      <li><button type="button" class="settings-row" id="open-changelog">更新日志<span class="settings-version">3.2.5</span></button></li>
     </ul>
     <input type="file" id="ledger-backup-file" accept="application/json,.json" hidden>
   </section>
@@ -1973,6 +1973,17 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
       <h2 id="changelog-heading" tabindex="-1">更新日志</h2>
     </div>
     <ol class="changelog" reversed>
+      <li class="card">
+        <div class="release-head"><h3>3.2.5</h3><time datetime="2026-12-31">2026-12-31</time></div>
+        <ul class="release-items">
+          <li>在「设置」的回收站中，删除的账单和动账记录可保留 7 天，支持单条或批量还原。</li>
+          <li>还原转账、还款时会一并恢复关联记录，批量还原会跳过缺少原支出的退款并提示。</li>
+          <li>回收站支持全选和批量永久删除，删除前会提示记录无法恢复。</li>
+          <li>在父分类中可跨子分类拖动账户排序，记账时仍按分类分组，常用账户顺序不变。</li>
+          <li>记账时可直接搜索、新增和编辑账户，通过分级菜单调整账户所属分类。</li>
+          <li>账户图标支持自动匹配、从系统图标库选择或上传图片裁剪。</li>
+        </ul>
+      </li>
       <li class="card">
         <div class="release-head"><h3>3.2.4</h3><time datetime="2026-12-29">2026-12-29</time></div>
         <ul class="release-items">
@@ -3196,22 +3207,22 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
 </div>
 <div id="toast" class="toast" role="status" hidden></div>
 
-<script src="./asset-details.js?v=accounts-1"></script>
-<script src="./movement-history.js?v=recycle-1"></script>
+<script src="./asset-details.js?v=3.2.5"></script>
+<script src="./movement-history.js?v=3.2.5"></script>
 <script src="./category-motion.js?v=3.1.8.3"></script>
-<script src="./amount-edits.js?v=accounts-1"></script>
-<script src="./position-transfer.js?v=accounts-1"></script>
-<script src="./detail-actions.js?v=accounts-1"></script>
-<script src="./import-category-picker.js?v=accounts-1"></script>
+<script src="./amount-edits.js?v=3.2.5"></script>
+<script src="./position-transfer.js?v=3.2.5"></script>
+<script src="./detail-actions.js?v=3.2.5"></script>
+<script src="./import-category-picker.js?v=3.2.5"></script>
 <script src="./deck-canvas.js?v=3.1.7"></script>
 <script src="./import-deck.js?v=3.1.7"></script>
 <script src="./screenshot-import.js?v=3.1.7"></script>
-<script src="./book-art.js?v=accounts-1"></script>
+<script src="./book-art.js?v=3.2.5"></script>
 <script src="./bill-file.js?v=3.1.7"></script>
 <script src="./bill-match.js?v=3.1.7"></script>
 <script src="./bill-import.js?v=3.2.0"></script>
-<script src="./bookkeeping.js?v=recycle-batch-1"></script>
-<script src="./recycle-bin.js?v=recycle-batch-1"></script>
+<script src="./bookkeeping.js?v=3.2.5"></script>
+<script src="./recycle-bin.js?v=3.2.5"></script>
 <script>
 "use strict";
 
