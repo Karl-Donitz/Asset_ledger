@@ -93,6 +93,7 @@ function cleanAssetDetails(source, catalog, amounts, legacy) {
           [...new Set(entry.parents.filter(isCategoryId))] : []),
         kind:entry.kind,at:entry.at,before:entry.before,after:entry.after
       };
+      if (Number.isSafeInteger(entry.binOrder) && entry.binOrder >= 0) movement.binOrder = entry.binOrder;
       if (negative) movement.legacyBalance = true;
       if (!node && entry.partialPath === true) movement.partialPath = true;
       if (Number.isSafeInteger(entry.order) && entry.order >= 0) movement.order = entry.order;
@@ -108,7 +109,9 @@ function cleanAssetDetails(source, catalog, amounts, legacy) {
       movements.push(movement);
     }
   }
-  return {positions,movements};
+  const accountOrder = Array.isArray(source?.accountOrder) ?
+    [...new Set(source.accountOrder.filter(id => ids.has(id)))] : [];
+  return {positions,movements,...(accountOrder.length ? {accountOrder} : {})};
 }
 
 function draftPositions() {
@@ -218,6 +221,7 @@ function renderAssetDetails() {
   const complete = current.every(amount => amount !== null);
   const total = current.reduce((sum,amount) => sum + (amount ?? 0),0);
   const active = entries.filter(({item}) => !item.archived);
+  if (node.children) mixedPositionOrder(active);
   const archived = entries.filter(({item}) => item.archived);
   const allocated = active.reduce((sum,{item}) => sum + item.amount,0);
   el("detail-heading").textContent = node.name;
@@ -425,7 +429,7 @@ function openClearDialog(target, trigger) {
   const scope = target === "history" ? movementHistory.scope : byId[detailsCategory].name;
   const messages = {
     funds:["清除分类内所有资金","将「" + scope + "」及下级分类的所有资金归零，包括未分配金额，并放弃范围内未保存的金额修改。已保存的资产项目和原有动账记录会保留。"],
-    history:["清空动账记录","将删除「" + scope + "」当前显示的全部动账记录。月账单和资产余额会保留，系统仅保留重算余额所需的校验数据。"],
+    history:["清空动账记录","将删除「" + scope + "」当前显示的全部动账记录。月账单和资产余额会保留，" + recycleBin.notice],
     archive:["清空已删除项目","将永久移除「" + scope + "」及下级分类中已删除的资产项目。其已保存的动账记录仍可从分类历史查看。"]
   };
   el("clear-confirm").textContent = "确认清空";

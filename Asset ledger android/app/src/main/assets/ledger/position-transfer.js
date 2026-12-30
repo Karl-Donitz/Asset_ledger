@@ -92,8 +92,14 @@ function transferDestination() {
 // Stage both legs of every move against the same copy. A failed move or write
 // must leave all balances, drafts, positions and newly requested categories intact.
 function commitTransfers(moves, additions = []) {
-  if (!moves.length) throw Error("请输入要转移的金额。");
   const next = copy(state);
+  const scope = applyTransfers(next,moves,additions);
+  saveTransfers(next,scope);
+}
+
+// Account editing stages the icon and the transfer on one draft before saving.
+function applyTransfers(next,moves,additions = []) {
+  if (!moves.length) throw Error("请输入要转移的金额。");
   const active = next[state.mode];
   const scope = new Set(moves.flatMap(move => [move.source,move.target]));
   active.categories.added.push(...additions);
@@ -115,7 +121,7 @@ function commitTransfers(moves, additions = []) {
     active.positions[id] = copy(draftPositions()[id] ?? []);
   }
 
-  for (const {source,target,itemId,amount} of moves) {
+  for (const {source,target,itemId,amount,name} of moves) {
     if (source === target) throw Error("来源与目标分类相同，请另选目标分类。");
     const debt = catalog.byId[source].isLiability;
     if (debt !== catalog.byId[target].isLiability) throw Error("资产与负债不能互相归类。");
@@ -126,6 +132,7 @@ function commitTransfers(moves, additions = []) {
       const index = entries.findIndex(entry => entry.id === itemId && !entry.archived);
       if (index < 0) throw Error("找不到要转移的资产。");
       const item = entries[index];
+      if (name !== undefined) item.name = name;
       if (activePositions(target,active.positions).some(entry => positionKey(entry.name) === positionKey(item.name))) {
         throw Error("目标分类已有同名资产「" + item.name + "」。请先修改名称。");
       }
@@ -133,6 +140,7 @@ function commitTransfers(moves, additions = []) {
       itemFields = {item:item.id,itemName:item.name,itemBefore:value,itemAfter:value};
       entries.splice(index,1);
       active.positions[target].push(item);
+      if (active.accountOrder) active.accountOrder = active.accountOrder.filter(id => id !== item.id).concat(item.id);
     } else if (!validBalance(value,debt) || !value ||
         Math.abs(value) > Math.abs(active.amounts[source] - positionTotal(source,active.positions))) {
       throw Error("转出金额必须大于零且不能超过未分配余额。");
@@ -144,6 +152,10 @@ function commitTransfers(moves, additions = []) {
       active.movements.push({...fields(id),...itemFields,kind,before,after:active.amounts[id]});
     }
   }
+  return scope;
+}
+
+function saveTransfers(next,scope) {
   const collapsed = groupedCategoryIds().every(id => folded.legend.has(id));
   if (!save(next,true)) throw Error("保存失败，资产尚未转移。请重试。");
   resetCategoryDrafts(scope);

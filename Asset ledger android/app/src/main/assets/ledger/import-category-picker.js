@@ -14,11 +14,11 @@ function importCategoryTrigger(row) {
     '"><span>' + escapeHtml(label) + '</span></button>';
 }
 
-function openImportCategoryMenu(trigger) {
+function openImportCategoryMenu(trigger,options) {
   closeImportCategoryMenu();
   const entry = trigger.closest("[data-import-row]");
-  const row = importRows[Number(entry.dataset.importRow)];
-  const nodes = importCategories();
+  const row = options || importRows[Number(entry.dataset.importRow)];
+  const nodes = options?.nodes ?? importCategories();
   const ids = new Set(nodes.map(node => node.id));
   const children = new Map();
   for (const node of nodes) {
@@ -28,10 +28,11 @@ function openImportCategoryMenu(trigger) {
   }
   const selected = ids.has(row.category) ? byId[row.category] : null;
   const desktop = desktopCategoryPicker.matches;
-  importCategoryPicker = {trigger,entry,row,children,ids,desktop,
+  importCategoryPicker = {trigger,entry,row,children,ids,desktop,select:options?.select,
     levels:nodes.length ? 1 + Math.max(...nodes.map(node => node.parents.filter(id => ids.has(id)).length)) : 1};
   trigger.setAttribute("aria-expanded","true");
   const menu = el("import-category-menu");
+  if (options) trigger.closest(".overlay").append(menu);
   menu.hidden = false;
   layoutImportCategoryMenu();
   if (!importCategoryPicker) return;
@@ -57,6 +58,7 @@ function closeImportCategoryMenu(restoreFocus = false) {
   const menu = el("import-category-menu");
   menu.hidden = true;
   menu.replaceChildren();
+  if (menu.parentElement === el("book-overlay")) el("import-overlay").firstElementChild.append(menu);
   trigger.setAttribute("aria-expanded","false");
   if (restoreFocus && trigger.isConnected) trigger.focus({preventScroll:true});
   return true;
@@ -89,7 +91,7 @@ function importCategoryList(parent) {
     if (row.category === node.id) choice.setAttribute("aria-current","true");
     list.append(choice);
   }
-  if (!parent && row.category) {
+  if (!parent && row.category && !importCategoryPicker.select) {
     const clear = makeImportCategoryChoice("清除分类");
     clear.dataset.categoryClear = "";
     list.append(clear);
@@ -149,7 +151,12 @@ function expandDesktopCategory(button, focus = false) {
 }
 
 function applyImportCategory(id) {
-  const {row,entry,trigger} = importCategoryPicker;
+  const {row,entry,trigger,select} = importCategoryPicker;
+  if (select) {
+    closeImportCategoryMenu(true);
+    select(id);
+    return;
+  }
   row.manualCategory = true;
   setImportRetry(entry,row,false);
   row.pending = false;
@@ -182,7 +189,7 @@ function layoutImportCategoryMenu() {
   const left = viewport?.offsetLeft ?? 0;
   const top = viewport?.offsetTop ?? 0;
   const anchor = trigger.getBoundingClientRect();
-  const dialog = el("import-overlay").firstElementChild.getBoundingClientRect();
+  const dialog = trigger.closest(".overlay").firstElementChild.getBoundingClientRect();
   if (anchor.bottom < Math.max(top,dialog.top) || anchor.top > Math.min(top + height,dialog.bottom)) {
     closeImportCategoryMenu();
     return;
@@ -260,6 +267,7 @@ function bindImportCategoryPicker() {
     if (!importCategoryPicker || menu.contains(event.target) || importCategoryPicker.trigger.contains(event.target)) return;
     closeImportCategoryMenu();
   });
+  el("book-overlay").firstElementChild.addEventListener("scroll",layoutImportCategoryMenu,{passive:true,capture:true});
   el("import-overlay").firstElementChild.addEventListener("scroll",layoutImportCategoryMenu,{passive:true,capture:true});
   window.addEventListener("resize",layoutImportCategoryMenu,{passive:true});
   window.visualViewport?.addEventListener("resize",layoutImportCategoryMenu,{passive:true});

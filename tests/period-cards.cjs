@@ -1560,8 +1560,20 @@ test("批量管理删除自动合并本息、跨筛选退款及定投，去重�
   await p.tap("#bill-batch-confirm");
   const expected = [0,0,before[2]+610400,before[3]-350000,1,before[5]-5];
   assert.deepEqual(await read(),expected);
+  assert.match(await p.textContent("#bill-batch-copy"),/7天内可在［设置］-［回收站］中找回。/);
   await p.reload();
   assert.deepEqual(await read(),expected);
+  assert.deepEqual(await p.evaluate(() => {
+    const count = record().recycleBin.length;
+    const groups = [];
+    for (const n of [9,12,22]) {
+      const g = record().recycleBin.find(group => group.rows.some(r=>r.id===demoBillId(n)));
+      groups.push([g.rows.length,g.events.length]);
+      recycleBin.restore(g);
+    }
+    return [count - record().recycleBin.length,groups];
+  }),[3,[[1,2],[2,2],[2,3]]]);
+  assert.deepEqual(await read(),before);
 });
 
 test("批量管理中负债退款不能变正，取消勾选后可重试，跨日期删除原支出连带退款",async t => {

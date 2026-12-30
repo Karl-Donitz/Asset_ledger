@@ -153,6 +153,7 @@ function recordTransferEdit(transfer) {
 }
 
 function replayAmountEdit(undo) {
+  recycleBin.sweep();
   const from = undo ? undoAmountEdits : redoAmountEdits;
   const to = undo ? redoAmountEdits : undoAmountEdits;
   const snapshot = from.at(-1);
@@ -169,7 +170,7 @@ function replayAmountEdit(undo) {
     return;
   }
   if (snapshot.transfer) {
-    const moves = undo ? snapshot.transfer.map(move => ({...move,source:move.target,target:move.source})) : snapshot.transfer;
+    const moves = undo ? snapshot.transfer.map(move => ({...move,source:move.target,target:move.source,name:move.oldName})) : snapshot.transfer;
     try {
       commitTransfers(moves);
     } catch (error) {
@@ -208,7 +209,8 @@ function replayAmountEdit(undo) {
 function closeLedgerSettings() {
   if (typeof cardMenuState !== "undefined" && cardMenuState) { closeCardMenu(); return true; }
   if (bookkeeping.back()) return true;
-  if (page === "changelog") backFromChangelog();
+  if (page === "recycle") recycleBin.back();
+  else if (page === "changelog") backFromChangelog();
   else if (page === "settings") backFromSettings();
   else if (page === "details") backFromAssetDetails();
   else if (page === "history") backFromMovementHistory();

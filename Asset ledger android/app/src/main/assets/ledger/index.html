@@ -105,7 +105,7 @@ h2 { font-size:17px; letter-spacing:.025em }
 .settings-row { display:flex; align-items:center; justify-content:space-between; gap:10px; width:100%; min-height:56px; padding:12px 17px; border:0; background:transparent; text-align:left; font-size:16px; font-weight:620 }
 .settings-row:hover,.settings-row:focus-visible { background:#f4f8f3 }
 .settings-row:focus-visible { outline-offset:-3px }
-#reset-demo svg { width:20px; height:20px; flex:none; color:var(--muted) }
+#reset-demo svg,#open-recycle svg { width:20px; height:20px; flex:none; color:var(--muted) }
 #reset-demo-copy { font-size:15px; line-height:1.6 }
 #reset-demo-copy strong { display:block; margin-bottom:6px; color:var(--forest) }
 #reset-demo-error { margin-top:10px }
@@ -189,8 +189,8 @@ h2 { font-size:17px; letter-spacing:.025em }
 .details-total,.position-amount { font-size:20px; font-weight:720; font-variant-numeric:tabular-nums }
 .details-actions { display:flex; align-items:center; gap:7px; flex-wrap:wrap; margin-bottom:12px }
 .details-actions .primary { min-height:44px }
-#detail-batch { margin-left:auto }
-#detail-batch[aria-pressed=true] { color:white; background:var(--green) }
+#detail-batch,#recycle-batch { margin-left:auto }
+:is(#detail-batch,#recycle-batch)[aria-pressed=true] { color:white; background:var(--green) }
 .remainder-row { display:flex; align-items:center; flex-wrap:wrap; gap:2px 6px; overflow-wrap:anywhere }
 .remainder-row .position-tools { margin-left:auto }
 .remainder-fields { margin:12px 0; display:grid; gap:10px }
@@ -210,7 +210,7 @@ h2 { font-size:17px; letter-spacing:.025em }
 .batch-bar .check-field { align-items:center; margin:0 auto 0 3px; min-height:44px; cursor:pointer; white-space:nowrap }
 .batch-bar .check-field input,.batch-choice input { margin:0; width:19px; height:19px; accent-color:var(--green); cursor:pointer }
 .batch-bar output { font-variant-numeric:tabular-nums; color:var(--forest); font-size:13px }
-#batch-cancel { background:transparent }
+#batch-cancel,#recycle-batch-cancel { background:transparent }
 .batching #detail-items .position-tools,.batching .position-actions,.batching #detail-archived { display:none }
 .batch-choice { display:none }
 .batching .batch-choice { display:flex; padding:12px 15px; align-items:center; position:absolute; inset:0; cursor:pointer }
@@ -1045,7 +1045,7 @@ body[data-page="assets"] .main { padding-bottom:calc(var(--asset-nav-offset, 74p
 #bill-month[aria-expanded=true] #bill-month-label::after { transform:translateY(4px) rotate(225deg) }
 #bill-batch[aria-pressed=true] { background:var(--green); color:white }
 #bill-batch-cancel { background:transparent }
-#bill-batch-bar { bottom:calc(12px + max(env(safe-area-inset-bottom,0px), var(--safe-bottom,0px))) }
+#bill-batch-bar,#recycle-batch-bar { bottom:calc(12px + max(env(safe-area-inset-bottom,0px), var(--safe-bottom,0px))) }
 #bill-batch-bar output { white-space:nowrap }
 #bill-batch-bar input { width:19px; height:19px }
 #bills-page.batching { padding-bottom:calc(90px + max(env(safe-area-inset-bottom,0px), var(--safe-bottom,0px))) }
@@ -1254,6 +1254,30 @@ body[data-page="assets"] .main { padding-bottom:calc(var(--asset-nav-offset, 74p
 #book-category-tools .bk-icon { width:22px; height:22px }
 #book-add-category .bk-icon { width:26px; height:26px }
 #book-category-tools button:hover,#book-edit-categories[aria-pressed=true] { color:var(--green) }
+.bk-wallet img { width:100%; height:100%; object-fit:cover }
+.bk-pencil { position:relative; flex:none }
+.bk-pencil > .bk-icon { position:absolute; right:-5px; bottom:-3px; width:18px; height:18px; padding:3px; background:var(--forest); color:white; border-radius:50%; box-shadow:0 0 0 1.5px #fff }
+#account-editor { display:flex; flex-direction:column; min-height:0; font-size:14px; font-weight:600 }
+#account-editor .bk-actions { margin-top:10px }
+.account-summary { display:flex; gap:14px; align-items:center }
+.account-summary label { flex:1; min-width:0 }
+#account-preview .bk-wallet { width:62px; height:62px; border-radius:21px }
+#account-preview .bk-icon { width:30px; height:30px }
+.account-label { display:block; margin:14px 0 6px }
+#account-name,#account-initial { display:block; width:100%; min-width:0; background:#f6f8f5; color:var(--ink); border:1px solid var(--line); border-radius:12px; font-size:16px; padding:10px; margin-top:6px }
+#account-category { font-size:15px; padding:10px; border-radius:12px }
+#account-allocate-row { display:flex; align-items:center; margin-top:8px; gap:6px; font-size:13px; font-weight:500 }
+#account-editor .bk-art-head { margin:16px 0 6px; gap:6px; flex-wrap:wrap }
+#account-editor .bk-art-head strong { margin-right:auto }
+#account-editor .bk-art-head button { min-height:36px; padding:6px 9px; font-size:13px }
+#account-auto-icon[aria-pressed=true] { background:var(--forest); color:white }
+#account-art { display:grid; grid-template-columns:repeat(auto-fit,minmax(60px,1fr)); gap:5px 3px }
+#account-art button { display:flex; flex-direction:column; align-items:center; gap:5px; padding:6px 0; font-size:12px; color:var(--muted); border:0; background:transparent; border-radius:13px }
+#account-art button[aria-pressed=true] { background:#e4f3e9; color:var(--forest); box-shadow:inset 0 0 0 1px var(--green) }
+#account-art .bk-wallet { width:40px; height:40px; border-radius:14px }
+#account-error { margin:6px 0 0; color:var(--rust); overflow-wrap:anywhere }
+#account-editor button,#account-editor button *,#book-options .bk-account * { -webkit-touch-callout:none; -webkit-tap-highlight-color:transparent; user-select:none; -webkit-user-select:none }
+#account-editor button:focus:not(:focus-visible),.bk-account button:focus:not(:focus-visible) { outline:none }
 #book-category-name { display:block; height:48px; margin:8px 0 }
 #book-category-editor { display:flex; flex-direction:column; min-height:0; font-size:14px; font-weight:600 }
 .bk-editor-body,#book-backdrop-editor { overflow:auto; overscroll-behavior:contain; padding:5px 4px }
@@ -1869,6 +1893,31 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
   body[data-page="dashboard"] .fold-button { width:calc(28px - var(--dash-compact) * 6px) }
   body[data-page="dashboard"] .legend-name { word-break:keep-all; overflow-wrap:anywhere }
 }
+#recycle-list { margin:14px 0 30px; min-width:0; grid-template-columns:minmax(0,1fr); gap:12px }
+.recycle-card,.recycle-card * { -webkit-tap-highlight-color:transparent; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none }
+.recycle-card { display:block; text-align:left; width:100%; padding:0 14px; overflow:hidden; border-radius:18px }
+.recycle-card:focus:not(:focus-visible) { outline:none }
+.recycle-card:active { background:#f4f8f3 }
+.recycle-card .bk-line,.recycle-card .history-card { padding:13px 0; background:transparent }
+.recycle-card .bill-copy small { white-space:normal; overflow-wrap:anywhere }
+#recycle-page.batching #recycle-list { padding-bottom:calc(88px + max(env(safe-area-inset-bottom,0px),var(--safe-bottom,0px))) }
+.recycle-card .recycle-footer { display:flex; align-items:flex-end; gap:3px 8px; flex-wrap:wrap }
+.recycle-card .bill-copy.with-refund>small:only-of-type { grid-column:1/-1 }
+.recycle-footer>span:first-child { flex:1 1 6em; min-width:0; overflow-wrap:anywhere }
+.recycle-meta { margin-left:auto; font-size:11px; line-height:1.4; font-weight:400; white-space:nowrap; color:#62776c }
+.recycle-card .history-more,.recycle-card .history-delta { flex:0 1 auto; min-width:0 }
+.recycle-card .bill-copy>b { overflow-wrap:anywhere; max-width:39vw }
+.recycle-card[aria-pressed] { display:grid; grid-template-columns:19px minmax(0,1fr); align-items:center; gap:9px; padding-left:11px }
+.recycle-card[aria-pressed] .bk-line { gap:7px }
+.recycle-card[aria-pressed] .dca-bill-check { display:inline-flex; border-radius:5px; width:19px; height:19px }
+.recycle-card[aria-pressed=true] { background:#f3faf4; box-shadow:inset 0 0 0 1px var(--green) }
+.recycle-card[aria-pressed=true] .dca-bill-check { background:var(--green); border-color:var(--green) }
+.recycle-card[aria-pressed=true] .dca-bill-check svg { opacity:1 }
+#recycle-warning { color:var(--rust); margin-top:12px; line-height:1.6 }
+#recycle-confirm.clear-button { background:#af302c; color:white }
+#recycle-count { white-space:nowrap }
+#recycle-empty { text-align:center; margin:20vh 0 }
+#recycle-overlay .dialog-actions button { flex:1 }
 </style>
 </head>
 <body>
@@ -1888,6 +1937,9 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
     <ul class="card settings-list">
       <li><button type="button" class="settings-row" id="import-ledger">导入备份</button></li>
       <li><button type="button" class="settings-row" id="export-ledger">导出备份</button></li>
+      <li><button type="button" class="settings-row" id="open-recycle">回收站
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 14h12l1-14M10 10v6m4-6v6"/></svg>
+      </button></li>
       <li><button type="button" class="settings-row" id="reset-demo" aria-haspopup="dialog">重置示例数据
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/></svg>
       </button></li>
@@ -1895,6 +1947,25 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
       <li><button type="button" class="settings-row" id="open-changelog">更新日志<span class="settings-version">3.2.4</span></button></li>
     </ul>
     <input type="file" id="ledger-backup-file" accept="application/json,.json" hidden>
+  </section>
+  <section id="recycle-page" aria-labelledby="recycle-heading" hidden>
+    <div class="settings-head">
+      <button type="button" class="secondary" id="back-from-recycle">返回设置</button>
+      <h2 id="recycle-heading" tabindex="-1">回收站</h2>
+      <button type="button" class="icon-button" id="recycle-batch" aria-label="批量编辑" title="批量编辑" aria-pressed="false" aria-controls="recycle-batch-bar" data-bk-icon="batch"></button>
+    </div>
+    <p class="section-copy" id="recycle-help">删除的记录保留 7 天。点按卡片可还原记录。</p>
+    <p class="section-copy" id="recycle-empty" hidden>回收站为空</p>
+    <ul class="history-entries" id="recycle-list"></ul>
+    <div class="batch-bar" id="recycle-batch-bar" role="group" aria-label="批量编辑回收站" inert>
+      <label class="check-field"><input type="checkbox" id="recycle-all">全选</label>
+      <output id="recycle-count" aria-live="polite"></output>
+      <button type="button" id="recycle-restore" class="detail-icon" aria-label="批量还原" title="批量还原" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M3.5 10a9 9 0 1 1 1.4 8M12 16V8m-3 3 3-3 3 3"/></svg>
+      </button>
+      <button type="button" id="recycle-delete" class="detail-icon clear-button" data-bk-icon="batchDelete" aria-label="永久删除" title="永久删除" disabled></button>
+      <button type="button" id="recycle-batch-cancel" class="detail-icon" data-bk-icon="close" aria-label="退出批量编辑" title="退出批量编辑"></button>
+    </div>
   </section>
   <section id="changelog-page" aria-labelledby="changelog-heading" hidden>
     <div class="settings-head">
@@ -2771,6 +2842,30 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
       <span id="book-group-tip">按一级分类查找</span>
       <button type="button" id="book-add-group">＋ 新增一级分类</button>
     </div>
+    <form id="account-editor" hidden>
+      <div class="bk-editor-body">
+        <div class="account-summary">
+          <span id="account-preview" aria-hidden="true"></span>
+          <label>账户名称<input id="account-name" maxlength="64" autocomplete="off" placeholder="填写账户名称"></label>
+        </div>
+        <label class="account-label" for="account-category">所属分类</label>
+        <button class="import-category-trigger" type="button" id="account-category" aria-controls="import-category-menu" aria-expanded="false"><span></span></button>
+        <label id="account-initial-row" class="account-label"><span>初始金额（元）</span>
+          <input id="account-initial" inputmode="decimal" autocomplete="off" placeholder="0.00">
+        </label>
+        <label id="account-allocate-row" hidden><input type="checkbox" id="account-allocate">优先使用本级未分配金额</label>
+        <div class="bk-art-head"><strong>账户图标</strong>
+          <button type="button" class="secondary" id="account-auto-icon">自动匹配</button>
+          <button type="button" class="secondary" id="account-upload">上传图标</button>
+        </div>
+        <div id="account-art" role="group" aria-label="账户图标库"></div>
+      </div>
+      <p id="account-error" role="alert"></p>
+      <div class="bk-actions">
+        <button class="secondary" type="button" id="account-cancel">取消</button>
+        <button class="primary" type="submit" id="account-save">完成</button>
+      </div>
+    </form>
     <form id="book-category-editor" hidden>
       <div class="bk-editor-body">
         <label><span id="book-name-label">分类名称</span><input id="book-category-name" placeholder="请输入名称" maxlength="24" autocomplete="off"></label>
@@ -2945,6 +3040,16 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
     </form>
   </section>
 </div>
+<div class="overlay" id="recycle-overlay" hidden>
+  <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="recycle-title">
+    <h2 id="recycle-title">是否还原该条记录？</h2>
+    <p id="recycle-warning" hidden>所选记录及其关联记录将无法恢复。</p>
+    <div class="dialog-actions">
+      <button type="button" class="secondary" id="recycle-cancel">取消</button>
+      <button type="button" class="primary" id="recycle-confirm">还原</button>
+    </div>
+  </section>
+</div>
 <div class="overlay" id="reset-demo-overlay" hidden>
   <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="reset-demo-title" aria-describedby="reset-demo-copy">
     <div class="dialog-head"><h2 id="reset-demo-title">重置示例数据？</h2><button class="close" type="button" id="reset-demo-close" aria-label="关闭">×</button></div>
@@ -3091,21 +3196,22 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
 </div>
 <div id="toast" class="toast" role="status" hidden></div>
 
-<script src="./asset-details.js?v=3.2.4"></script>
-<script src="./movement-history.js?v=3.2.3"></script>
+<script src="./asset-details.js?v=accounts-1"></script>
+<script src="./movement-history.js?v=recycle-1"></script>
 <script src="./category-motion.js?v=3.1.8.3"></script>
-<script src="./amount-edits.js?v=3.2.3"></script>
-<script src="./position-transfer.js?v=3.2.0-47"></script>
-<script src="./detail-actions.js?v=3.2.4"></script>
-<script src="./import-category-picker.js?v=3.1.7"></script>
+<script src="./amount-edits.js?v=accounts-1"></script>
+<script src="./position-transfer.js?v=accounts-1"></script>
+<script src="./detail-actions.js?v=accounts-1"></script>
+<script src="./import-category-picker.js?v=accounts-1"></script>
 <script src="./deck-canvas.js?v=3.1.7"></script>
 <script src="./import-deck.js?v=3.1.7"></script>
 <script src="./screenshot-import.js?v=3.1.7"></script>
-<script src="./book-art.js?v=3.2.0-icons"></script>
+<script src="./book-art.js?v=accounts-1"></script>
 <script src="./bill-file.js?v=3.1.7"></script>
 <script src="./bill-match.js?v=3.1.7"></script>
 <script src="./bill-import.js?v=3.2.0"></script>
-<script src="./bookkeeping.js?v=3.2.4"></script>
+<script src="./bookkeeping.js?v=recycle-batch-1"></script>
+<script src="./recycle-bin.js?v=recycle-batch-1"></script>
 <script>
 "use strict";
 
@@ -3435,7 +3541,45 @@ function buildDemoRecord(now = new Date(),template = "current") {
   });
   const movements = movementsRev.reverse().sort((a,b) => a.at - b.at);
 
+  // These are already deleted. Derive each independent example's original
+  // balances at posting time without adding it to the live account totals.
+  const recycleBin = [];
+  if (template === "current") {
+    const loan = demoPosition(1001).id;
+    const repaymentId = demoBillId(205);
+    const at = n => atDaysAgo(n+1,12,0);
+    const samples = bookkeeping.clean({entries:[
+      {id:demoBillId(201),kind:"income",amount:320000,categoryId:"salary",at:at(1),account:snap(P101),note:"项目奖金"},
+      {id:demoBillId(202),kind:"expense",amount:3600,categoryId:"meals",at:at(2),account:snap(P102),note:"午餐"},
+      {id:demoBillId(203),kind:"transfer",amount:20000,at:at(3),account:snap(P101),to:snap(P701),note:"转入投资账户"},
+      {id:demoBillId(204),kind:"transfer",amount:50000,at:at(4),account:snap(P101),to:snap(loan),debtAction:"repay",repaymentId,note:"住房贷款"},
+      {id:demoBillId(206),kind:"expense",amount:1500,at:at(4),account:snap(P101),categoryId:"interestExpense",repaymentId,note:"住房贷款"}
+    ]},[],positions,buildCatalog(categories)).entries;
+    for (const row of samples) delete row.source; // No import metadata on these hand-entered bills.
+    for (let i = 1; i <= 6; i++) {
+      const rows = samples.filter(r => r.at === at(i));
+      const events = [];
+      const legList = rows.flatMap(row => bookkeeping.legs(row).map(leg => ({...leg,bookId:row.id})));
+      if (i === 5) legList.push({id:P701,kind:"import",delta:18600});
+      if (i === 6) legList.push({id:P102,kind:"edit",delta:-1250});
+      for (const {id,kind,delta,bookId} of legList) {
+        const pm = posMeta.get(id);
+        const category = pm.catId;
+        let before = amounts[category], itemBefore = pm.amount;
+        for (const e of movements.filter(e => e.at > at(i)).concat(events)) {
+          const sign = e.at === at(i) ? 1 : -1;
+          if (e.category === category) before += sign*(e.after-e.before);
+          if (e.item === id) itemBefore += sign*(e.itemAfter-e.itemBefore);
+        }
+        events.push({category,categoryName:pm.catName,parents:pm.parents,kind,at:at(i),before,after:before+delta,
+          item:id,itemName:pm.name,itemBefore,itemAfter:itemBefore+delta,binOrder:events.length,...(bookId ? {bookId} : {})});
+      }
+      recycleBin.push({deletedAt:now.getTime() - i*24*3600000,rows,events,hidden:[],historyOnly:false});
+    }
+  }
+
   return {
+    ...(recycleBin.length ? {recycleBin} : {}),
     amounts,
     categories,
     positions,
@@ -3630,7 +3774,9 @@ function cleanRecord(record) {
     if (e.legacyBalance && catalog.byId[e.category]?.isLiability) throw Error("负债校验数据无效");
   }
   const cashbook = bookkeeping.clean(record.cashbook,[...details.movements,...checks],details.positions,catalog,legacy);
+  const deleted = recycleBin.clean(record.recycleBin);
   return {ledgerRevision:3,amounts,limits,categories,cashbook,...details,
+    ...(record.recycleBin !== undefined ? {recycleBin:deleted} : {}),
     ...(checks.length ? {checks:checks.map(balanceCheck)} : {}),
     ...(Object.keys(deficits).length ? {legacyDeficits:deficits} : {})};
 }
@@ -3671,12 +3817,14 @@ function isUntouchedLegacyDemo(demo) {
 
 function cleanDemoRecord(source) {
   const demo = cleanRecord(source);
+  if (demo.recycleBin) return demo;
   // 数量只用于筛选候选模板。按原创建日重建，完整匹配才可替换。
   const count = demo.cashbook.entries.length;
   const template = count === 14 && !demo.categories.added.length ? "3.1.8.3" :
     count === 22 && demo.positions.cash?.length === 3 ? "3.2.0" :
     count === 22 && demo.positions.cash?.length === 6 ? "3.2.2" :
-    count === 23 && demo.positions.cash?.length === 6 ? "periods" : null;
+    count === 23 && demo.positions.cash?.length === 6 ? "periods" :
+    count === 24 && demo.positions.cash?.length === 6 ? "current" : null;
   if (template) {
     const anchor = demo.cashbook.entries.find(row => row.id === demoBillId(13));
     // 15 日上午 10 点前后创建的月定投，下次执行月份不同。
@@ -3684,7 +3832,11 @@ function cleanDemoRecord(source) {
       const date = new Date(anchor.at);
       date.setHours(hour);
       const original = cleanRecord(buildDemoRecord(date,template));
-      if (JSON.stringify(demo) === JSON.stringify(original)) return cleanRecord(demoRecord);
+      delete original.recycleBin;
+      if (JSON.stringify(demo) === JSON.stringify(original)) {
+        if (template === "current") return {...demo,recycleBin:cleanRecord(demoRecord).recycleBin};
+        return cleanRecord(demoRecord);
+      }
     }
   }
   if (isUntouchedLegacyDemo(demo)) {
@@ -3705,6 +3857,9 @@ function load() {
       personal:cleanRecord(saved.personal)
     } : fallback;
     lastStoredLedger = raw;
+    if (saved && [saved.demo,saved.personal].map(r => r && recycleBin.purge(r)).includes(true)) {
+      try { persistLedger(saved); } catch { /* Expired groups are excluded in memory and on the next save. */ }
+    }
     return loaded;
   } catch (error) { return fallback; }
 }
@@ -3729,6 +3884,7 @@ function save(next, keepDraftOnFailure = false, restoring = false) {
   }
   let saved = true;
   for (const r of [next.demo,next.personal]) {
+    recycleBin.purge(r);
     if (!r?.legacyDeficits) continue;
     for (const [id,prior] of Object.entries(r.legacyDeficits)) {
       const amount = r.amounts[id] ?? 0;
@@ -3792,6 +3948,7 @@ function resetDemoData() {
 }
 
 async function exportLedger() {
+  recycleBin.sweep();
   // Never export the fallback demo in place of an unreadable personal ledger.
   let backup;
   if (lastStoredLedger === undefined) {
@@ -4468,7 +4625,7 @@ function showPage(nextPage) {
   categoryMotion.finish();
   page = nextPage;
   syncDashboardPageAttr();
-  const singlePage = ["settings","changelog","details","history","book","bills","billImport","dcaPlans"].includes(page);
+  const singlePage = ["settings","recycle","changelog","details","history","book","bills","billImport","dcaPlans"].includes(page);
   el("book-page").hidden = page !== "book";
   el("bills-page").hidden = page !== "bills";
   el("dca-plans-page").hidden = page !== "dcaPlans";
@@ -4477,6 +4634,7 @@ function showPage(nextPage) {
   el("asset-page").hidden = page !== "assets";
   el("detail-page").hidden = page !== "details";
   el("settings-page").hidden = page !== "settings";
+  el("recycle-page").hidden = page !== "recycle";
   el("changelog-page").hidden = page !== "changelog";
   el("history-page").hidden = page !== "history";
   el("header").hidden = singlePage;
@@ -5932,6 +6090,7 @@ document.addEventListener("keydown", event => {
   if (handleImportCategoryKeys(event)) return;
   if (importing && importDeck.handleKey(event)) return;
   if (event.key === "Escape" && batching && !detailOverlay) return setBatchMode(false);
+  if (event.key === "Escape" && page === "recycle") return recycleBin.back();
   if (event.key === "Escape" && page === "changelog") return backFromChangelog();
   if (event.key === "Escape" && page === "settings") return backFromSettings();
   if (event.key === "Escape" && page === "history" && !detailOverlay) {
@@ -5939,7 +6098,7 @@ document.addEventListener("keydown", event => {
     else backFromMovementHistory();
     return;
   }
-  const prompt = ["reset-demo-overlay","bill-batch-overlay"].find(id => !el(id).hidden);
+  const prompt = ["reset-demo-overlay","bill-batch-overlay","book-overlay"].find(id => !el(id).hidden);
   if (!editingLimit && !categoryAction && !importing && !detailOverlay && !prompt) return;
   if (event.key === "Escape") {
     if (detailOverlay) closeDetailOverlay();
@@ -5964,6 +6123,7 @@ bindPositionTransfer();
 bindDetailActions();
 bindImportCategoryPicker();
 importDeck.bind();
+recycleBin.bind();
 bookkeeping.bind();
 syncDashboardPageAttr();
 renderMode();

@@ -25,29 +25,39 @@ function prepareBatchSelection(showHint) {
   positionOrder.prepare(showHint);
 }
 
-// Reorder only the displayed IDs in each copy. Archived accounts and unsaved
-// amounts stay in their own slots. Amount undo must not undo a later sort.
-function savePositionOrder(category,ids) {
+// The mixed order only controls the display across branches. A category's
+// actual positions (and the account picker) keep their own relative order.
+function mixedPositionOrder(entries,order = record().accountOrder) {
+  if (!order?.length) return entries;
+  const rank = new Map(order.map((id,i) => [id,i]));
+  return entries.sort((a,b) => (rank.get(a.item.id) ?? Infinity) - (rank.get(b.item.id) ?? Infinity));
+}
+
+function savePositionOrder(ids) {
   const wanted = new Set(ids);
   function ordered(items) {
-    const byId = new Map(items.map(item => [item.id,item]));
-    const present = ids.filter(id => byId.has(id));
+    const map = new Map(items.map(item => [item.id,item]));
+    const present = ids.filter(id => map.has(id));
     let i = 0;
-    return items.map(item => wanted.has(item.id) ? byId.get(present[i++]) : item);
+    return items.map(item => wanted.has(item.id) ? map.get(present[i++]) : item);
   }
-  const next = copy(state), saved = next[state.mode].positions;
-  if (saved[category]) {
-    const result = ordered(saved[category]);
-    if (result.some((item,i) => item !== saved[category][i])) {
-      saved[category] = result;
-      if (!save(next,true)) {
-        notify("账户排序未保存，已恢复原顺序");
-        return false;
-      }
-    }
+  const next = copy(state), active = next[state.mode];
+  const categories = detailCategories().map(node => node.id);
+  const saved = active.positions;
+  const visible = categories.filter(id => saved[id]?.some(item => wanted.has(item.id)));
+  if (visible.length > 1 || active.accountOrder) {
+    // Replace only slots in the current view, keeping every other branch in place.
+    const all = mixedPositionOrder(nodes.flatMap(node => (saved[node.id] || []).map(item => ({item}))));
+    active.accountOrder = ordered(all.map(entry => entry.item)).map(item => item.id);
   }
+  for (const id of visible) saved[id] = ordered(saved[id]);
+  if (!save(next,true)) {
+    notify("账户排序未保存，已恢复原顺序");
+    return false;
+  }
+  // Never commit amount drafts or revive an old sort when undoing an edit.
   for (const positions of [positionsDraft,...undoAmountEdits.map(s => s.positions),...redoAmountEdits.map(s => s.positions)]) {
-    if (positions?.[category]) positions[category] = ordered(positions[category]);
+    for (const id of categories) if (positions?.[id]) positions[id] = ordered(positions[id]);
   }
   return true;
 }
@@ -56,7 +66,6 @@ const positionOrder = (() => {
   const hintKey = "asset-ledger.position-order-hint.v1";
   const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
   const cards = () => [...el("detail-items").children];
-  const categoryOf = row => row.dataset.positionCategory;
   let drag = null, guide = null;
   const motions = new Set();
 
@@ -71,18 +80,14 @@ const positionOrder = (() => {
 
   function prepare(showHint) {
     const rows = cards();
-    const counts = new Map();
-    for (const row of rows) counts.set(categoryOf(row),(counts.get(categoryOf(row)) || 0) + 1);
-    for (const row of rows) row.querySelector(".position-grip").disabled = counts.get(categoryOf(row)) < 2;
-    if (!showHint) return;
-    const first = rows.findIndex((row,i) => rows[i+1] && categoryOf(row) === categoryOf(rows[i+1]));
-    if (first < 0) return;
+    for (const row of rows) row.querySelector(".position-grip").disabled = rows.length < 2;
+    if (!showHint || rows.length < 2) return;
     try {
       const seen = Number(localStorage.getItem(hintKey)) || 0;
       if (seen >= 2) return;
       localStorage.setItem(hintKey,String(seen + 1));
     } catch { return; }
-    const a = rows[first], b = rows[first+1];
+    const [a,b] = rows;
     if (b.getBoundingClientRect().bottom > innerHeight - el("batch-bar").offsetHeight - 24) {
       a.scrollIntoView({block:"center",behavior:"instant"});
     }
@@ -137,10 +142,10 @@ const positionOrder = (() => {
 
   function move(rows,from,to) {
     if (from === to || !rows[to]) return false;
-    const row = rows[from], target = rows[to], category = categoryOf(row);
+    const row = rows[from], target = rows[to];
     const order = rows.map(r => r.dataset.position);
     order.splice(to,0,order.splice(from,1)[0]);
-    if (!savePositionOrder(category,order)) return false;
+    if (!savePositionOrder(order)) return false;
     target.parentNode.insertBefore(row,to > from ? target.nextSibling : target);
     return true;
   }
@@ -213,7 +218,6 @@ const positionOrder = (() => {
 
   function bind() {
     const list = el("detail-items");
-    const siblings = row => cards().filter(item => categoryOf(item) === categoryOf(row));
     document.addEventListener("pointerdown",event => {
       if (guide) stopGuide();
       if (drag && event.pointerId !== drag.pointer) cancel();
@@ -223,7 +227,7 @@ const positionOrder = (() => {
       if (!batching || !grip || grip.disabled || !event.isPrimary || event.button !== 0) return;
       event.preventDefault();
       cancel();
-      const row = grip.closest(".position-card"), rows = siblings(row), from = rows.indexOf(row);
+      const row = grip.closest(".position-card"), rows = cards(), from = rows.indexOf(row);
       const boxes = rows.map(item => item.getBoundingClientRect());
       const limit = Math.min(innerHeight,el("batch-bar").getBoundingClientRect().top);
       grip.setPointerCapture(event.pointerId);
@@ -253,7 +257,7 @@ const positionOrder = (() => {
       if (!batching || !event.target.matches(".position-grip") || !["ArrowUp","ArrowDown"].includes(event.key)) return;
       event.preventDefault();
       cancel();
-      const row = event.target.closest(".position-card"), rows = siblings(row), from = rows.indexOf(row);
+      const row = event.target.closest(".position-card"), rows = cards(), from = rows.indexOf(row);
       if (move(rows,from,from + (event.key === "ArrowUp" ? -1 : 1))) event.target.focus();
     });
     window.addEventListener("scroll",() => {
