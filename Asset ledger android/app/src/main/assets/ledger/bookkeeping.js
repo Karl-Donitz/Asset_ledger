@@ -803,10 +803,10 @@ const bookkeeping = (() => {
     }
   }
 
-  function replaceRows(active,oldRows,newRows,touched,restoreHidden,restored) {
+  function replaceRows(active,oldRows,newRows,touched,restoreHidden,restored,adjustments = []) {
     // Metadata-only edits need no historical replay or new movement. In
     // particular, changing a note on a pre-upgrade bill must not resurrect it.
-    if (oldRows.length === newRows.length && oldRows.every((old,i) => {
+    if (!adjustments.length && oldRows.length === newRows.length && oldRows.every((old,i) => {
       const row = newRows[i];
       return old.id === row.id && old.at === row.at && old.amount === row.amount &&
         old.kind === row.kind && old.account.id === row.account.id && old.to?.id === row.to?.id;
@@ -837,8 +837,14 @@ const bookkeeping = (() => {
       active.amounts[category] = (active.amounts[category] || 0) + delta;
       touched.add(category);
     }
-    reviseHistory(active,oldRows,newRows,list,changes.keys(),undefined,restoreHidden,restored);
-    const at = (newRows[0] ?? oldRows[0]).at;
+    const at = (newRows[0] ?? oldRows[0] ?? adjustments[0]).at;
+    if (adjustments.length) {
+      const manual = removeAdjustments(active,adjustments,touched);
+      if (manual.ids.size || oldRows.length) {
+        const since = oldRows.reduce((time,row) => Math.min(time,row.at),manual.at);
+        reviseHistory(active,oldRows,newRows,accounts(active),[...changes.keys(),...manual.ids],since);
+      }
+    } else reviseHistory(active,oldRows,newRows,list,changes.keys(),undefined,restoreHidden,restored);
     for (const id of changes.keys()) {
       const account = list.get(id);
       if (account && !validBalance(account.item.amount,account.isLiability)) throw conflict(account.name,at,account.isLiability);
@@ -1308,12 +1314,20 @@ const bookkeeping = (() => {
     result.netBorrow = result.borrowExpense + result.borrowFinance - result.repaid;
     return result;
   }
-  function summary(container,rows) {
+  function summary(container,rows,flow) {
     const totals = {income:0,expense:0};
-    for (const row of rows) addFlow(totals,row);
-    const {income,expense} = totals;
-    container.innerHTML = [["总支出",expense],["总收入",income],["结余",income-expense]].map(([label,value]) =>
-      '<span>' + label + '<strong>' + (value < 0 ? signedMoney(value) : money(value)) + '</strong></span>').join("");
+    if (flow) {
+      for (const delta of flow.values()) totals[delta < 0 ? "expense" : "income"] += Math.abs(delta);
+    } else {
+      for (const row of rows) addFlow(totals,row);
+    }
+    const {income,expense} = totals, net = income - expense;
+    const fields = flow ? [["流入",income,"bk-income"],["流出",expense,"bk-expense"],
+      [net < 0 ? "净流出" : "净流入",Math.abs(net),net < 0 ? "bk-expense" : "bk-income"]] :
+      [["总支出",expense],["总收入",income],["结余",net]];
+    container.innerHTML = fields.map(([label,value,tone]) =>
+      '<span>' + label + '<strong' + (tone ? ' class="' + tone + '"' : '') + '>' +
+      (value < 0 ? signedMoney(value) : money(value)) + '</strong></span>').join("");
   }
   // ISO 8601 (GB/T 7408) calendar week (Monday–Sunday): matches annual Chinese calendar week numbering.
   function calendarWeekInfo(now = new Date()) {
@@ -1669,10 +1683,16 @@ const bookkeeping = (() => {
     if (page !== "dashboard") return;
     el("toast").hidden = true;
     runDuePlans();
+    showList("bills",period);
+  }
+  function openHistory() {
+    showList("history","month");
+  }
+  function showList(target,period) {
     billPeriod = period;
     billAnchor = null;
     filterKind = "";
-    showPage("bills");
+    showPage(target);
     renderBills();
   }
   function renderBillDates(range) {
@@ -1680,7 +1700,7 @@ const bookkeeping = (() => {
     const last = new Date(range.end - 1);
     const y = first.getFullYear(), m = first.getMonth() + 1;
     const unit = billNames[billPeriod], title = unit + "账单";
-    el("bill-heading").textContent = title;
+    el("bill-heading").textContent = page === "history" ? "动账记录" : title;
     for (const id of ["dca-plans-back","bi-back"]) el(id).setAttribute("aria-label","返回" + title);
     el("bill-empty").querySelector("p").textContent =
       ({day:"这一天",week:"这一周",month:"这个月",year:"这一年"})[billPeriod] + "还没有符合条件的记录";
@@ -1708,17 +1728,30 @@ const bookkeeping = (() => {
     }
     return totals;
   }
-  function billContent(row,refunded,linked = false,fullDate = false) {
+  function adjustmentContent(event) {
+    const [before,after] = movementAmounts(event);
+    const delta = after - before, change = event.after - event.before;
+    const meta = [local(new Date(event.at)).slice(11),event.categoryName,event.itemName].filter(Boolean);
+    const balances = money(before) + " → " + money(after) +
+      (change !== delta ? " · 分类变动 " + signedMoney(change) : "");
+    return '<span class="bill-copy"><strong>' + escapeHtml(movementTitle(event)) +
+      '</strong><b class="' + (delta < 0 ? "bk-expense" : delta > 0 ? "bk-income" : "") + '">' +
+      signedMoney(delta) + '</b><small>' + escapeHtml(meta.join(" · ")) +
+      '</small><small>' + balances + '</small></span>';
+  }
+  function billContent(row,refunded,linked = false,fullDate = false,flow) {
     const type = row.refundOf ? "expense" : row.kind;
     const name = row.debtAction === "repay" ? "还本" : categoryInfo(type,row.categoryId).name;
-    const amount = row.to ? money(row.amount) : signedMoney(row.kind === "expense" ? -row.amount : row.amount);
+    const tone = flow ? (flow > 0 ? "income" : "expense") : row.kind;
+    const amount = flow ? signedMoney(flow) : row.to ? money(row.amount) :
+      signedMoney(row.kind === "expense" ? -row.amount : row.amount);
     const when = local(new Date(row.at));
     const meta = linked ? when.replace("T"," ") :
       (fullDate ? when.replace("T"," ") : when.slice(11)) + " · " + row.account.name + (row.to ? " → " + row.to.name : "");
     const status = row.refundOf ? '<span class="refund-tag">退款</span>' :
       refunded ? '<span class="refunded">已退' + (refunded/100).toFixed(2) + '元</span>' : "";
     return badge(row.categoryId,type) + '<span class="bill-copy' + (status ? ' with-refund' : '') + '"><strong>' + escapeHtml(name) +
-      '</strong><b class="bk-' + row.kind + '">' + amount + '</b><small>' + escapeHtml(meta) + '</small>' +
+      '</strong><b class="bk-' + tone + '">' + amount + '</b><small>' + escapeHtml(meta) + '</small>' +
       (row.note ? '<small>' + escapeHtml(row.note) + '</small>' : '') + status + '</span>';
   }
   function recycledContent(rows) {
@@ -1735,14 +1768,18 @@ const bookkeeping = (() => {
     el("bills-page").classList.toggle("batching",enabled);
     el("bill-batch").setAttribute("aria-pressed",String(enabled));
     el("bill-batch-bar").inert = !enabled;
-    el("bills-page").querySelector("[data-book-back]").setAttribute("aria-label",enabled ? "取消选择" : "返回总览");
     renderBills();
     if (!enabled) el("bill-batch").focus({preventScroll:true});
   }
 
   function markBill(line,selected) {
     const id = line.dataset.billId;
-    if (selected) billSelection.set(id,entries()[line.dataset.bill].kind);
+    if (selected) {
+      // A due plan can insert an earlier posting while this list is open.
+      // Never transfer a manual selection to a new occupant of the same index.
+      billSelection.set(id,line.hasAttribute("data-movement") ?
+        JSON.stringify(record().movements[line.dataset.movement]) : entries()[line.dataset.bill].kind);
+    }
     else billSelection.delete(id);
     line.classList.toggle("selected",selected);
     line.setAttribute("aria-pressed",String(selected));
@@ -1767,15 +1804,21 @@ const bookkeeping = (() => {
     if (!billSelection) return;
     const previous = billSelection;
     billSelection = new Map();
-    for (const line of billLines()) markBill(line,previous.has(line.dataset.billId));
+    for (const line of billLines()) {
+      const key = previous.get(line.dataset.billId);
+      markBill(line,!!key && (!line.hasAttribute("data-movement") ||
+        key === JSON.stringify(record().movements[line.dataset.movement])));
+    }
     if (previous.size !== billSelection.size) dismissBillBatch();
     updateBillBar();
   }
 
   function billBatchRows(action) {
     const rows = entries(), range = selectedRange();
-    const selected = rows.filter(r => billSelection.has(r.id) && containsTime(range,r.at) && (!filterKind || r.kind === filterKind));
-    if (selected.length !== billSelection.size) return [];
+    const candidates = page === "history" ? movementRows(range).rows : rows;
+    const selected = candidates.filter(r => billSelection.has(r.id) && containsTime(range,r.at) && (!filterKind || r.kind === filterKind));
+    if (selected.length !== billSelection.size ||
+        selected.some(r => r.kind === "adjustment" && billSelection.get(r.id) !== JSON.stringify(r.event))) return [];
     if (action === "refund") {
       const refunded = refundTotals(rows);
       return selected.filter(r => r.kind === "expense" && !refunded.has(r.id));
@@ -1785,7 +1828,7 @@ const bookkeeping = (() => {
     const groups = new Set(selected.map(r => r.repaymentId).filter(Boolean));
     const ids = new Set(billSelection.keys());
     for (const row of rows) if (groups.has(row.repaymentId)) ids.add(row.id);
-    return rows.filter(row => ids.has(row.id) || ids.has(row.refundOf));
+    return rows.filter(row => ids.has(row.id) || ids.has(row.refundOf)).concat(selected.filter(r => r.kind === "adjustment"));
   }
 
   function dismissBillBatch() {
@@ -1814,8 +1857,11 @@ const bookkeeping = (() => {
       message = "已选 " + billSelection.size + " 笔" + (linked.length ? "，还将一并删除 " + linked.join("和") : "") +
         "。账户余额和动账将同步更新。" + (rows.some(r => r.planId) ? "定投执行记录也会更新。" : "") + recycleBin.notice;
     }
+    if (!refund && rows.some(r => r.event && isTransferMovement(r.event))) {
+      message += "分类转移仅移除记录，保留项目归属和余额。";
+    }
     batchRequest = {action,snapshot:JSON.stringify(rows)};
-    el("bill-batch-title").textContent = refund ? "全额退回 " + count + " 笔支出？" : "删除 " + count + " 笔账单？";
+    el("bill-batch-title").textContent = refund ? "全额退回 " + count + " 笔支出？" : "删除 " + count + (page === "history" ? " 条记录？" : " 笔账单？");
     el("bill-batch-copy").textContent = message;
     el("bill-batch-error").hidden = true;
     const confirm = el("bill-batch-confirm");
@@ -1825,7 +1871,7 @@ const bookkeeping = (() => {
   }
 
   function confirmBillBatch() {
-    if (!batchRequest || !billSelection || page !== "bills") return;
+    if (!batchRequest || !billSelection || !onListPage()) return;
     const {action,snapshot} = batchRequest;
     const rows = billBatchRows(action);
     if (JSON.stringify(rows) !== snapshot) {
@@ -1855,8 +1901,9 @@ const bookkeeping = (() => {
         // Note-only repayment snapshots have no categories. Invalidate them by
         // bill ID before pruning, including both legs and any refund sources.
         touched.refundSources = new Set(removed.flatMap(r => [r.id,r.refundOf]).filter(Boolean));
-        recycleBin.bills(active,removed);
-        replaceRows(active,removed,[],touched);
+        if (removed.length) recycleBin.bills(active,removed);
+        const adjustments = rows.filter(r => r.kind === "adjustment");
+        replaceRows(active,removed,[],touched,undefined,undefined,adjustments);
         for (const id of new Set(removed.map(r => r.planId).filter(Boolean))) syncPlanAfterBillDeleteOnDraft(active,id);
       }
       validateGroups(active.cashbook.entries);
@@ -1886,11 +1933,24 @@ const bookkeeping = (() => {
     el("bill-batch-confirm").onclick = confirmBillBatch;
   }
 
+  const onListPage = () => page === "bills" || page === "history";
   function renderBills() {
     const range = selectedRange();
-    const rows = inRange(range);
+    const history = page === "history" ? movementRows(range) : null;
+    const rows = history?.rows ?? inRange(range);
+    const header = el("bills-page").querySelector(".bk-head");
+    header.querySelector("[data-book-back]").setAttribute("aria-label",billSelection ? "取消选择" : history ? "返回" : "返回总览");
+    header.querySelector("[data-book-open]").hidden = el("bill-import-open").hidden = !!history;
+    el("bill-empty").querySelector("[data-book-open]").hidden = !!history;
+    for (const id of ["history-clear","history-export"]) {
+      el(id).hidden = !history;
+      el(id).disabled = !history?.hasHistory || !!billSelection;
+    }
+    el("history-scope").hidden = !history;
+    el("history-scope").textContent = history ? movementHistory.scope : "";
+    el("bill-filters").querySelector('[data-filter-kind="adjustment"]').hidden = !history;
     renderBillDates(range);
-    summary(el("bill-summary"),rows);
+    summary(el("bill-summary"),rows,history?.scoped ? history.flow : null);
     el("bill-filters").querySelectorAll("button").forEach(button =>
       button.setAttribute("aria-pressed",button.dataset.filterKind === filterKind));
     const totals = refundTotals();
@@ -1902,7 +1962,7 @@ const bookkeeping = (() => {
       dates.get(key).push(row);
     }
     const entryBar = el("bill-dca-entry-bar");
-    if (entryBar) entryBar.hidden = dates.size > 0;
+    if (entryBar) entryBar.hidden = !!history || dates.size > 0;
     const indexes = new Map(entries().map((row,i) => [row,i]));
     let html = "";
     let firstDay = true;
@@ -1910,15 +1970,19 @@ const bookkeeping = (() => {
       const date = new Date(day + "T12:00");
       const prefix = billPeriod === "year" || billPeriod === "week" ? (date.getMonth() + 1) + " 月 " : "";
       const dayTitle = prefix + date.getDate() + ' 日　周' + "日一二三四五六"[date.getDay()];
-      const head = firstDay ?
+      const head = firstDay && !history ?
         '<div class="bk-day-head"><h3>' + dayTitle + '</h3><button type="button" class="bk-dca-pill" data-open-dca-plans>' +
           icon("dca") + '<span>我的定投</span></button></div>' :
         '<h3>' + dayTitle + '</h3>';
       firstDay = false;
       html += '<section class="bk-day">' + head + '<div class="card">';
       for (const row of items) {
-        html += '<button class="bk-line" data-bill="' + indexes.get(row) + '" data-bill-id="' + row.id + '">' +
-          (billSelection ? billCheck : "") + billContent(row,totals.get(row.id)) + '</button>';
+        const manual = row.kind === "adjustment";
+        const attr = manual ? 'data-movement="' + row.index + '"' : 'data-bill="' + indexes.get(row) + '"';
+        const content = manual ? adjustmentContent(row.event) :
+          billContent(row,totals.get(row.id),false,false,history?.flow.get(row.id));
+        html += '<button class="bk-line" ' + attr + ' data-bill-id="' + row.id + '">' +
+          (billSelection ? billCheck : "") + content + '</button>';
       }
       html += '</div></section>';
     }
@@ -2341,7 +2405,7 @@ const bookkeeping = (() => {
         pendingDelete = null;
         hideDialog("book-overlay");
         if (page === "book") leaveEntry();
-        else if (page === "bills") renderBills();
+        else if (onListPage()) renderBills();
         else renderDcaPlans();
         notify("账单已删除，余额已还原");
         return;
@@ -3421,7 +3485,8 @@ const bookkeeping = (() => {
       else if (viewingPlanId) { viewingPlanId = null; renderDcaPlans(); }
       else { showPage("bills"); renderBills(); }
     }
-    else if (page === "bills" && billSelection) setBillBatch(false);
+    else if (onListPage() && billSelection) setBillBatch(false);
+    else if (page === "history" && !detailOverlay) backFromMovementHistory();
     else if (page === "bills") showPage("dashboard");
     else return false;
     return true;
@@ -3944,11 +4009,12 @@ const bookkeeping = (() => {
       filterKind = button.dataset.filterKind;
       renderBills();
     };
-    bindCardPress(el("bill-days"),"[data-bill-id]",() => page === "bills" && !billSelection,openBillMenu);
+    bindCardPress(el("bill-days"),"[data-bill-id]",() => onListPage() && !billSelection,openBillMenu);
     bindRefundPicker();
     el("bill-days").onclick = event => {
-      const button = event.target.closest("[data-bill]");
+      const button = event.target.closest("[data-bill-id]");
       if (!button) return;
+      if (!billSelection && button.hasAttribute("data-movement")) return openMovementAction(button,false);
       if (!billSelection) return openEntry(entries()[button.dataset.bill]);
       markBill(button,!billSelection.has(button.dataset.billId));
       updateBillBar();
@@ -3974,14 +4040,13 @@ const bookkeeping = (() => {
       if (page === "dashboard") {
         if (ran) renderDashboard();
         else renderSummary();
-      } else if (page === "bills") {
+      } else if (onListPage()) {
         renderBills();
         refreshBillCalendar();
       } else if (page === "dcaPlans") renderDcaPlans();
       else if (page === "book" && editingPlanId) renderDcaControls();
       else if (ran && page === "assets") renderAmounts();
       else if (ran && page === "details") renderAssetDetails();
-      else if (ran && page === "history") renderMovementHistory();
       if (page === "book" && inlinePickerMode === "date" && !dtMonthPickMode) renderDtCalendar();
     }
     scheduleMidnight();
@@ -4939,10 +5004,11 @@ const bookkeeping = (() => {
     },true);
   }
   function openBillMenu(card,press) {
-    const findRow = () => entries().find(row => row.id === card.dataset.billId);
+    const manual = card.hasAttribute("data-movement");
+    const findRow = () => manual ? record().movements[card.dataset.movement] : entries().find(row => row.id === card.dataset.billId);
     const row = findRow();
     if (!row) return;
-    const expense = row.kind === "expense";
+    const expense = !manual && row.kind === "expense";
     const specs = [];
     if (expense) specs.push({
       action:"refund",label:"退款",dx:-48,dyAbove:-104,dyBelow:22,delay:0,
@@ -4955,6 +5021,7 @@ const bookkeeping = (() => {
     openFloatingCardMenu(card,specs,action => {
       const current = findRow();
       if (!current || current.kind !== row.kind || !card.isConnected) return;
+      if (manual) return openMovementAction(card,true);
       if (action === "refund" && expense) openEntry(null,false,null,null,current);
       else if (action === "delete") pick(el("book-delete"),current,card);
     },"账单快捷操作",press);
@@ -5410,7 +5477,7 @@ const bookkeeping = (() => {
       renderDtCalendar();
     });
   }
-  return {legs,checkDraft,checkDeletedBills,restoreBills,recycledContent,commitBooks,
+  return {openHistory,renderBills,legs,checkDraft,checkDeletedBills,restoreBills,recycledContent,commitBooks,
     clean,bind,monthly,replayRepayment,validateMovement,renderSummary,runDuePlans,back,openFor,validBillId,movementTitle,
     calendarWeekInfo,computePeriodStats,setActivePeriodCard,
     refundDeleteNotice,editBill:row => openEntry(row),deleteBill:row => {

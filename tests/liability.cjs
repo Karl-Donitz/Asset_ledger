@@ -26,7 +26,8 @@ async function ledger(t,mobile = false,revision) {
     return route.fulfill({path:join(root,u.pathname)});
   });
   await p.clock.setFixedTime(new Date("2026-07-15T12:30:20+08:00"));
-  await p.goto("https://ledger.test/index.html");
+  // Historical fixtures read each script via git show. Keep the interaction timeout separate.
+  await p.goto("https://ledger.test/index.html",{timeout:revision ? 30000 : 15000});
   await p.evaluate(() => {
     window.setup = (bank = 10000,debt = 0,stock = 0) => {
       const personal = cleanRecord({amounts:{cash:bank*100,liability:debt*100,growth:stock*100},positions:{
@@ -859,7 +860,7 @@ test("从 3.1.8.3 升级原样示例，保留用户修改，切账本不丢 3.2.
     for (const key of ["positions","amounts","categories","cashbook","movements"]) {
       assert.deepEqual(saved.personal[key],personal[key],key);
     }
-    assert.equal(saved.demo.cashbook.entries.length,custom ? 14 : 24);
+    assert.equal(saved.demo.cashbook.entries.length,custom ? 14 : 26);
     assert.equal(saved.demo.positions.liability?.length || 0,custom ? 0 : 1);
     assert.equal(saved.demo.positions.cash.length,custom ? 3 : 6);
     if (custom) assert.equal(saved.demo.positions.cash[0].name,"我的活期");
@@ -887,13 +888,13 @@ for (const [version,revision,cashCount] of [
     const loaded = await p.evaluate(() => copy(state));
     assert.equal(loaded.mode,"demo");
     assert.deepEqual(loaded.personal,input.personal);
-    assert.equal(loaded.demo.cashbook.entries.length,field === "none" ? 24 : 22);
+    assert.equal(loaded.demo.cashbook.entries.length,field === "none" ? 26 : 22);
     assert.deepEqual(loaded.demo.positions.liability,input.demo.positions.liability);
     assert.deepEqual(loaded.demo.amounts,input.demo.amounts);
     if (field !== "none") assert.deepEqual(loaded.demo,input.demo);
     else {
       assert.equal(loaded.demo.positions.cash.length,6);
-      assert.equal(loaded.demo.movements.length,38);
+      assert.equal(loaded.demo.movements.length,44);
       assert.deepEqual(loaded.demo.positions.cash.slice(3).map(r => r.name),["招商银行储蓄卡","支付宝余额","手头备用现金"]);
     }
   }
@@ -1235,7 +1236,12 @@ test("回收站从 3.2.4 升级只补原样示例，保留个人账本和已修�
     },saved);
     const {recycleBin,...prior} = loaded.demo;
     assert.equal(recycleBin?.length || 0,changed ? 0 : 6);
-    assert.deepEqual(prior,saved.demo);
+    if (changed) assert.deepEqual(prior,saved.demo);
+    else {
+      assert.equal(prior.cashbook.entries.length,26);
+      assert.deepEqual(prior.positions,saved.demo.positions);
+      assert.deepEqual(prior.amounts,saved.demo.amounts);
+    }
     assert.deepEqual(loaded.personal,saved.personal);
   }
 });
@@ -1432,4 +1438,138 @@ test("回收站批量还原原支出仍在账单中的退款，不提示跳过",
   });
   assert.deepEqual(result.slice(0,2),["已还原",true]);
   assert.deepEqual(result[2],result[3]);
+});
+
+for (const mobile of [false,true]) test((mobile ? "Android 资源" : "网页") +
+  " · 统一动账按账户和历史分类计算，内部转账抵消、估值不计、单边清空不改变方向",async t => {
+  const p = await ledger(t,mobile);
+  const data = await p.evaluate(() => {
+    setup(10000,-3000,10000);
+    enter("income",1,null,8000);
+    enter("transfer",2,1,2000);
+    enter("expense",1,null,1500);
+    enter("transfer",1,2,3000);
+    enter("repay",1,3,2000,500);
+    const draft = copy(state), r = draft.personal;
+    const add = (category,n) => {
+      const item = demoPosition(n,"ETF "+n,0);
+      r.positions[category] = [item];
+      r.amounts[category] = 0;
+    };
+    add("csi300",5);
+    add("lowVol",6);
+    save(draft,true);
+    enter("transfer",3,2,3000);
+    record().cashbook.last.to = demoPosition(5).id;
+    enter("transfer",2,5,1000);
+    record().cashbook.last.to = demoPosition(6).id;
+    enter("transfer",5,6,1000);
+    const snapshot = (category,id) => {
+      openMovementHistory(category,id && record().positions[category][0],null);
+      const totals = [...el("bill-summary").children].map(n=>n.textContent);
+      const list = [...el("bill-days").querySelectorAll(".bk-line")].map(line => line.querySelector("b").textContent);
+      backFromMovementHistory();
+      return {totals,list};
+    };
+    const all = snapshot(null), bank = snapshot("cash",1), debt = snapshot("liability",3);
+    const securities = snapshot("securities"), reserve = snapshot("reserve"), csi = snapshot("csi300"), stock = snapshot("growth",2);
+    const next = copy(state);
+    clearVisibleHistory(next.personal,e=>e.category==="lowVol");
+    save(next,true);
+    const cleared = snapshot("reserve");
+    return {all,bank,debt,securities,reserve,csi,stock,cleared};
+  });
+  assert.deepEqual(data.bank.totals,["流入¥10,000.00","流出¥7,000.00","净流入¥3,000.00"]);
+  assert.deepEqual(data.debt.totals,["流入¥2,000.00","流出¥3,000.00","净流出¥1,000.00"]);
+  assert.deepEqual(data.all.totals,["总支出¥2,000.00","总收入¥8,000.00","结余¥6,000.00"]);
+  assert.equal(data.all.list.length,9);
+  assert.deepEqual(data.securities.totals,["流入¥6,000.00","流出¥2,000.00","净流入¥4,000.00"]);
+  assert.deepEqual(data.reserve.totals,["流入¥1,000.00","流出¥0.00","净流入¥1,000.00"]);
+  assert.deepEqual(data.cleared,data.reserve);
+  assert.deepEqual(data.csi.totals,["流入¥1,000.00","流出¥1,000.00","净流入¥0.00"]);
+  assert.deepEqual(data.csi.list,["−¥1,000.00","+¥1,000.00"]);
+  assert.deepEqual(data.stock.totals,["流入¥6,000.00","流出¥3,000.00","净流入¥3,000.00"]);
+});
+
+test("统一动账混合批量删除、失败回滚、回收站还原及原记录编辑",async t => {
+  const p = await ledger(t);
+  const result = await p.evaluate(() => {
+    const initial = copy(record());
+    showPage("assets");
+    el("open-all-history").click();
+    const line = n=>document.querySelector('#bill-days [data-bill-id="'+demoBillId(n)+'"]');
+    const adjust = () => document.querySelector("#bill-days [data-movement]");
+    const scope = () => el("bill-summary").textContent;
+    const stats = scope();
+    const noBadge = !adjust().querySelector(".bk-badge");
+    adjust().click();
+    el("movement-value").value = "-35";
+    el("movement-form").requestSubmit();
+    const delta = record().amounts.growth - initial.amounts.growth;
+    const same = stats === scope() && record().cashbook.entries.length === initial.cashbook.entries.length;
+    line(25).click();
+    el("book-note").value = "调仓备注";
+    el("book-form").requestSubmit();
+    const edited = page === "history" && line(25).textContent.includes("调仓备注");
+    const base = copy(record());
+    el("bill-batch").click();
+    adjust().click();
+    const disabled = el("bill-batch-refund").disabled;
+    line(25).click();
+    line(22).click();
+    el("bill-batch-delete").click();
+    const original = Storage.prototype.setItem;
+    try {
+      Storage.prototype.setItem = () => { throw Error("quota"); };
+      el("bill-batch-confirm").click();
+    } finally { Storage.prototype.setItem = original; }
+    const failed = !el("bill-batch-error").hidden && JSON.stringify(record()) === JSON.stringify(base);
+    el("bill-batch-confirm").click();
+    const after = cleanRecord(record());
+    const count = after.recycleBin.length - base.recycleBin.length;
+    if (count !== 3) throw Error(el("bill-batch-error").textContent);
+    const removed = [base.cashbook.entries.length - after.cashbook.entries.length,
+      base.movements.length - after.movements.length,after.amounts.growth-base.amounts.growth];
+    while (record().recycleBin.length>base.recycleBin.length) recycleBin.restore(record().recycleBin.at(-1));
+    const restored = cleanRecord(record());
+    return {noBadge,delta,same,edited,disabled,failed,removed,
+      balances:JSON.stringify(restored.amounts)===JSON.stringify(base.amounts),
+      positions:JSON.stringify(restored.positions)===JSON.stringify(base.positions)};
+  });
+  assert.deepEqual(result,{noBadge:true,delta:-1300,same:true,edited:true,disabled:true,failed:true,
+    removed:[3,6,3500],balances:true,positions:true});
+});
+
+test("统一动账升级 3.2.5 示例保留回收站与自定义内容，不补回永久删除记录",async t => {
+  const p = await ledger(t);
+  assert.deepEqual(await p.evaluate(()=>{
+    const old = buildDemoRecord(new Date(),"3.2.4");
+    old.recycleBin = copy(record().recycleBin.slice(1));
+    const result = cleanDemoRecord(old);
+    old.recycleBin = [];
+    const empty = cleanDemoRecord(old);
+    old.cashbook.entries[0].note = "手改备注";
+    const custom = cleanDemoRecord(old);
+    return [result.cashbook.entries.length,result.movements.length,result.recycleBin.length,
+      empty.recycleBin.length,custom.cashbook.entries.length,custom.cashbook.entries[0].note];
+  }),[26,44,5,0,24,"手改备注"]);
+});
+
+test("统一动账示例估值不计资金流，插入更早记录不会把勾选转移至其他调整",async t=>{
+  const p = await ledger(t);
+  const data = await p.evaluate(()=>{
+    showPage("assets");
+    openMovementHistory("growth",null,null);
+    const totals = [...el("bill-summary").children].map(n=>n.textContent);
+    const lines = () => [...el("bill-days").querySelectorAll("[data-movement]")];
+    el("bill-batch").click();
+    lines()[0].click();
+    const next = copy(state), r = next.demo;
+    const e = r.movements.find(m=>m.category==="growth" && m.kind==="import");
+    r.movements.unshift({...e,at:r.movements[0].at-1,after:e.before,itemAfter:e.itemBefore});
+    save(next,true);
+    renderMovementHistory();
+    return [totals,lines().length,el("bill-batch-count").textContent,el("bill-batch-delete").disabled];
+  });
+  assert.deepEqual(data,[["流入¥0.00","流出¥0.00","净流入¥0.00"],2,"已选 0 笔",true]);
 });
