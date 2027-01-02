@@ -259,23 +259,11 @@ h2 { font-size:17px; letter-spacing:.025em }
 .detail-archive summary { cursor:pointer; color:var(--green); font-weight:650; padding-block:7px }
 .detail-archive ul,.history-entries { list-style:none; padding:0; margin:0 }
 .detail-archive li { display:flex; align-items:center; justify-content:space-between; gap:6px; padding-block:5px; border-top:1px solid var(--line); overflow-wrap:anywhere }
-.history-heading { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:12px }
-.history-heading h2 { flex:1; min-width:0; overflow-wrap:anywhere }
-.history-scope { margin-bottom:10px }
 .history-entries { display:grid; gap:8px }
-.history-row { position:relative; overflow:hidden; touch-action:pan-y pinch-zoom }
 .history-card { position:relative; padding:12px 14px; background:#fff; transform:translateX(var(--swipe,0px)); transition:transform 160ms ease }
-.history-row.swiping .history-card { transition:none; user-select:none }
-.history-row.open { --swipe:-112px }
-.history-row.open.reveal-left { --swipe:112px }
-.history-row.reveal-left .history-actions { left:0; right:auto }
 .history-head>strong { min-width:0 }
 .history-more { flex:none }
-.history-actions { position:absolute; inset:0 0 0 auto; display:flex; width:112px }
-.history-actions button { width:56px; border:0; border-radius:0; padding:0; font-weight:650 }
-.history-actions button:focus-visible { outline-offset:-4px }
 .history-more { display:flex; align-items:center; gap:8px }
-.history-toggle { width:36px; min-height:36px; font-weight:700; font-size:16px }
 .amount-row[data-open-details] { cursor:pointer }
 .amount-name-button { border:0; background:none; color:inherit; padding:0; min-height:36px; text-align:left }
 @media (prefers-reduced-motion:reduce) { .history-card { transition:none } }
@@ -859,6 +847,7 @@ body[data-page="assets"] .main { padding-bottom:calc(var(--asset-nav-offset, 74p
 .bk-cover strong { text-shadow:0 0 6px #e0efe6,0 0 3px #e0efe6 }
 .bk-page { max-width:610px; margin:auto; padding-top:12px }
 .bk-head { gap:10px; margin-bottom:17px; min-height:44px; color:var(--forest) }
+#history-clear { color:var(--rust) }
 .bk-head h2 { flex:1; font-size:20px; outline:none }
 .bk-head button,.bk-month button,#book-swap,.bk-field,.bk-account button,.bk-line,.bk-tabs button,.bk-categories button { border:none; background:none; padding:0 }
 .bk-head button,.bk-month button,#book-swap { justify-content:center; gap:4px; min-width:40px; min-height:40px; background:#e5eee6; border-radius:12px; font-weight:650 }
@@ -1076,6 +1065,52 @@ body[data-page="assets"] .main { padding-bottom:calc(var(--asset-nav-offset, 74p
 #bill-picker .dt-month-title:disabled svg { display:none }
 #bill-picker .dt-cal-nav button:disabled { opacity:.35 }
 #bill-picker .text-button { padding:0 4px; min-height:32px; font-size:15px }
+.bill-picker-foot { display:flex; justify-content:flex-end; align-items:center; margin-top:6px; padding:0 4px }
+.bill-picker-foot[hidden] { display:none }
+.bill-picker-all {
+  border:none; border-radius:10px; background:#e7efe9; color:var(--forest);
+  padding:6px 14px; min-height:32px; font-size:13.5px; font-weight:650; cursor:pointer;
+  transition:background .15s ease, color .15s ease
+}
+.bill-picker-all:active { background:#d7e5db }
+.bill-picker-all[aria-pressed="true"] { background:var(--forest); color:#fff }
+.bk-month-group { margin-top:12px }
+.bk-month-group:first-child { margin-top:14px }
+.bk-month-banner {
+  width:100%; display:flex; align-items:center; justify-content:space-between; gap:12px;
+  padding:14px 16px; text-align:left; border-radius:20px; cursor:pointer;
+  transition:background .15s ease, transform .14s ease;
+  -webkit-tap-highlight-color:transparent; -webkit-touch-callout:none;
+  -webkit-user-select:none; user-select:none
+}
+.bk-month-banner,.bk-month-banner * {
+  -webkit-tap-highlight-color:transparent; -webkit-touch-callout:none;
+  -webkit-user-select:none; user-select:none
+}
+.bk-month-banner:active { background:#f7faf7; transform:scale(.992) }
+.bk-month-banner:focus:not(:focus-visible) { outline:none }
+.bk-month-ym { display:inline-flex; align-items:center; gap:7px; flex:none; white-space:nowrap; color:var(--ink) }
+.bk-month-ym strong { font-size:16px; font-weight:700; font-variant-numeric:tabular-nums; letter-spacing:-.01em }
+.bk-month-chevron { display:inline-grid; place-items:center; width:16px; height:16px; color:var(--green); flex:none }
+.bk-month-chevron svg { width:12px; height:12px; transition:transform .2s cubic-bezier(.22,1,.36,1) }
+.bk-month-group.is-open .bk-month-chevron svg { transform:rotate(90deg) }
+.bk-month-metrics { flex:1; min-width:0; display:flex; flex-direction:column; align-items:flex-end; gap:3px; text-align:right; font-variant-numeric:tabular-nums }
+.bk-month-net { display:flex; align-items:baseline; justify-content:flex-end; flex-wrap:wrap; gap:2px 6px; line-height:1.25 }
+.bk-month-net small { font-size:11.5px; font-weight:500; color:var(--muted) }
+.bk-month-net strong { font-size:17px; font-weight:760; color:var(--forest); letter-spacing:-.02em; overflow-wrap:anywhere }
+.bk-month-flow { display:flex; align-items:baseline; justify-content:flex-end; flex-wrap:wrap; gap:2px 10px; font-size:11.5px; font-weight:500; color:var(--muted); line-height:1.35 }
+.bk-month-flow span { white-space:nowrap }
+.bk-month-body {
+  display:grid; grid-template-rows:0fr; opacity:0;
+  transition:grid-template-rows .22s cubic-bezier(.22,1,.36,1), opacity .18s ease
+}
+.bk-month-group.is-open .bk-month-body { grid-template-rows:1fr; opacity:1 }
+.bk-month-group:not(.is-open) .bk-month-body { pointer-events:none }
+.bk-month-body-inner { overflow:hidden; min-height:0; padding:0 4px 2px; margin:0 -4px }
+.bk-month-body .bk-day:first-child h3 { margin-top:12px }
+@media (prefers-reduced-motion:reduce) {
+  .bk-month-banner,.bk-month-chevron svg,.bk-month-body { transition:none }
+}
 #bill-picker :focus-visible { outline:2px solid var(--green); outline-offset:1px }
 #bill-picker .ios-wheel:focus-visible { outline-offset:-2px; border-radius:10px }
 #bill-picker .year-only { grid-template-columns:minmax(110px,1fr) }
@@ -2500,10 +2535,12 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
     </form>
   </section>
   <section class="bk-page" id="bills-page" hidden>
-    <div class="bk-head"><button data-book-back data-bk-icon="back" aria-label="返回总览"></button><h2 id="bill-heading">月账单</h2>
+    <div class="bk-head"><button data-book-back data-bk-icon="back" aria-label="返回总览"></button><h2 id="bill-heading" tabindex="-1">月账单</h2>
       <button type="button" id="bill-batch" aria-label="批量管理" title="批量管理" aria-controls="bill-batch-bar" aria-pressed="false" data-bk-icon="batch"></button>
       <button type="button" id="bill-import-open" data-bk-icon="importBill" aria-label="导入账单" title="导入账单"></button>
       <button data-book-open><span data-bk-icon="plus"></span>记一笔</button>
+      <button type="button" hidden class="detail-icon export-button" id="history-export" aria-label="导出所有月份的动账记录" title="导出所有月份的动账记录"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m-4 4 4-4 4 4M4 13v7h16v-7"/></svg></button>
+      <button type="button" hidden class="detail-icon clear-button" id="history-clear" aria-label="清空所有月份的动账记录" title="清空所有月份的动账记录"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5"/></svg></button>
     </div>
     <div class="bill-date-wrap">
       <div class="bk-month">
@@ -2532,12 +2569,16 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
           <div class="ios-wheel" id="bill-wheel-year" role="spinbutton" tabindex="0" aria-label="年份" aria-valuemin="1970" aria-valuemax="9999"></div>
           <div class="ios-wheel" id="bill-wheel-month" role="spinbutton" tabindex="0" aria-label="月份" aria-valuemin="1" aria-valuemax="12"></div>
         </div>
+        <div class="bill-picker-foot" id="bill-picker-foot" hidden>
+          <button type="button" class="bill-picker-all" id="bill-picker-all" aria-pressed="false">全部</button>
+        </div>
       </div>
     </div>
     <div class="bk-cover" id="bill-cover"><div class="bk-stats" id="bill-summary"></div></div>
     <div class="bk-tabs" id="bill-filters" role="group" aria-label="筛选账单">
       <button data-filter-kind="">全部</button><button data-filter-kind="expense">支出</button>
       <button data-filter-kind="income">收入</button><button data-filter-kind="transfer">转账</button>
+      <button data-filter-kind="adjustment" hidden>调整</button>
     </div>
     <div class="bk-dca-entry-bar" id="bill-dca-entry-bar" hidden>
       <button type="button" class="bk-dca-pill" data-open-dca-plans><span data-bk-icon="dca"></span><span>我的定投</span></button>
@@ -2779,17 +2820,6 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
         <button type="button" class="detail-icon clear-button" id="archive-clear" aria-label="清空已删除项目" title="清空已删除项目"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5"/></svg></button>
       </div>
     </section>
-  </section>
-  <section id="history-page" aria-labelledby="history-title" hidden>
-    <div class="history-heading">
-      <button type="button" class="secondary" id="history-back">返回</button>
-      <h2 id="history-title" tabindex="-1">动账记录</h2>
-      <button type="button" class="detail-icon export-button" id="history-export" aria-label="导出动账记录" title="导出动账记录"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m-4 4 4-4 4 4M4 13v7h16v-7"/></svg></button>
-      <button type="button" class="detail-icon clear-button" id="history-clear" aria-label="清空动账记录" title="清空动账记录"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5"/></svg></button>
-    </div>
-    <p class="history-scope section-copy" id="history-scope"></p>
-    <p class="section-copy" id="history-empty">暂无已保存的动账记录。</p>
-    <ul class="history-entries" id="history-entries"></ul>
   </section>
 </main>
 <nav class="navigation" aria-label="页面导航" id="navigation">
@@ -3207,8 +3237,8 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
 </div>
 <div id="toast" class="toast" role="status" hidden></div>
 
-<script src="./asset-details.js?v=3.2.5"></script>
-<script src="./movement-history.js?v=3.2.5"></script>
+<script src="./asset-details.js?v=3.2.5-flow1"></script>
+<script src="./movement-history.js?v=3.2.5-flow1"></script>
 <script src="./category-motion.js?v=3.1.8.3"></script>
 <script src="./amount-edits.js?v=3.2.5"></script>
 <script src="./position-transfer.js?v=3.2.5"></script>
@@ -3221,7 +3251,7 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
 <script src="./bill-file.js?v=3.1.7"></script>
 <script src="./bill-match.js?v=3.1.7"></script>
 <script src="./bill-import.js?v=3.2.0"></script>
-<script src="./bookkeeping.js?v=3.2.5"></script>
+<script src="./bookkeeping.js?v=3.2.5-flow2"></script>
 <script src="./recycle-bin.js?v=3.2.5"></script>
 <script>
 "use strict";
@@ -3444,7 +3474,7 @@ function buildDemoRecord(now = new Date(),template = "current") {
     const [loan,card,huabei,finance] = [1001,1002,1003,1004].map(n => demoPosition(n,"",0).id);
     const prior = new Date(y,m-1,15,9).getTime();
     const today = new Date(y,m,d,0,0).getTime();
-    const borrow = (n,id,amount,to,note) => debtBills.push({id:demoBillId(n),at:prior+n,account:snap(id),amount,note,
+    const borrow = (n,id,amount,to,note,day = prior) => debtBills.push({id:demoBillId(n),at:day+n,account:snap(id),amount,note,
       debtAction:"borrow",kind:to ? "transfer" : "expense",...(to ? {to:snap(to)} : {categoryId:"snacks"})});
     const repay = (n,id,amount,interest,note) => {
       const common = {at:today+n,account:snap(P101),note,repaymentId:demoBillId(100+n)};
@@ -3453,7 +3483,7 @@ function buildDemoRecord(now = new Date(),template = "current") {
     };
     borrow(15,huabei,3000,null,"水果");
     borrow(16,card,80000,null,"信用卡消费");
-    borrow(17,finance,500000,P401,"融资买入");
+    borrow(17,finance,500000,P401,"融资买入",template === "current" ? today : prior);
     borrow(18,loan,80000,P101,"贷款到账");
     repay(19,huabei,2000,0,"部分还款");
     repay(20,card,80000,0,"信用卡结清");
@@ -3461,10 +3491,14 @@ function buildDemoRecord(now = new Date(),template = "current") {
   }
   const rawEntries = [
     ...debtBills,
+    ...(template === "current" ? [
+      {id:demoBillId(25),kind:"transfer",amount:100000,at:atDaysAgo(0,9,10),account:snap(P401),to:snap(P701),note:"证券内部调仓"},
+      {id:demoBillId(26),kind:"transfer",amount:200000,at:atDaysAgo(0,9,20),account:snap(P701),to:snap(P101),note:"证券转回活期"}
+    ] : []),
     // A traceable income for all four views, even on a Monday or January 1.
-    ...(template === "current" ? [{id:demoBillId(24),kind:"income",refundOf:demoBillId(12),amount:2400,
+    ...(["current","3.2.4"].includes(template) ? [{id:demoBillId(24),kind:"income",refundOf:demoBillId(12),amount:2400,
       at:atDaysAgo(1,15,20),categoryId:"meals",account:snap(P101),to:null,note:"#退款#"}] : []),
-    ...(["current","periods"].includes(template) ? [{id:demoBillId(23),kind:"income",amount:1860,at:atDaysAgo(0,8,0),
+    ...(["current","3.2.4","periods"].includes(template) ? [{id:demoBillId(23),kind:"income",amount:1860,at:atDaysAgo(0,8,0),
       categoryId:"dividend",account:snap(P102),to:null,note:"货币基金收益到账"}] : []),
     // Locked plan (ended 3 days ago): 2 weekly transfers
     {id:demoBillId(1),kind:"transfer",amount:80000,at:locked1,planId:PLAN_LOCKED,planSlot:slotOf(locked1),account:snap(P103),to:snap(P901),note:"REITs 阶段配置（定投）"},
@@ -3521,9 +3555,16 @@ function buildDemoRecord(now = new Date(),template = "current") {
   const runCat = {...amounts};
   const runPos = new Map([...posMeta.entries()].map(([id,m]) => [id,m.amount]));
   const movementsRev = [];
-  for (let i = rawEntries.length - 1; i >= 0; i--) {
-    const row = rawEntries[i];
-    const legList = row.to ?
+  const postings = rawEntries.slice();
+  if (template === "current") {
+    const id = demoPosition(501).id;
+    postings.push({at:atDaysAgo(0,9,40),adjustment:{id,kind:"import",delta:12340}},
+      {at:atDaysAgo(0,10,5),adjustment:{id,kind:"edit",delta:-2200}});
+    postings.sort((a,b) => a.at - b.at);
+  }
+  for (let i = postings.length - 1; i >= 0; i--) {
+    const row = postings[i];
+    const legList = row.adjustment ? [row.adjustment] : row.to ?
       [{id:row.to.id,delta:row.amount,kind:"bookIn"},{id:row.account.id,delta:-row.amount,kind:"bookOut"}] :
       [{id:row.account.id,delta:row.kind === "income" ? row.amount : -row.amount,kind:row.kind === "income" ? "bookIncome" : "bookExpense"}];
     for (const leg of legList) {
@@ -3538,7 +3579,7 @@ function buildDemoRecord(now = new Date(),template = "current") {
         category:pm.catId,categoryName:pm.catName,parents:pm.parents,
         kind:leg.kind,at:row.at,before:beforeCat,after:afterCat,
         item:leg.id,itemName:pm.name,itemBefore:beforePos,itemAfter:afterPos,
-        bookId:row.id
+        ...(row.id ? {bookId:row.id} : {})
       });
     }
   }
@@ -3828,14 +3869,17 @@ function isUntouchedLegacyDemo(demo) {
 
 function cleanDemoRecord(source) {
   const demo = cleanRecord(source);
-  if (demo.recycleBin) return demo;
+  // 3.2.5 shares the 3.2.4 live template. Compare the complete live ledger
+  // separately so upgrades never revive expired or permanently deleted samples.
+  const {recycleBin:bin,...live} = demo;
+  if (bin && live.cashbook.entries.length !== 24) return demo;
   // 数量只用于筛选候选模板。按原创建日重建，完整匹配才可替换。
   const count = demo.cashbook.entries.length;
   const template = count === 14 && !demo.categories.added.length ? "3.1.8.3" :
     count === 22 && demo.positions.cash?.length === 3 ? "3.2.0" :
     count === 22 && demo.positions.cash?.length === 6 ? "3.2.2" :
     count === 23 && demo.positions.cash?.length === 6 ? "periods" :
-    count === 24 && demo.positions.cash?.length === 6 ? "current" : null;
+    count === 24 && demo.positions.cash?.length === 6 ? "3.2.4" : null;
   if (template) {
     const anchor = demo.cashbook.entries.find(row => row.id === demoBillId(13));
     // 15 日上午 10 点前后创建的月定投，下次执行月份不同。
@@ -3844,9 +3888,10 @@ function cleanDemoRecord(source) {
       date.setHours(hour);
       const original = cleanRecord(buildDemoRecord(date,template));
       delete original.recycleBin;
-      if (JSON.stringify(demo) === JSON.stringify(original)) {
-        if (template === "current") return {...demo,recycleBin:cleanRecord(demoRecord).recycleBin};
-        return cleanRecord(demoRecord);
+      if (JSON.stringify(live) === JSON.stringify(original)) {
+        const upgraded = cleanRecord(demoRecord);
+        if (bin) upgraded.recycleBin = bin;
+        return upgraded;
       }
     }
   }
@@ -4638,7 +4683,7 @@ function showPage(nextPage) {
   syncDashboardPageAttr();
   const singlePage = ["settings","recycle","changelog","details","history","book","bills","billImport","dcaPlans"].includes(page);
   el("book-page").hidden = page !== "book";
-  el("bills-page").hidden = page !== "bills";
+  el("bills-page").hidden = page !== "bills" && page !== "history";
   el("dca-plans-page").hidden = page !== "dcaPlans";
   el("bill-import-page").hidden = page !== "billImport";
   el("dashboard").hidden = page !== "dashboard";
@@ -4647,7 +4692,6 @@ function showPage(nextPage) {
   el("settings-page").hidden = page !== "settings";
   el("recycle-page").hidden = page !== "recycle";
   el("changelog-page").hidden = page !== "changelog";
-  el("history-page").hidden = page !== "history";
   el("header").hidden = singlePage;
   el("navigation").hidden = singlePage;
   document.querySelectorAll("[data-page]").forEach(button => {
@@ -6104,11 +6148,6 @@ document.addEventListener("keydown", event => {
   if (event.key === "Escape" && page === "recycle") return recycleBin.back();
   if (event.key === "Escape" && page === "changelog") return backFromChangelog();
   if (event.key === "Escape" && page === "settings") return backFromSettings();
-  if (event.key === "Escape" && page === "history" && !detailOverlay) {
-    if (openHistoryRow) setHistoryRow(null,true);
-    else backFromMovementHistory();
-    return;
-  }
   const prompt = ["reset-demo-overlay","bill-batch-overlay","book-overlay"].find(id => !el(id).hidden);
   if (!editingLimit && !categoryAction && !importing && !detailOverlay && !prompt) return;
   if (event.key === "Escape") {

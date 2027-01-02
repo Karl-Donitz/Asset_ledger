@@ -134,8 +134,6 @@ function clearVisibleHistory(active, matches = matchesMovementHistory) {
 }
 
 let movementHistory = null;
-let openHistoryRow = null;
-let historyGesture = null;
 let movementAction = null;
 
 function openMovementHistory(category, item, trigger) {
@@ -145,16 +143,14 @@ function openMovementHistory(category, item, trigger) {
     returnId:trigger?.id || "",
     returnData:trigger ? Object.entries(trigger.dataset).find(([key]) => key === "history" || key === "itemHistory" || key === "details") : null
   };
-  showPage("history");
-  renderMovementHistory();
-  el("history-title").focus({preventScroll:true});
+  bookkeeping.openHistory();
+  el("bill-heading").focus({preventScroll:true});
 }
 
 function backFromMovementHistory() {
   if (!movementHistory) return;
   const {origin,scroll,returnId,returnData} = movementHistory;
   movementHistory = null;
-  setHistoryRow(null);
   showPage(origin);
   window.scrollTo(0,scroll);
   const key = returnData?.[0] === "itemHistory" ? "item-history" : returnData?.[0] === "details" ? "details" : "history";
@@ -167,10 +163,11 @@ function matchesMovementHistory(event) {
   return itemId ? event.item === itemId : !category || event.category === category || event.parents?.includes(category);
 }
 
-function visibleMovements() {
+function visibleMovements(newestFirst = true) {
   const bills = new Map(record().cashbook.entries.map(row => [row.id,row]));
-  return record().movements.map((event,index) => ({event,index,bill:bills.get(event.bookId)}))
-    .filter(({event}) => matchesMovementHistory(event)).reverse();
+  const matches = record().movements.map((event,index) => ({event,index,bill:bills.get(event.bookId)}))
+    .filter(({event}) => matchesMovementHistory(event));
+  return newestFirst ? matches.reverse() : matches;
 }
 
 function isTransferMovement(event) {
@@ -199,111 +196,49 @@ function movementContent(event,bill,toggle = "") {
     '<p class="section-copy">' + context.map(escapeHtml).join(" · ") + '</p></div>';
 }
 
-function renderMovementHistory() {
-  setHistoryRow(null);
-  const entries = visibleMovements();
-  el("history-scope").textContent = movementHistory.scope;
-  el("history-empty").hidden = entries.length > 0;
-  el("history-export").disabled = !entries.length;
-  el("history-clear").disabled = !entries.length;
-  el("history-entries").innerHTML = entries.map(({event,index,bill}) => {
-    return '<li class="card history-row" data-movement="' + index + '">' +
-      '<div class="history-actions" id="actions-movement-' + index + '" inert>' +
-      '<button type="button" class="secondary" data-movement-action="edit"' +
-      (isTransferMovement(event) ? ' disabled title="请在资产项目页转移资产"' : '') + '>编辑</button>' +
-      '<button type="button" class="danger" data-movement-action="delete">删除</button></div>' +
-      movementContent(event,bill,'<button type="button" class="detail-icon history-toggle" data-movement-toggle aria-expanded="false" ' +
-      'aria-label="动账记录操作" aria-controls="actions-movement-' + index + '">⋯</button>') + '</li>';
-  }).join("");
-}
-
-function setHistoryRow(row, focusToggle = false, revealLeft = false) {
-  const previous = openHistoryRow;
-  openHistoryRow = row;
-  if (previous && previous !== row) {
-    previous.classList.remove("open");
-    previous.querySelector(".history-actions").inert = true;
-    previous.querySelector("[data-movement-toggle]").setAttribute("aria-expanded","false");
-    if (focusToggle) previous.querySelector("[data-movement-toggle]").focus({preventScroll:true});
-  }
-  if (row) {
-    row.classList.toggle("reveal-left",revealLeft);
-    row.classList.add("open");
-    row.querySelector(".history-actions").inert = false;
-    row.querySelector("[data-movement-toggle]").setAttribute("aria-expanded","true");
-  }
-}
-
-function startHistorySwipe(event) {
-  const card = event.target.closest(".history-card");
-  if (!card || historyGesture || !event.isPrimary || event.button !== 0 || event.target.closest("button")) return;
-  const row = card.closest("[data-movement]");
-  const start = openHistoryRow !== row ? 0 : row.classList.contains("reveal-left") ? 112 : -112;
-  historyGesture = {row,start,pointer:event.pointerId,x:event.clientX,y:event.clientY,dragging:false};
-}
-
-function moveHistorySwipe(event) {
-  const gesture = historyGesture;
-  if (!gesture || gesture.pointer !== event.pointerId) return;
-  const {row,dragging} = gesture;
-  const dx = event.clientX - gesture.x;
-  const dy = event.clientY - gesture.y;
-  if (!dragging) {
-    if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
-    if (Math.abs(dx) <= Math.abs(dy)) {
-      historyGesture = null;
-      return;
+// Project visible postings onto the bill list without creating ledger entries.
+// Hidden legs can cancel an internal transfer, but cannot make a cleared bill visible.
+function movementRows(range) {
+  const scoped = !!(movementHistory.category || movementHistory.itemId);
+  const flow = new Map(), rows = [], seen = new Set();
+  const visible = visibleMovements(false);
+  for (const {event,index,bill} of visible) {
+    if (event.at < range.start || event.at >= range.end) continue;
+    if (!bill) {
+      rows.push({kind:"adjustment",at:event.at,id:"movement-" + index,event,index});
+      continue;
     }
-    gesture.dragging = true;
-    row.classList.add("swiping");
-    row.setPointerCapture(event.pointerId);
-    if (openHistoryRow !== row) setHistoryRow(null);
+    if (!seen.has(bill.id)) rows.push(bill);
+    seen.add(bill.id);
+    if (scoped) flow.set(bill.id,(flow.get(bill.id) || 0) + (event.after - event.before));
   }
-  const {start} = gesture;
-  const offset = Math.max(start > 0 ? 0 : -112,Math.min(start < 0 ? 0 : 112,start + dx));
-  if (!start) row.classList.toggle("reveal-left",offset > 0);
-  row.style.setProperty("--swipe",offset + "px");
+  if (scoped) for (const check of record().checks || []) {
+    if (seen.has(check.bookId) && matchesMovementHistory(check)) {
+      flow.set(check.bookId,flow.get(check.bookId) + check.delta);
+    }
+  }
+  return {rows,flow,scoped,hasHistory:visible.length > 0};
 }
 
-function endHistorySwipe(event) {
-  const gesture = historyGesture;
-  if (!gesture || gesture.pointer !== event.pointerId) return;
-  historyGesture = null;
-  const {row,dragging} = gesture;
-  if (!dragging) return;
-  const dx = event.clientX - gesture.x;
-  if (event.type === "pointerup") {
-    if (!gesture.start && Math.abs(dx) > 36) setHistoryRow(row,false,dx > 0);
-    else if (gesture.start && dx * Math.sign(gesture.start) < -36) setHistoryRow(null);
-  }
-  row.classList.remove("swiping");
-  row.style.removeProperty("--swipe");
+function renderMovementHistory() {
+  bookkeeping.renderBills();
 }
 
-function openMovementAction(row, button) {
-  const index = Number(row.dataset.movement);
+function openMovementAction(button,deleting) {
+  const index = Number(button.dataset.movement);
   const event = record().movements[index];
+  if (!event || event.bookId) return notify("动账记录已更新，请重新选择");
+  if (!deleting && isTransferMovement(event)) return notify("请在资产项目页转移资产。");
   const [before,after] = movementAmounts(event);
-  const deleting = button.dataset.movementAction === "delete";
-  const bill = event.bookId && record().cashbook.entries.find(row => row.id === event.bookId);
-  if (bill && !deleting) {
-    setHistoryRow(null);
-    bookkeeping.editBill(bill);
-    return;
-  }
-  movementAction = {index,deleting};
+  movementAction = {index,deleting,snapshot:JSON.stringify(event)};
   el("movement-title").textContent = deleting ? "删除动账记录" : "编辑动账金额";
-  el("movement-context").textContent = [event.categoryName,event.itemName,bookkeeping.movementTitle(event,bill)].filter(Boolean).join(" · ");
+  el("movement-context").textContent = [event.categoryName,event.itemName,bookkeeping.movementTitle(event)].filter(Boolean).join(" · ");
   if (event.legacyOrphan) el("movement-context").textContent += " · 旧账单已缺失，仅调整此动账和余额";
   el("movement-value-field").hidden = deleting;
   el("movement-delete-copy").hidden = !deleting;
-  el("movement-delete-copy").textContent = bill?.repaymentId ? "确认删除整笔还款？将同时删除关联本金、利息和动账，并恢复余额。" : bill ?
-    (bill.to ? "确定删除这笔转账？将同时删除转出、转入记录和月账单中的这笔转账，并还原双方余额。" :
-      "确定删除这笔" + (bill.kind === "income" ? "收入" : "支出") + " " + money(bill.amount) + "？将同步删除月账单中的这笔记录并还原余额。") :
-    isTransferMovement(event) ?
+  el("movement-delete-copy").textContent = isTransferMovement(event) ?
     "确定删除这条转移记录？所记资产和当前余额会保留。" :
     "确定删除这条动账记录并扣回它对余额的影响？";
-  if (bill) el("movement-delete-copy").textContent += bookkeeping.refundDeleteNotice(bill);
   if (deleting) el("movement-delete-copy").textContent += recycleBin.notice;
   el("movement-value").value = ((after - before) / 100).toFixed(2);
   el("movement-error").hidden = true;
@@ -352,6 +287,55 @@ function shiftPosition(positions, category, item, change) {
   position.amount = amount;
 }
 
+function checkMovementLocation(active,event,index) {
+  const {item,category} = event;
+  if (Object.entries(active.positions).some(([id,entries]) => id !== category && entries.some(entry => entry.id === item)) ||
+      active.movements.slice(index + 1).some(entry => entry.item === item && isTransferMovement(entry)) ||
+      active.checks?.some(e => e.item === item && isTransferMovement(e) && comparePosting(e,event) > 0)) {
+    throw Error("这笔记录之后资产已转移。请在资产项目页更正当前金额。");
+  }
+}
+
+// Reverse both deltas independently: a new account can consume unallocated
+// category funds. Replay the joint result with any bills before committing.
+function removeAdjustments(active,rows,touched) {
+  const hidden = new Set(), removed = new Set(), changes = new Map(), ids = new Set();
+  let at = Infinity;
+  for (const {index} of rows) {
+    const event = active.movements[index];
+    if (!event || event.bookId) throw Error("动账记录已更新，请重新选择。");
+    if (isTransferMovement(event)) {
+      hidden.add(event);
+      continue;
+    }
+    const {category,item} = event;
+    if (event.legacyBalance) throw Error("旧版历史余额为负，请在资产明细核对当前金额。");
+    if (!byId[category]) throw Error("原分类已删除，请单独核对这条记录。");
+    if (!touched.has(category)) bookkeeping.checkDraft(active,category);
+    touched.add(category);
+    active.amounts[category] = (active.amounts[category] || 0) + (event.before - event.after);
+    if (item && event.itemAfter !== event.itemBefore) {
+      checkMovementLocation(active,event,index);
+      const change = changes.get(item) || {category,delta:0};
+      change.delta += event.itemBefore - event.itemAfter;
+      changes.set(item,change);
+    }
+    at = Math.min(at,event.at);
+    removed.add(event);
+    ids.add(category);
+  }
+  for (const [item,{category,delta}] of changes) {
+    shiftPosition(active.positions,category,item,delta);
+    if (activePositions(category,active.positions).some(entry => entry.id === item)) ids.add(item);
+  }
+  if (hidden.size) clearVisibleHistory(active,e => hidden.has(e));
+  if (removed.size) {
+    recycleBin.movements(active,[...removed],false);
+    active.movements = active.movements.filter(e => !removed.has(e));
+  }
+  return {at,ids};
+}
+
 function updateMovement(index, delta, deleting) {
   const id = record().movements[index].bookId;
   if (id) {
@@ -381,11 +365,7 @@ function updateMovement(index, delta, deleting) {
   const allocation = sign * Math.min(previousAllocation,Math.max(0,sign * delta));
   const itemChange = item ? delta - previousDelta : 0;
   const categoryChange = delta - allocation - previousCategoryDelta;
-  if (itemChange && (Object.entries(active.positions).some(([id,entries]) => id !== category && entries.some(entry => entry.id === item)) ||
-      active.movements.slice(index + 1).some(entry => entry.item === item && isTransferMovement(entry)) ||
-      active.checks?.some(e => e.item === item && isTransferMovement(e) && comparePosting(e,event) > 0))) {
-    throw Error("这笔记录之后资产已转移。请在资产项目页更正当前金额。");
-  }
+  if (itemChange) checkMovementLocation(active,event,index);
 
   if (deleting) {
     recycleBin.movements(active,[event],false);
@@ -447,6 +427,7 @@ function submitMovementAction(event) {
   const error = el("movement-error");
   try {
     if (delta === null) throw Error("请输入有效的变动金额，最多两位小数。");
+    if (JSON.stringify(record().movements[index]) !== movementAction.snapshot) throw Error("动账记录已更新，请重新选择。");
     const [before,after] = movementAmounts(record().movements[index]);
     if (deleting || delta !== after - before) updateMovement(index,delta,deleting);
   } catch (failure) {
@@ -457,8 +438,8 @@ function submitMovementAction(event) {
   movementAction = null;
   closeDetailOverlay();
   renderMovementHistory();
-  const row = el("history-entries").querySelector('[data-movement="' + index + '"] [data-movement-toggle]');
-  (row ?? el("history-title")).focus({preventScroll:true});
+  const row = el("bill-days").querySelector('[data-movement="' + index + '"]');
+  (row ?? el("bill-heading")).focus({preventScroll:true});
   notify(deleting ? "动账记录已删除" : "动账记录已保存");
 }
 
@@ -495,20 +476,7 @@ async function exportMovementHistory() {
 function bindMovementHistory() {
   el("open-all-history").addEventListener("click",event => openMovementHistory(null,null,event.currentTarget));
   el("detail-history").addEventListener("click",event => openMovementHistory(detailsCategory,null,event.currentTarget));
-  el("history-back").addEventListener("click",backFromMovementHistory);
   el("history-export").addEventListener("click",exportMovementHistory);
   el("movement-form").addEventListener("submit",submitMovementAction);
   el("movement-value").addEventListener("input",() => { el("movement-error").hidden = true; });
-  const list = el("history-entries");
-  list.addEventListener("click",event => {
-    const row = event.target.closest("[data-movement]");
-    const button = event.target.closest("button");
-    if (!row || !button) return;
-    if (button.hasAttribute("data-movement-toggle")) setHistoryRow(openHistoryRow === row ? null : row);
-    else if (button.dataset.movementAction) openMovementAction(row,button);
-  });
-  list.addEventListener("pointerdown",startHistorySwipe);
-  window.addEventListener("pointermove",moveHistorySwipe);
-  window.addEventListener("pointerup",endHistorySwipe);
-  window.addEventListener("pointercancel",endHistorySwipe);
 }

@@ -429,7 +429,7 @@ function openClearDialog(target, trigger) {
   const scope = target === "history" ? movementHistory.scope : byId[detailsCategory].name;
   const messages = {
     funds:["清除分类内所有资金","将「" + scope + "」及下级分类的所有资金归零，包括未分配金额，并放弃范围内未保存的金额修改。已保存的资产项目和原有动账记录会保留。"],
-    history:["清空动账记录","将删除「" + scope + "」当前显示的全部动账记录。月账单和资产余额会保留，" + recycleBin.notice],
+    history:["清空动账记录","将删除「" + scope + "」所有月份的动账记录，包括当前未显示的记录。账单和资产余额会保留。" + recycleBin.notice],
     archive:["清空已删除项目","将永久移除「" + scope + "」及下级分类中已删除的资产项目。其已保存的动账记录仍可从分类历史查看。"]
   };
   el("clear-confirm").textContent = "确认清空";
@@ -491,7 +491,7 @@ function confirmClear() {
   closeDetailOverlay();
   if (target === "history") {
     renderMovementHistory();
-    el("history-title").focus({preventScroll:true});
+    el("bill-heading").focus({preventScroll:true});
   } else {
     renderAssetDetails();
     el("detail-heading").focus({preventScroll:true});
