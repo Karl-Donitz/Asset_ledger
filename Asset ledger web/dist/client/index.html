@@ -374,7 +374,7 @@ h2 { font-size:17px; letter-spacing:.025em }
 .import-options button { min-height:44px }
 .primary:disabled { opacity:.5; cursor:default }
 .dialog-actions { margin-top:13px; display:flex; justify-content:flex-end; gap:7px; flex-wrap:wrap }
-.toast { position:fixed; z-index:9; bottom:calc(74px + max(env(safe-area-inset-bottom, 0px), var(--safe-bottom, 0px))); left:50%; transform:translateX(-50%); max-width:calc(100% - 28px); width:max-content; color:#fff; background:#194436; box-shadow:0 6px 18px #1c4b3a38; border-radius:999px; padding:9px 18px; font-size:13px; font-weight:560 }
+.toast { position:fixed; z-index:20; bottom:calc(74px + max(env(safe-area-inset-bottom, 0px), var(--safe-bottom, 0px))); left:50%; transform:translateX(-50%); max-width:calc(100% - 28px); width:max-content; color:#fff; background:#194436; box-shadow:0 6px 18px #1c4b3a38; border-radius:999px; padding:9px 18px; font-size:13px; font-weight:560 }
 @media (min-width:620px) {
   .overlay { align-items:center }
   .dialog { border-radius:23px }
@@ -1048,6 +1048,7 @@ body[data-page="assets"] .main { padding-bottom:calc(var(--asset-nav-offset, 74p
   #bill-batch-bar .detail-icon { width:38px }
 }
 .bk-month .bk-calendar { background:none; gap:0; display:flex; flex-wrap:wrap; justify-content:center; align-items:center; align-content:center; flex:1; min-width:0; min-height:40px; color:var(--ink); font-size:17px; font-weight:680 }
+.bk-month .bk-calendar.is-range { font-size:clamp(13px,3.8vw,16px); white-space:nowrap }
 #bill-week-dates { width:100%; text-align:center; color:var(--muted); font-size:clamp(11px,3.45vw,13px); font-weight:550; line-height:1.5 }
 .bk-calendar[aria-expanded="true"] { color:var(--green) }
 #bill-picker {
@@ -1065,7 +1066,7 @@ body[data-page="assets"] .main { padding-bottom:calc(var(--asset-nav-offset, 74p
 #bill-picker .dt-month-title:disabled svg { display:none }
 #bill-picker .dt-cal-nav button:disabled { opacity:.35 }
 #bill-picker .text-button { padding:0 4px; min-height:32px; font-size:15px }
-.bill-picker-foot { display:flex; justify-content:flex-end; align-items:center; margin-top:6px; padding:0 4px }
+.bill-picker-foot { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:6px; padding:0 4px }
 .bill-picker-foot[hidden] { display:none }
 .bill-picker-all {
   border:none; border-radius:10px; background:#e7efe9; color:var(--forest);
@@ -1074,11 +1075,49 @@ body[data-page="assets"] .main { padding-bottom:calc(var(--asset-nav-offset, 74p
 }
 .bill-picker-all:active { background:#d7e5db }
 .bill-picker-all[aria-pressed="true"] { background:var(--forest); color:#fff }
+.bill-picker-range-wrap {
+  display:grid; grid-template-rows:0fr; opacity:0;
+  transition:grid-template-rows .26s cubic-bezier(.22,1,.36,1), opacity .2s ease
+}
+.bill-picker-range-wrap[hidden] { display:none }
+.bill-picker-range-wrap[data-open="true"] { grid-template-rows:1fr; opacity:1 }
+.bill-picker-range-wrap[data-open="false"] { pointer-events:none }
+.bill-picker-range-inner { overflow:hidden; min-height:0 }
+.bill-picker-range-rows {
+  display:grid; gap:8px; margin-top:10px; padding:10px 4px 2px; border-top:1px solid var(--line);
+  transform:translateY(-6px); transition:transform .26s cubic-bezier(.22,1,.36,1)
+}
+.bill-picker-range-wrap[data-open="true"] .bill-picker-range-rows { transform:translateY(0) }
+.bill-picker-range-row { display:flex; align-items:center; justify-content:space-between; gap:10px }
+.bill-picker-range-label { font-size:14px; font-weight:600; color:var(--muted); white-space:nowrap }
+.bill-picker-range-row .bk-pill-btn {
+  min-height:34px; padding:6px 13px
+}
+#bill-picker .bk-pill-btn:focus,#bill-picker .bk-pill-btn:focus-visible { outline:none; box-shadow:none }
+#bill-wheels { display:flex; justify-content:center; align-items:stretch; gap:0 }
+#bill-wheels .ios-wheel {
+  flex:none;
+  transition:width .26s cubic-bezier(.22,1,.36,1), margin .26s cubic-bezier(.22,1,.36,1), opacity .2s ease, transform .26s cubic-bezier(.22,1,.36,1)
+}
+#bill-wheel-year { width:112px }
+#bill-wheel-month { width:84px; margin-left:8px }
+#bill-wheel-day { width:0; margin-left:0; opacity:0; transform:translateX(12px) scale(.94); pointer-events:none }
+#bill-wheels.has-day #bill-wheel-year { width:96px }
+#bill-wheels.has-day #bill-wheel-month { width:70px; margin-left:6px }
+#bill-wheels.has-day #bill-wheel-day { width:74px; margin-left:6px; opacity:1; transform:translateX(0) scale(1); pointer-events:auto }
+#bill-wheels.year-only #bill-wheel-year { width:126px; margin:0 }
+#bill-wheels.year-only #bill-wheel-month,#bill-wheels.year-only #bill-wheel-day { display:none }
+@media (max-width:360px) {
+  #bill-wheels.has-day #bill-wheel-year { width:86px }
+  #bill-wheels.has-day #bill-wheel-month { width:62px; margin-left:4px }
+  #bill-wheels.has-day #bill-wheel-day { width:66px; margin-left:4px }
+  #bill-wheels.has-day .ios-wheel-lens-item { font-size:18px }
+}
 .bk-month-group { margin-top:12px }
 .bk-month-group:first-child { margin-top:14px }
 .bk-month-banner {
-  width:100%; display:flex; align-items:center; justify-content:space-between; gap:12px;
-  padding:14px 16px; text-align:left; border-radius:20px; cursor:pointer;
+  width:100%; display:flex; align-items:center; justify-content:space-between; gap:10px;
+  padding:13px 14px; text-align:left; border-radius:20px; cursor:pointer;
   transition:background .15s ease, transform .14s ease;
   -webkit-tap-highlight-color:transparent; -webkit-touch-callout:none;
   -webkit-user-select:none; user-select:none
@@ -1089,17 +1128,45 @@ body[data-page="assets"] .main { padding-bottom:calc(var(--asset-nav-offset, 74p
 }
 .bk-month-banner:active { background:#f7faf7; transform:scale(.992) }
 .bk-month-banner:focus:not(:focus-visible) { outline:none }
-.bk-month-ym { display:inline-flex; align-items:center; gap:7px; flex:none; white-space:nowrap; color:var(--ink) }
-.bk-month-ym strong { font-size:16px; font-weight:700; font-variant-numeric:tabular-nums; letter-spacing:-.01em }
-.bk-month-chevron { display:inline-grid; place-items:center; width:16px; height:16px; color:var(--green); flex:none }
-.bk-month-chevron svg { width:12px; height:12px; transition:transform .2s cubic-bezier(.22,1,.36,1) }
-.bk-month-group.is-open .bk-month-chevron svg { transform:rotate(90deg) }
+.bk-month-ym { display:flex; flex-direction:column; align-items:flex-start; justify-content:center; gap:2px; flex:none; min-width:0; color:var(--ink) }
+.bk-month-ym strong { font-size:15.5px; font-weight:700; line-height:1.25; white-space:nowrap; font-variant-numeric:tabular-nums; letter-spacing:-.02em }
+.bk-month-ym small { font-size:12px; font-weight:500; line-height:1.25; color:var(--muted); font-variant-numeric:tabular-nums }
+.bk-month-chevron {
+  display:inline-grid; place-items:center; width:22px; height:22px; flex:none;
+  border-radius:7px; border:1px solid #cdd8d1; background:#f8fbf9; color:var(--muted);
+  transition:border-color .18s ease, background .18s ease, color .18s ease
+}
+.bk-month-chevron svg { width:10px; height:10px; transition:transform .2s cubic-bezier(.22,1,.36,1) }
+.bk-month-group.is-open .bk-month-chevron { border-color:#b6cdc0; background:#edf5f0; color:var(--forest) }
+.bk-month-group.is-open .bk-month-chevron svg { transform:rotate(180deg) }
 .bk-month-metrics { flex:1; min-width:0; display:flex; flex-direction:column; align-items:flex-end; gap:3px; text-align:right; font-variant-numeric:tabular-nums }
 .bk-month-net { display:flex; align-items:baseline; justify-content:flex-end; flex-wrap:wrap; gap:2px 6px; line-height:1.25 }
 .bk-month-net small { font-size:11.5px; font-weight:500; color:var(--muted) }
 .bk-month-net strong { font-size:17px; font-weight:760; color:var(--forest); letter-spacing:-.02em; overflow-wrap:anywhere }
-.bk-month-flow { display:flex; align-items:baseline; justify-content:flex-end; flex-wrap:wrap; gap:2px 10px; font-size:11.5px; font-weight:500; color:var(--muted); line-height:1.35 }
-.bk-month-flow span { white-space:nowrap }
+.bk-month-flow { display:flex; align-items:baseline; justify-content:flex-end; flex-wrap:wrap; gap:2px 6px; font-size:11.5px; font-weight:500; color:var(--muted); line-height:1.35 }
+.bk-flow-item { white-space:nowrap }
+.bk-flow-out { font-style:normal; color:var(--rust); font-weight:550 }
+.bk-flow-in { font-style:normal; color:var(--green); font-weight:550 }
+.bk-flow-sep { color:#cfd9d3; font-weight:400 }
+@media (max-width:359px) {
+  .bk-month-banner { padding:11px 10px; gap:6px }
+  .bk-month-ym strong { font-size:13.5px; letter-spacing:-.03em }
+  .bk-month-ym small { font-size:11px }
+  .bk-month-net strong { font-size:15.5px }
+  .bk-month-flow { font-size:10.5px; gap:2px 4px }
+  .bk-month-chevron { width:20px; height:20px; border-radius:6px }
+}
+.export-choices { display:grid; gap:9px; margin:12px 0 4px }
+.export-choice {
+  display:flex; align-items:flex-start; gap:10px; padding:11px 13px;
+  border-radius:14px; border:1px solid var(--line); background:#f8faf8; cursor:pointer;
+  transition:background .15s ease, border-color .15s ease
+}
+.export-choice:has(input:checked) { background:#eaf4ee; border-color:var(--green) }
+.export-choice input { flex:none; width:18px; height:18px; margin:2px 0 0; accent-color:var(--green); cursor:pointer }
+.export-choice span { display:grid; gap:2px; min-width:0 }
+.export-choice strong { font-size:14.5px; font-weight:660; color:var(--ink) }
+.export-choice small { font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
 .bk-month-body {
   display:grid; grid-template-rows:0fr; opacity:0;
   transition:grid-template-rows .22s cubic-bezier(.22,1,.36,1), opacity .18s ease
@@ -1109,12 +1176,11 @@ body[data-page="assets"] .main { padding-bottom:calc(var(--asset-nav-offset, 74p
 .bk-month-body-inner { overflow:hidden; min-height:0; padding:0 4px 2px; margin:0 -4px }
 .bk-month-body .bk-day:first-child h3 { margin-top:12px }
 @media (prefers-reduced-motion:reduce) {
-  .bk-month-banner,.bk-month-chevron svg,.bk-month-body { transition:none }
+  .bk-month-banner,.bk-month-chevron svg,.bk-month-body,
+  .bill-picker-range-wrap,.bill-picker-range-rows,#bill-wheels .ios-wheel { transition:none }
 }
 #bill-picker :focus-visible { outline:2px solid var(--green); outline-offset:1px }
 #bill-picker .ios-wheel:focus-visible { outline-offset:-2px; border-radius:10px }
-#bill-picker .year-only { grid-template-columns:minmax(110px,1fr) }
-#bill-picker .year-only .ios-wheel { margin:0 14px }
 #bill-picker .is-week .dt-cal-weekdays,.bill-week { grid-template-columns:1.15fr repeat(7,1fr) }
 #bill-picker .is-week .dt-cal-grid { grid-template-columns:1fr }
 .bill-week {
@@ -2577,9 +2643,25 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
           <div class="ios-wheel-band" aria-hidden="true"></div>
           <div class="ios-wheel" id="bill-wheel-year" role="spinbutton" tabindex="0" aria-label="年份" aria-valuemin="1970" aria-valuemax="9999"></div>
           <div class="ios-wheel" id="bill-wheel-month" role="spinbutton" tabindex="0" aria-label="月份" aria-valuemin="1" aria-valuemax="12"></div>
+          <div class="ios-wheel" id="bill-wheel-day" role="spinbutton" tabindex="-1" aria-label="日期" aria-valuemin="1" aria-valuemax="31" aria-hidden="true"></div>
         </div>
         <div class="bill-picker-foot" id="bill-picker-foot" hidden>
+          <button type="button" class="bill-picker-all" id="bill-picker-range" aria-pressed="false" aria-expanded="false" aria-controls="bill-picker-range-wrap">选择时间段</button>
           <button type="button" class="bill-picker-all" id="bill-picker-all" aria-pressed="false">全部</button>
+        </div>
+        <div class="bill-picker-range-wrap" id="bill-picker-range-wrap" data-open="false" inert hidden>
+          <div class="bill-picker-range-inner">
+            <div class="bill-picker-range-rows">
+              <div class="bill-picker-range-row">
+                <span class="bill-picker-range-label">自：</span>
+                <button type="button" class="bk-pill-btn" id="bill-range-start" aria-pressed="false"></button>
+              </div>
+              <div class="bill-picker-range-row">
+                <span class="bill-picker-range-label">至：</span>
+                <button type="button" class="bk-pill-btn" id="bill-range-end" aria-pressed="false"></button>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -3151,6 +3233,29 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
     </form>
   </section>
 </div>
+<div class="overlay" id="history-export-overlay" hidden>
+  <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="history-export-title" aria-describedby="history-export-context">
+    <div class="dialog-head"><h2 id="history-export-title" tabindex="-1">导出动账记录</h2><button class="close" type="button" id="history-export-close" aria-label="关闭">×</button></div>
+    <p class="section-copy" id="history-export-context"></p>
+    <form id="history-export-form" novalidate>
+      <div class="export-choices" role="radiogroup" aria-label="选择导出范围">
+        <label class="export-choice">
+          <input type="radio" name="history-export-scope" id="history-export-range" value="range" checked>
+          <span><strong>导出当前时间段</strong><small id="history-export-range-meta"></small></span>
+        </label>
+        <label class="export-choice">
+          <input type="radio" name="history-export-scope" id="history-export-all" value="all">
+          <span><strong>导出全部动账</strong><small id="history-export-all-meta"></small></span>
+        </label>
+      </div>
+      <p class="modal-error" id="history-export-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="secondary" id="history-export-cancel">取消</button>
+        <button type="submit" class="primary" id="history-export-submit">导出 CSV</button>
+      </div>
+    </form>
+  </section>
+</div>
 <div class="overlay" id="import-overlay" hidden>
   <section class="import-shell" id="import-shell" role="dialog" aria-modal="true" aria-label="截图导入">
     <div id="import-deck" hidden>
@@ -3246,8 +3351,8 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
 </div>
 <div id="toast" class="toast" role="status" hidden></div>
 
-<script src="./asset-details.js?v=3.2.6"></script>
-<script src="./movement-history.js?v=3.2.6"></script>
+<script src="./asset-details.js?v=3.2.6-range1"></script>
+<script src="./movement-history.js?v=3.2.6-range1"></script>
 <script src="./category-motion.js?v=3.1.8.3"></script>
 <script src="./amount-edits.js?v=3.2.5"></script>
 <script src="./position-transfer.js?v=3.2.5"></script>
@@ -3260,7 +3365,7 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
 <script src="./bill-file.js?v=3.1.7"></script>
 <script src="./bill-match.js?v=3.1.7"></script>
 <script src="./bill-import.js?v=3.2.0"></script>
-<script src="./bookkeeping.js?v=3.2.6"></script>
+<script src="./bookkeeping.js?v=3.2.6-range1"></script>
 <script src="./recycle-bin.js?v=3.2.5"></script>
 <script>
 "use strict";
@@ -3492,22 +3597,31 @@ function buildDemoRecord(now = new Date(),template = "current") {
     };
     borrow(15,huabei,3000,null,"水果");
     borrow(16,card,80000,null,"信用卡消费");
-    borrow(17,finance,500000,P401,"融资买入",template === "current" ? today : prior);
+    borrow(17,finance,500000,P401,"融资买入",["current","3.2.6"].includes(template) ? today : prior);
     borrow(18,loan,80000,P101,"贷款到账");
     repay(19,huabei,2000,0,"部分还款");
     repay(20,card,80000,0,"信用卡结清");
     repay(21,loan,350000,150000,"住房贷款还款");
   }
+  const lastYearNov = new Date(y - 1,10,18,10,20,0,0).getTime();
+  const lastYearDec = new Date(y - 1,11,28,16,40,0,0).getTime();
+  const twoMonthsAgo = new Date(y,m - 2,8,11,15,0,0).getTime();
   const rawEntries = [
     ...debtBills,
     ...(template === "current" ? [
+      {id:demoBillId(27),kind:"income",amount:300000,at:lastYearNov,categoryId:"bonus",account:snap(P101),to:null,note:"季度绩效奖金"},
+      {id:demoBillId(28),kind:"expense",amount:68000,at:lastYearDec,categoryId:"supplies",account:snap(P101),to:null,note:"年末居家采购"},
+      {id:demoBillId(29),kind:"transfer",amount:300000,at:lastYearDec + 600000,account:snap(P102),to:snap(P701),note:"年末增配指数基金"},
+      {id:demoBillId(30),kind:"income",amount:42000,at:twoMonthsAgo,categoryId:"dividend",account:snap(P102),to:null,note:"货基季度收益结转"}
+    ] : []),
+    ...(["current","3.2.6"].includes(template) ? [
       {id:demoBillId(25),kind:"transfer",amount:100000,at:atDaysAgo(0,9,10),account:snap(P401),to:snap(P701),note:"证券内部调仓"},
       {id:demoBillId(26),kind:"transfer",amount:200000,at:atDaysAgo(0,9,20),account:snap(P701),to:snap(P101),note:"证券转回活期"}
     ] : []),
     // A traceable income for all four views, even on a Monday or January 1.
-    ...(["current","3.2.4"].includes(template) ? [{id:demoBillId(24),kind:"income",refundOf:demoBillId(12),amount:2400,
+    ...(["current","3.2.6","3.2.4"].includes(template) ? [{id:demoBillId(24),kind:"income",refundOf:demoBillId(12),amount:2400,
       at:atDaysAgo(1,15,20),categoryId:"meals",account:snap(P101),to:null,note:"#退款#"}] : []),
-    ...(["current","3.2.4","periods"].includes(template) ? [{id:demoBillId(23),kind:"income",amount:1860,at:atDaysAgo(0,8,0),
+    ...(["current","3.2.6","3.2.4","periods"].includes(template) ? [{id:demoBillId(23),kind:"income",amount:1860,at:atDaysAgo(0,8,0),
       categoryId:"dividend",account:snap(P102),to:null,note:"货币基金收益到账"}] : []),
     // Locked plan (ended 3 days ago): 2 weekly transfers
     {id:demoBillId(1),kind:"transfer",amount:80000,at:locked1,planId:PLAN_LOCKED,planSlot:slotOf(locked1),account:snap(P103),to:snap(P901),note:"REITs 阶段配置（定投）"},
@@ -3565,10 +3679,13 @@ function buildDemoRecord(now = new Date(),template = "current") {
   const runPos = new Map([...posMeta.entries()].map(([id,m]) => [id,m.amount]));
   const movementsRev = [];
   const postings = rawEntries.slice();
-  if (template === "current") {
+  if (["current","3.2.6"].includes(template)) {
     const id = demoPosition(501).id;
     postings.push({at:atDaysAgo(0,9,40),adjustment:{id,kind:"import",delta:12340}},
       {at:atDaysAgo(0,10,5),adjustment:{id,kind:"edit",delta:-2200}});
+    if (template === "current") {
+      postings.push({at:twoMonthsAgo + 1800000,adjustment:{id:demoPosition(201).id,kind:"edit",delta:35000}});
+    }
     postings.sort((a,b) => a.at - b.at);
   }
   for (let i = postings.length - 1; i >= 0; i--) {
@@ -3605,7 +3722,7 @@ function buildDemoRecord(now = new Date(),template = "current") {
   // These are already deleted. Derive each independent example's original
   // balances at posting time without adding it to the live account totals.
   const recycleBin = [];
-  if (template === "current") {
+  if (["current","3.2.6"].includes(template)) {
     const loan = demoPosition(1001).id;
     const repaymentId = demoBillId(205);
     const at = n => atDaysAgo(n+1,12,0);
@@ -3881,14 +3998,15 @@ function cleanDemoRecord(source) {
   // 3.2.5 shares the 3.2.4 live template. Compare the complete live ledger
   // separately so upgrades never revive expired or permanently deleted samples.
   const {recycleBin:bin,...live} = demo;
-  if (bin && live.cashbook.entries.length !== 24) return demo;
+  if (bin && ![24,26].includes(live.cashbook.entries.length)) return demo;
   // 数量只用于筛选候选模板。按原创建日重建，完整匹配才可替换。
   const count = demo.cashbook.entries.length;
   const template = count === 14 && !demo.categories.added.length ? "3.1.8.3" :
     count === 22 && demo.positions.cash?.length === 3 ? "3.2.0" :
     count === 22 && demo.positions.cash?.length === 6 ? "3.2.2" :
     count === 23 && demo.positions.cash?.length === 6 ? "periods" :
-    count === 24 && demo.positions.cash?.length === 6 ? "3.2.4" : null;
+    count === 24 && demo.positions.cash?.length === 6 ? "3.2.4" :
+    count === 26 && demo.positions.cash?.length === 6 ? "3.2.6" : null;
   if (template) {
     const anchor = demo.cashbook.entries.find(row => row.id === demoBillId(13));
     // 15 日上午 10 点前后创建的月定投，下次执行月份不同。

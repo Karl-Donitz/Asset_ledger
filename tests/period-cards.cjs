@@ -1346,7 +1346,7 @@ test("借债退款只能抵欠款，退款改单、删除和导入校验不丢�
   });
   assert.match(result.error,/余额将为正/);
   assert.equal(result.untouched,true);
-  assert.deepEqual(result.payment,[-1000,0,-2400,-1000,-1400,"snacks",true,26]);
+  assert.deepEqual(result.payment,[-1000,0,-2400,-1000,-1400,"snacks",true,30]);
   assert.deepEqual(result.rejected,Array(9).fill(true));
   assert.equal(result.restored,true);
 });
@@ -1371,12 +1371,12 @@ test("还款利息退款跟随整组删除，撤销、重做和重载均能复�
     states.push(snapshot());
     return states;
   });
-  assert.deepEqual(checks[0].slice(0,4),[true,true,true,26]);
-  assert.deepEqual(checks[1],[false,false,false,23,checks[0][4]+500000-2400]);
+  assert.deepEqual(checks[0].slice(0,4),[true,true,true,30]);
+  assert.deepEqual(checks[1],[false,false,false,27,checks[0][4]+500000-2400]);
   assert.deepEqual(checks[2],checks[0]);
   assert.deepEqual(checks[3],checks[1]);
   await p.reload();
-  assert.equal(await p.evaluate(()=>record().cashbook.entries.length),23);
+  assert.equal(await p.evaluate(()=>record().cashbook.entries.length),27);
 });
 
 test("周月年账单与定投明细共用快捷删除，取消不改账，单删退款清除标记",async t => {
@@ -1846,12 +1846,19 @@ test("动账无分类小标题、墨绿汇总及月份浮窗全部时间按月�
   assert.equal(await p.locator(".bk-month-banner[aria-expanded='true']").count(),0);
   assert.equal(await p.locator("#bill-days .bk-line").count(),0);
   const firstBannerText = await allGroups.first().locator(".bk-month-banner").innerText();
-  assert.match(firstBannerText,/2026年7月/);
+  assert.equal(await allGroups.first().locator(".bk-month-ym strong").innerText(),"7月");
+  assert.equal(await allGroups.first().locator(".bk-month-ym small").innerText(),"2026");
   assert.match(firstBannerText,/结余/);
   assert.match(firstBannerText,/支出/);
   assert.match(firstBannerText,/收入/);
   const netColor = await allGroups.first().locator(".bk-month-net strong").evaluate(el => getComputedStyle(el).color);
   assert.equal(netColor,"rgb(17, 60, 48)");
+  const flowColors = await allGroups.first().evaluate(group => ({
+    out:getComputedStyle(group.querySelector(".bk-flow-out")).color,
+    in:getComputedStyle(group.querySelector(".bk-flow-in")).color
+  }));
+  assert.equal(flowColors.out,"rgb(169, 66, 47)");
+  assert.equal(flowColors.in,"rgb(38, 115, 82)");
 
   // 展开与收起，以及批量全选只作用于已展开月份
   await allGroups.first().locator(".bk-month-banner").tap();
@@ -1883,32 +1890,201 @@ test("动账无分类小标题、墨绿汇总及月份浮窗全部时间按月�
   assert.equal(await p.locator('[data-month-step="-1"]').isDisabled(),false);
   await p.tap(billBack);
 
-  // 3. 分类动账：无 #history-scope，汇总数字全部墨绿色，按月折叠显示净流入/净流出及流出/流入
+  // 3. 分类动账：无 #history-scope，顶部大字为净流入且全部墨绿色，按月折叠统一显示净流入（净流出为负）及红绿流出/流入标签
   await p.evaluate(() => openMovementHistory("cash",null,null));
   assert.equal(await p.locator("#history-scope").count(),0);
-  const summaryColors = await p.locator("#bill-summary strong").evaluateAll(nodes => nodes.map(n => getComputedStyle(n).color));
-  assert.ok(summaryColors.length === 3 && summaryColors.every(c => c === "rgb(17, 60, 48)"));
+  const summaryMeta = await p.locator("#bill-summary > span").evaluateAll(nodes => nodes.map(n => ({
+    label:n.childNodes[0].textContent,
+    color:getComputedStyle(n.querySelector("strong")).color
+  })));
+  assert.deepEqual(summaryMeta.map(x => x.label),["净流入","流入","流出"]);
+  assert.ok(summaryMeta.every(x => x.color === "rgb(17, 60, 48)"));
   await p.tap("#bill-month");
   await p.tap("#bill-picker-all");
   const scopedGroups = p.locator(".bk-month-group");
   assert.ok(await scopedGroups.count() >= 2);
+  const scopedBannerLabels = await p.locator(".bk-month-net small").allTextContents();
+  assert.ok(scopedBannerLabels.every(label => label === "净流入"));
   const scopedBannerText = await scopedGroups.first().locator(".bk-month-banner").innerText();
-  assert.match(scopedBannerText,/净流[出入]/);
   assert.match(scopedBannerText,/流出/);
   assert.match(scopedBannerText,/流入/);
   // 校验各月流出/流入合计与顶部全部时间汇总一致
   const sumCheck = await p.evaluate(() => {
     const parse = text => Math.round(Number(text.replace(/[^0-9.]/g,"")) * 100);
-    const top = [...el("bill-summary").querySelectorAll("strong")].map(n => parse(n.textContent));
+    const parseSigned = text => (text.includes("−") || text.includes("-") ? -1 : 1) * parse(text);
+    const topNodes = [...el("bill-summary").querySelectorAll("strong")];
+    const topNet = parseSigned(topNodes[0].textContent);
+    const topIn = parse(topNodes[1].textContent);
+    const topOut = parse(topNodes[2].textContent);
     let sumIn = 0, sumOut = 0;
     for (const row of document.querySelectorAll(".bk-month-flow")) {
-      const spans = [...row.querySelectorAll("span")].map(s => parse(s.textContent));
-      sumOut += spans[0];
-      sumIn += spans[1];
+      const items = [...row.querySelectorAll(".bk-flow-item")].map(s => parse(s.textContent));
+      sumOut += items[0];
+      sumIn += items[1];
     }
-    return {topIn:top[0],topOut:top[1],topNet:top[2],sumIn,sumOut,sumNet:Math.abs(sumIn - sumOut)};
+    return {topIn,topOut,topNet,sumIn,sumOut,sumNet:sumIn - sumOut};
   });
   assert.equal(sumCheck.sumIn,sumCheck.topIn);
   assert.equal(sumCheck.sumOut,sumCheck.topOut);
   assert.equal(sumCheck.sumNet,sumCheck.topNet);
+});
+
+test("动账自定义时间段：三滚轮联动、大小月闰年、非法校验、跨年查询与三模式切换",async t => {
+  const p = await openDash(t,360,790);
+  // 1. 月账单浮窗不显示“选择时间段”
+  await p.tap("#book-banner");
+  await p.tap("#bill-month");
+  assert.equal(await p.isVisible("#bill-picker-range"),false);
+  await p.keyboard.press("Escape");
+  await p.tap(billBack);
+
+  // 2. 全部分类动账打开月份浮窗 -> 左下角「选择时间段」与右下角「全部」同行同样式
+  await p.tap('[data-page="assets"]');
+  await p.tap("#open-all-history");
+  await p.tap("#bill-month");
+  assert.equal(await p.isVisible("#bill-picker-range"),true);
+  assert.equal(await p.innerText("#bill-picker-range"),"选择时间段");
+  assert.equal(await p.locator("#bill-wheels.has-day").count(),0);
+
+  // 3. 点击「选择时间段」展开当月首尾日；再点击收起不应用草稿
+  await p.tap("#bill-picker-range");
+  assert.equal(await p.innerText("#bill-range-start"),"2026年07月01日");
+  assert.equal(await p.innerText("#bill-range-end"),"2026年07月31日");
+  assert.equal(await p.locator("#bill-wheels.has-day").count(),0);
+
+  // 4. 点击「自」切三滚轮，校验日期按钮仅淡绿底纹无外框，以及闰年/平年 2 月日期自动收敛
+  await p.tap("#bill-range-start");
+  assert.equal(await p.locator("#bill-wheels.has-day").count(),1);
+  assert.equal(await p.locator("#bill-range-start").getAttribute("aria-pressed"),"true");
+  const pillStyle = await p.locator("#bill-range-start").evaluate(el => {
+    const cs = getComputedStyle(el);
+    return {bg:cs.backgroundColor,shadow:cs.boxShadow};
+  });
+  assert.equal(pillStyle.bg,"rgb(226, 239, 230)");
+  assert.equal(pillStyle.shadow,"none");
+  // 将起始日期设为 2024-01-31 -> 切到 2 月 -> 应自动收敛为 2024-02-29 -> 年份 +1 到 2025 -> 应收敛为 2025-02-28
+  await p.locator("#bill-wheel-year").focus();
+  await p.keyboard.press("ArrowUp");
+  await p.keyboard.press("ArrowUp"); // 2024
+  await p.locator("#bill-wheel-month").focus();
+  for (let i = 0; i < 6; i++) await p.keyboard.press("ArrowUp"); // 1月
+  await p.locator("#bill-wheel-day").focus();
+  await p.keyboard.press("ArrowUp"); // 循环至 31日
+  assert.equal(await p.innerText("#bill-range-start"),"2024年01月31日");
+  await p.locator("#bill-wheel-month").focus();
+  await p.keyboard.press("ArrowDown"); // 2月
+  assert.equal(await p.innerText("#bill-range-start"),"2024年02月29日");
+  await p.locator("#bill-wheel-year").focus();
+  await p.keyboard.press("ArrowDown"); // 2025
+  assert.equal(await p.innerText("#bill-range-start"),"2025年02月28日");
+
+  // 5. 再次点击「选择时间段」收起，恢复年月双滚轮与进入前年月，不改变页面
+  await p.tap("#bill-picker-range");
+  assert.equal(await p.locator("#bill-wheels.has-day").count(),0);
+  assert.equal(await p.innerText("#bill-cal-month-label"),"2026年7月");
+  assert.equal(await p.innerText("#bill-month-label"),"2026 年 7 月");
+
+  // 6. 起始日期晚于结束日期禁止完成并弹胶囊提示
+  await p.tap("#bill-picker-range");
+  await p.tap("#bill-range-start");
+  await p.locator("#bill-wheel-year").focus();
+  await p.keyboard.press("ArrowDown"); // 2027-07-01 > 2026-07-31
+  await p.tap("#bill-picker-done");
+  assert.equal(await p.isVisible("#bill-picker"),true);
+  assert.equal(await p.innerText("#toast"),"起始日期不能晚于结束日期");
+
+  // 7. 跨年时间段查询：2025-11-18 至 2026-07-15，验证按自然月横幅汇总（左上月份/xx月xx日～xx日、左下年份小字、统一字号）、顶部大字为结余、自定义导出选项与回显
+  await p.locator("#bill-wheel-year").focus();
+  await p.keyboard.press("ArrowUp");
+  await p.keyboard.press("ArrowUp"); // 2025
+  await p.locator("#bill-wheel-month").focus();
+  for (let i = 0; i < 4; i++) await p.keyboard.press("ArrowDown"); // 11月
+  await p.locator("#bill-wheel-day").focus();
+  for (let i = 0; i < 17; i++) await p.keyboard.press("ArrowDown"); // 18日
+  await p.tap("#bill-range-end");
+  await p.locator("#bill-wheel-day").focus();
+  for (let i = 0; i < 16; i++) await p.keyboard.press("ArrowUp"); // 15日
+  assert.equal(await p.innerText("#bill-range-start"),"2025年11月18日");
+  assert.equal(await p.innerText("#bill-range-end"),"2026年07月15日");
+  await p.tap("#bill-picker-done");
+  assert.equal(await p.innerText("#bill-month-label"),"2025.11.18 至 2026.7.15");
+  assert.equal(await p.locator('[data-month-step="-1"]').isDisabled(),true);
+  assert.equal(await p.locator('[data-month-step="1"]').isDisabled(),true);
+  assert.deepEqual(
+    await p.locator("#bill-summary > span").evaluateAll(nodes => nodes.map(n => n.childNodes[0].textContent)),
+    ["结余","总支出","总收入"]
+  );
+  const bannerMeta = await p.locator(".bk-month-ym").evaluateAll(nodes => nodes.map(n => ({
+    title:n.querySelector("strong").textContent,
+    year:n.querySelector("small").textContent,
+    fontSize:getComputedStyle(n.querySelector("strong")).fontSize
+  })));
+  assert.deepEqual(bannerMeta.map(x => x.title),[
+    "7月1日～15日",
+    "6月",
+    "5月",
+    "12月",
+    "11月18日～30日"
+  ]);
+  assert.deepEqual(bannerMeta.map(x => x.year),["2026","2026","2026","2025","2025"]);
+  assert.equal(new Set(bannerMeta.map(x => x.fontSize)).size,1);
+  assert.equal(await p.locator(".bk-month-banner[aria-expanded='false']").count(),0);
+  // 自定义时间段模式下点击导出：弹出选项框，默认「导出当前时间段」，可切换「导出全部动账」，保留 14 个 CSV 字段
+  const exported = await p.evaluate(() => {
+    const out = [];
+    const orig = downloadText;
+    window._origDownloadText = orig;
+    downloadText = (content,type,filename) => out.push({content,type,filename});
+    window._exportedCsv = out;
+    return true;
+  });
+  assert.equal(exported,true);
+  await p.tap("#history-export");
+  assert.equal(await p.isVisible("#history-export-overlay"),true);
+  assert.equal(await p.isChecked("#history-export-range"),true);
+  await p.tap("#history-export-submit");
+  assert.equal(await p.isVisible("#history-export-overlay"),false);
+  await p.tap("#history-export");
+  await p.tap("#history-export-all");
+  await p.tap("#history-export-submit");
+  const csvCheck = await p.evaluate(() => {
+    const out = window._exportedCsv;
+    downloadText = window._origDownloadText;
+    const rangeLines = out[0].content.trim().split("\r\n");
+    const allLines = out[1].content.trim().split("\r\n");
+    return {
+      count:out.length,
+      rangeFile:out[0].filename,
+      allFile:out[1].filename,
+      sameHeader:rangeLines[0] === allLines[0],
+      headerCols:rangeLines[0].split(",").length,
+      rangeRows:rangeLines.length - 1,
+      allRows:allLines.length - 1
+    };
+  });
+  assert.equal(csvCheck.count,2);
+  assert.equal(csvCheck.rangeFile,"动账记录-2025.11.18-2026.7.15.csv");
+  assert.equal(csvCheck.allFile,"动账记录.csv");
+  assert.equal(csvCheck.sameHeader,true);
+  assert.equal(csvCheck.headerCols,14);
+  assert.ok(csvCheck.rangeRows > 0 && csvCheck.rangeRows < csvCheck.allRows);
+  // 再次打开回显原起止日期，并验证单日时间段横幅仅示「X月X日」不带波浪号
+  await p.tap("#bill-month");
+  assert.equal(await p.innerText("#bill-range-start"),"2025年11月18日");
+  assert.equal(await p.innerText("#bill-range-end"),"2026年07月15日");
+  await p.locator("#bill-wheel-year").focus();
+  await p.keyboard.press("ArrowDown"); // 2026
+  await p.locator("#bill-wheel-month").focus();
+  for (let i = 0; i < 4; i++) await p.keyboard.press("ArrowUp"); // 7月
+  await p.locator("#bill-wheel-day").focus();
+  for (let i = 0; i < 3; i++) await p.keyboard.press("ArrowUp"); // 15日
+  await p.tap("#bill-picker-done");
+  assert.equal(await p.innerText("#bill-month-label"),"2026.7.15 至 2026.7.15");
+  assert.equal(await p.locator(".bk-month-ym strong").first().innerText(),"7月15日");
+  // 点「全部」清除时间段筛选切到全部按月折叠
+  await p.tap("#bill-month");
+  await p.tap("#bill-picker-all");
+  assert.equal(await p.innerText("#bill-month-label"),"全部");
+  assert.ok(await p.locator(".bk-month-group").count() >= 4);
+  assert.equal(await p.locator(".bk-month-banner[aria-expanded='true']").count(),0);
 });
