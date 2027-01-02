@@ -461,22 +461,100 @@ function movementCsv(entries) {
     rows.join("\r\n") + "\r\n";
 }
 
-async function exportMovementHistory() {
-  const csv = movementCsv(visibleMovements());
+let exportingHistory = false;
+
+function movementsInRange(entries,range) {
+  return entries.filter(({event}) => event.at >= range.start && event.at < range.end);
+}
+
+async function writeMovementCsv(entries,filename) {
+  const csv = movementCsv(entries);
   if (window.ledgerOffline) {
     try {
       await window.ledgerOffline.exportMovements(csv);
       notify("动账记录已导出");
+      return "done";
     } catch (error) {
-      if (error?.name !== "AbortError") notify("导出失败，请重试。");
+      if (error?.name === "AbortError") return "aborted";
+      return "error";
     }
-  } else downloadText(csv,"text/csv;charset=utf-8","动账记录.csv");
+  }
+  downloadText(csv,"text/csv;charset=utf-8",filename);
+  return "done";
+}
+
+function openHistoryExportDialog(range,trigger) {
+  if (detailOverlay) return;
+  const allEntries = visibleMovements();
+  const rangeEntries = movementsInRange(allEntries,range);
+  const scopeLabel = movementHistory?.scope || "全部分类";
+  el("history-export-context").textContent = "当前范围：" + scopeLabel + "（按起止自然日筛选原始动账分录，保留原有 CSV 字段）";
+  el("history-export-range").checked = true;
+  el("history-export-all").checked = false;
+  el("history-export-range-meta").textContent = range.label + " · 共 " + rangeEntries.length + " 条分录";
+  el("history-export-all-meta").textContent = scopeLabel + " · 共 " + allEntries.length + " 条分录";
+  el("history-export-error").hidden = true;
+  detailOverlay = "history-export-overlay";
+  showDialog(detailOverlay,trigger ?? el("history-export"),"history-export-range");
+}
+
+async function exportMovementHistory(event) {
+  if (exportingHistory) return;
+  const range = bookkeeping.historyExportRange();
+  if (range) {
+    openHistoryExportDialog(range,event?.currentTarget);
+    return;
+  }
+  exportingHistory = true;
+  try {
+    const status = await writeMovementCsv(visibleMovements(),"动账记录.csv");
+    if (status === "error") notify("导出失败，请重试。");
+  } finally {
+    exportingHistory = false;
+  }
+}
+
+async function submitHistoryExport(event) {
+  event.preventDefault();
+  if (exportingHistory) return;
+  const error = el("history-export-error");
+  error.hidden = true;
+  const useRange = el("history-export-range").checked;
+  const allEntries = visibleMovements();
+  const range = bookkeeping.historyExportRange();
+  const chosen = useRange && range ? movementsInRange(allEntries,range) : allEntries;
+  if (!chosen.length) {
+    error.textContent = useRange && range ?
+      "当前时间段没有可导出的动账记录，可改选「导出全部动账」。" :
+      "当前范围内没有可导出的动账记录。";
+    error.hidden = false;
+    return;
+  }
+  const filename = useRange && range ? "动账记录-" + range.fileTag + ".csv" : "动账记录.csv";
+  exportingHistory = true;
+  el("history-export-submit").disabled = true;
+  try {
+    const status = await writeMovementCsv(chosen,filename);
+    if (status === "error") {
+      if (detailOverlay === "history-export-overlay") {
+        error.textContent = "导出失败，请重试。";
+        error.hidden = false;
+      } else notify("导出失败，请重试。");
+      return;
+    }
+    if (detailOverlay === "history-export-overlay") closeDetailOverlay();
+  } finally {
+    exportingHistory = false;
+    el("history-export-submit").disabled = false;
+  }
 }
 
 function bindMovementHistory() {
   el("open-all-history").addEventListener("click",event => openMovementHistory(null,null,event.currentTarget));
   el("detail-history").addEventListener("click",event => openMovementHistory(detailsCategory,null,event.currentTarget));
   el("history-export").addEventListener("click",exportMovementHistory);
+  el("history-export-form").addEventListener("submit",submitHistoryExport);
+  el("history-export-form").addEventListener("change",() => { el("history-export-error").hidden = true; });
   el("movement-form").addEventListener("submit",submitMovementAction);
   el("movement-value").addEventListener("input",() => { el("movement-error").hidden = true; });
 }

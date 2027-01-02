@@ -860,7 +860,7 @@ test("从 3.1.8.3 升级原样示例，保留用户修改，切账本不丢 3.2.
     for (const key of ["positions","amounts","categories","cashbook","movements"]) {
       assert.deepEqual(saved.personal[key],personal[key],key);
     }
-    assert.equal(saved.demo.cashbook.entries.length,custom ? 14 : 26);
+    assert.equal(saved.demo.cashbook.entries.length,custom ? 14 : 30);
     assert.equal(saved.demo.positions.liability?.length || 0,custom ? 0 : 1);
     assert.equal(saved.demo.positions.cash.length,custom ? 3 : 6);
     if (custom) assert.equal(saved.demo.positions.cash[0].name,"我的活期");
@@ -888,13 +888,13 @@ for (const [version,revision,cashCount] of [
     const loaded = await p.evaluate(() => copy(state));
     assert.equal(loaded.mode,"demo");
     assert.deepEqual(loaded.personal,input.personal);
-    assert.equal(loaded.demo.cashbook.entries.length,field === "none" ? 26 : 22);
+    assert.equal(loaded.demo.cashbook.entries.length,field === "none" ? 30 : 22);
     assert.deepEqual(loaded.demo.positions.liability,input.demo.positions.liability);
     assert.deepEqual(loaded.demo.amounts,input.demo.amounts);
     if (field !== "none") assert.deepEqual(loaded.demo,input.demo);
     else {
       assert.equal(loaded.demo.positions.cash.length,6);
-      assert.equal(loaded.demo.movements.length,44);
+      assert.equal(loaded.demo.movements.length,50);
       assert.deepEqual(loaded.demo.positions.cash.slice(3).map(r => r.name),["招商银行储蓄卡","支付宝余额","手头备用现金"]);
     }
   }
@@ -1238,7 +1238,7 @@ test("回收站从 3.2.4 升级只补原样示例，保留个人账本和已修�
     assert.equal(recycleBin?.length || 0,changed ? 0 : 6);
     if (changed) assert.deepEqual(prior,saved.demo);
     else {
-      assert.equal(prior.cashbook.entries.length,26);
+      assert.equal(prior.cashbook.entries.length,30);
       assert.deepEqual(prior.positions,saved.demo.positions);
       assert.deepEqual(prior.amounts,saved.demo.amounts);
     }
@@ -1479,16 +1479,16 @@ for (const mobile of [false,true]) test((mobile ? "Android 资源" : "网页") +
     const cleared = snapshot("reserve");
     return {all,bank,debt,securities,reserve,csi,stock,cleared};
   });
-  assert.deepEqual(data.bank.totals,["流入¥10,000.00","流出¥7,000.00","净流入¥3,000.00"]);
-  assert.deepEqual(data.debt.totals,["流入¥2,000.00","流出¥3,000.00","净流出¥1,000.00"]);
-  assert.deepEqual(data.all.totals,["总支出¥2,000.00","总收入¥8,000.00","结余¥6,000.00"]);
+  assert.deepEqual(data.bank.totals,["净流入¥3,000.00","流入¥10,000.00","流出¥7,000.00"]);
+  assert.deepEqual(data.debt.totals,["净流入−¥1,000.00","流入¥2,000.00","流出¥3,000.00"]);
+  assert.deepEqual(data.all.totals,["结余¥6,000.00","总支出¥2,000.00","总收入¥8,000.00"]);
   assert.equal(data.all.list.length,9);
-  assert.deepEqual(data.securities.totals,["流入¥6,000.00","流出¥2,000.00","净流入¥4,000.00"]);
-  assert.deepEqual(data.reserve.totals,["流入¥1,000.00","流出¥0.00","净流入¥1,000.00"]);
+  assert.deepEqual(data.securities.totals,["净流入¥4,000.00","流入¥6,000.00","流出¥2,000.00"]);
+  assert.deepEqual(data.reserve.totals,["净流入¥1,000.00","流入¥1,000.00","流出¥0.00"]);
   assert.deepEqual(data.cleared,data.reserve);
-  assert.deepEqual(data.csi.totals,["流入¥1,000.00","流出¥1,000.00","净流入¥0.00"]);
+  assert.deepEqual(data.csi.totals,["净流入¥0.00","流入¥1,000.00","流出¥1,000.00"]);
   assert.deepEqual(data.csi.list,["−¥1,000.00","+¥1,000.00"]);
-  assert.deepEqual(data.stock.totals,["流入¥6,000.00","流出¥3,000.00","净流入¥3,000.00"]);
+  assert.deepEqual(data.stock.totals,["净流入¥3,000.00","流入¥6,000.00","流出¥3,000.00"]);
 });
 
 test("统一动账混合批量删除、失败回滚、回收站还原及原记录编辑",async t => {
@@ -1540,19 +1540,23 @@ test("统一动账混合批量删除、失败回滚、回收站还原及原记�
     removed:[3,6,3500],balances:true,positions:true});
 });
 
-test("统一动账升级 3.2.5 示例保留回收站与自定义内容，不补回永久删除记录",async t => {
+test("统一动账升级 3.2.5 与 3.2.6 示例保留回收站与自定义内容，不补回永久删除记录",async t => {
   const p = await ledger(t);
   assert.deepEqual(await p.evaluate(()=>{
-    const old = buildDemoRecord(new Date(),"3.2.4");
-    old.recycleBin = copy(record().recycleBin.slice(1));
-    const result = cleanDemoRecord(old);
-    old.recycleBin = [];
-    const empty = cleanDemoRecord(old);
-    old.cashbook.entries[0].note = "手改备注";
-    const custom = cleanDemoRecord(old);
-    return [result.cashbook.entries.length,result.movements.length,result.recycleBin.length,
-      empty.recycleBin.length,custom.cashbook.entries.length,custom.cashbook.entries[0].note];
-  }),[26,44,5,0,24,"手改备注"]);
+    const out = [];
+    for (const ver of ["3.2.4","3.2.6"]) {
+      const old = buildDemoRecord(new Date(),ver);
+      old.recycleBin = copy(record().recycleBin.slice(1));
+      const result = cleanDemoRecord(old);
+      old.recycleBin = [];
+      const empty = cleanDemoRecord(old);
+      old.cashbook.entries[0].note = "手改备注";
+      const custom = cleanDemoRecord(old);
+      out.push([result.cashbook.entries.length,result.movements.length,result.recycleBin.length,
+        empty.recycleBin.length,custom.cashbook.entries.length,custom.cashbook.entries[0].note]);
+    }
+    return out;
+  }),[[30,50,5,0,24,"手改备注"],[30,50,5,0,26,"手改备注"]]);
 });
 
 test("统一动账示例估值不计资金流，插入更早记录不会把勾选转移至其他调整",async t=>{
@@ -1571,5 +1575,5 @@ test("统一动账示例估值不计资金流，插入更早记录不会把勾�
     renderMovementHistory();
     return [totals,lines().length,el("bill-batch-count").textContent,el("bill-batch-delete").disabled];
   });
-  assert.deepEqual(data,[["流入¥0.00","流出¥0.00","净流入¥0.00"],2,"已选 0 笔",true]);
+  assert.deepEqual(data,[["净流入¥0.00","流入¥0.00","流出¥0.00"],2,"已选 0 笔",true]);
 });

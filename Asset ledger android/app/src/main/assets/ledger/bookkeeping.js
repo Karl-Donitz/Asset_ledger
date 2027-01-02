@@ -1259,9 +1259,17 @@ const bookkeeping = (() => {
   let filterKind, origin, previous, kind, category, from, to, picking;
   let refundOf = null, pendingDelete = null;
   let billPeriod = "month", billAnchor = null;
-  let historyAll = false;
+  let historyMode = "month", historyRange = null;
   const historyExpandedMonths = new Set();
-  const isHistoryAll = () => page === "history" && historyAll;
+  const historyCollapsedRangeMonths = new Set();
+  const isHistoryAll = () => page === "history" && historyMode === "all";
+  const isHistoryRange = () => page === "history" && historyMode === "range" && !!historyRange;
+  const isHistoryGrouped = () => isHistoryAll() || isHistoryRange();
+  const isHistoryMonthOpen = key => isHistoryRange() ? !historyCollapsedRangeMonths.has(key) : historyExpandedMonths.has(key);
+  const daysInMonth = (y,m) => new Date(y,m + 1,0).getDate();
+  const compareYmd = (a,b) => (a.y - b.y) || (a.m - b.m) || (a.d - b.d);
+  const formatRangePill = dt => dt.y + "年" + pad2(dt.m + 1) + "月" + pad2(dt.d) + "日";
+  const formatRangeDot = dt => dt.y + "." + (dt.m + 1) + "." + dt.d;
   const billNames = {day:"日",week:"周",month:"月",year:"年"};
   const periodOrder = ["day","week","year"];
   let activePeriod = "day";
@@ -1287,7 +1295,14 @@ const bookkeeping = (() => {
   function selectBillDate(date) {
     billAnchor = containsTime(periodRange(billPeriod,date),Date.now()) ? null : date;
   }
-  const selectedRange = () => isHistoryAll() ? {start:-Infinity,end:Infinity,all:true} : periodRange(billPeriod,billAnchor || new Date());
+  const selectedRange = () => {
+    if (isHistoryAll()) return {start:-Infinity,end:Infinity,all:true};
+    if (isHistoryRange()) {
+      const {start:s,end:e} = historyRange;
+      return {start:+new Date(s.y,s.m,s.d,0,0,0,0),end:+new Date(e.y,e.m,e.d + 1,0,0,0,0),custom:true,from:s,to:e};
+    }
+    return periodRange(billPeriod,billAnchor || new Date());
+  };
   function stepDate(range,step) {
     // The first day or the last instant of the adjacent interval also
     // handles January 31, leap days and years whose first week starts in December.
@@ -1330,10 +1345,10 @@ const bookkeeping = (() => {
     totals.net = totals.income - totals.expense;
     return totals;
   }
-  function summary(container,rows,flow) {
+  function summary(container,rows,flow,isHistory = false) {
     const {income,expense,net} = computeFlowTotals(rows,flow);
-    const fields = flow ? [["流入",income],["流出",expense],
-      [net < 0 ? "净流出" : "净流入",Math.abs(net)]] :
+    const fields = flow ? [["净流入",net],["流入",income],["流出",expense]] :
+      isHistory ? [["结余",net],["总支出",expense],["总收入",income]] :
       [["总支出",expense],["总收入",income],["结余",net]];
     container.innerHTML = fields.map(([label,value]) =>
       '<span>' + label + '<strong>' +
@@ -1701,17 +1716,22 @@ const bookkeeping = (() => {
   function showList(target,period) {
     billPeriod = period;
     billAnchor = null;
-    historyAll = false;
+    historyMode = "month";
+    historyRange = null;
     historyExpandedMonths.clear();
+    historyCollapsedRangeMonths.clear();
     filterKind = "";
     showPage(target);
     renderBills();
   }
   function renderBillDates(range) {
-    if (range.all) {
+    el("bill-month").classList.toggle("is-range",Boolean(range.custom));
+    if (range.all || range.custom) {
       el("bill-heading").textContent = "动账记录";
-      el("bill-empty").querySelector("p").textContent = "还没有符合条件的记录";
-      el("bill-month-label").textContent = "全部";
+      el("bill-empty").querySelector("p").textContent = range.custom ?
+        "该时间段内还没有符合条件的记录" : "还没有符合条件的记录";
+      el("bill-month-label").textContent = range.custom ?
+        formatRangeDot(range.from) + " 至 " + formatRangeDot(range.to) : "全部";
       const weekDates = el("bill-week-dates");
       weekDates.hidden = true;
       weekDates.textContent = "";
@@ -1960,7 +1980,7 @@ const bookkeeping = (() => {
   }
 
   const onListPage = () => page === "bills" || page === "history";
-  function renderDaySections(rowsList,indexes,totals,history,showDcaPill,prefixDate) {
+  function renderDaySections(rowsList,indexes,totals,history,showDcaPill,dateMode) {
     const dates = new Map();
     for (const row of rowsList) {
       const key = local(new Date(row.at)).slice(0,10);
@@ -1971,7 +1991,8 @@ const bookkeeping = (() => {
     let firstDay = true;
     for (const [day,items] of dates) {
       const date = new Date(day + "T12:00");
-      const prefix = prefixDate ? (date.getMonth() + 1) + " 月 " : "";
+      const prefix = dateMode === "ymd" ? date.getFullYear() + " 年 " + (date.getMonth() + 1) + " 月 " :
+        dateMode === "md" ? (date.getMonth() + 1) + " 月 " : "";
       const dayTitle = prefix + date.getDate() + ' 日　周' + "日一二三四五六"[date.getDay()];
       const head = firstDay && showDcaPill ?
         '<div class="bk-day-head"><h3>' + dayTitle + '</h3><button type="button" class="bk-dca-pill" data-open-dca-plans>' +
@@ -1992,15 +2013,35 @@ const bookkeeping = (() => {
     return {html,count:dates.size};
   }
   let historyMonthCache = null;
+  function historyMonthTitleHtml(key,range) {
+    const [yyStr,mmStr] = key.split("-");
+    const yy = Number(yyStr), mm = Number(mmStr) - 1;
+    let top = (mm + 1) + "月";
+    if (range?.custom) {
+      const last = daysInMonth(yy,mm);
+      const sDay = yy === range.from.y && mm === range.from.m ? range.from.d : 1;
+      const eDay = yy === range.to.y && mm === range.to.m ? range.to.d : last;
+      if (sDay !== 1 || eDay !== last) {
+        top = sDay === eDay ? (mm + 1) + "月" + sDay + "日" :
+          (mm + 1) + "月" + sDay + "日～" + eDay + "日";
+      }
+    }
+    return '<strong>' + top + '</strong><small>' + yy + '</small>';
+  }
   function toggleHistoryMonth(monthKey,button) {
-    if (!isHistoryAll() || !monthKey) return;
+    if (!isHistoryGrouped() || !monthKey) return;
     const group = button.closest(".bk-month-group");
     const body = group?.querySelector(".bk-month-body");
     const inner = body?.querySelector(".bk-month-body-inner");
     const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
-    const opening = !historyExpandedMonths.has(monthKey);
-    if (opening) historyExpandedMonths.add(monthKey);
-    else historyExpandedMonths.delete(monthKey);
+    const opening = !isHistoryMonthOpen(monthKey);
+    if (isHistoryRange()) {
+      if (opening) historyCollapsedRangeMonths.delete(monthKey);
+      else historyCollapsedRangeMonths.add(monthKey);
+    } else {
+      if (opening) historyExpandedMonths.add(monthKey);
+      else historyExpandedMonths.delete(monthKey);
+    }
     if (reduced || !group || !body || !inner || !historyMonthCache?.months.has(monthKey)) {
       renderBills();
       return;
@@ -2010,7 +2051,7 @@ const bookkeeping = (() => {
     button.setAttribute("aria-expanded",String(opening));
     if (opening) {
       const {months,indexes,totals,history} = historyMonthCache;
-      inner.innerHTML = renderDaySections(months.get(monthKey),indexes,totals,history,false,false).html;
+      inner.innerHTML = renderDaySections(months.get(monthKey),indexes,totals,history,false,"day").html;
       body.hidden = false;
       void body.offsetHeight;
       group.classList.add("is-open");
@@ -2022,7 +2063,7 @@ const bookkeeping = (() => {
         updateBillBar();
       }
       const finish = () => {
-        if (!body.isConnected || body.dataset.animToken !== token || historyExpandedMonths.has(monthKey)) return;
+        if (!body.isConnected || body.dataset.animToken !== token || isHistoryMonthOpen(monthKey)) return;
         body.hidden = true;
         inner.innerHTML = "";
         if (billSelection) syncBillBatch(false);
@@ -2045,9 +2086,14 @@ const bookkeeping = (() => {
       el(id).hidden = !history;
       el(id).disabled = !history?.hasHistory || !!billSelection;
     }
+    if (history) {
+      const exportLabel = range.custom ? "导出动账记录" : "导出所有月份的动账记录";
+      el("history-export").setAttribute("aria-label",exportLabel);
+      el("history-export").title = exportLabel;
+    }
     el("bill-filters").querySelector('[data-filter-kind="adjustment"]').hidden = !history;
     renderBillDates(range);
-    summary(el("bill-summary"),rows,history?.scoped ? history.flow : null);
+    summary(el("bill-summary"),rows,history?.scoped ? history.flow : null,!!history);
     el("bill-filters").querySelectorAll("button").forEach(button =>
       button.setAttribute("aria-pressed",button.dataset.filterKind === filterKind));
     const totals = refundTotals();
@@ -2056,7 +2102,7 @@ const bookkeeping = (() => {
     let html = "";
     let visibleCount = 0;
     historyMonthCache = null;
-    if (isHistoryAll()) {
+    if (isHistoryGrouped()) {
       const monthAll = new Map();
       const monthFiltered = new Map();
       for (const row of sorted) {
@@ -2069,29 +2115,28 @@ const bookkeeping = (() => {
         }
       }
       visibleCount = monthFiltered.size;
-      for (const key of [...historyExpandedMonths]) {
-        if (!monthFiltered.has(key)) historyExpandedMonths.delete(key);
+      const trackSet = isHistoryRange() ? historyCollapsedRangeMonths : historyExpandedMonths;
+      for (const key of [...trackSet]) {
+        if (!monthFiltered.has(key)) trackSet.delete(key);
       }
       historyMonthCache = {months:monthFiltered,indexes,totals,history};
       for (const [key,items] of monthFiltered) {
-        const [yy,mm] = key.split("-");
-        const monthLabel = Number(yy) + "年" + Number(mm) + "月";
         const stats = computeFlowTotals(monthAll.get(key),history.scoped ? history.flow : null);
-        const expanded = historyExpandedMonths.has(key);
-        const netLabel = history.scoped ? (stats.net < 0 ? "净流出" : "净流入") : "结余";
-        const netValue = history.scoped ? money(Math.abs(stats.net)) :
-          (stats.net < 0 ? signedMoney(stats.net) : money(stats.net));
+        const expanded = isHistoryMonthOpen(key);
+        const netLabel = history.scoped ? "净流入" : "结余";
+        const netValue = stats.net < 0 ? signedMoney(stats.net) : money(stats.net);
         const outLabel = history.scoped ? "流出" : "支出";
         const inLabel = history.scoped ? "流入" : "收入";
         const bodyId = "history-month-" + key;
-        const innerHtml = expanded ? renderDaySections(items,indexes,totals,history,false,false).html : "";
+        const innerHtml = expanded ? renderDaySections(items,indexes,totals,history,false,"day").html : "";
         html += '<section class="bk-month-group' + (expanded ? ' is-open' : '') + '" data-history-month="' + key + '">' +
           '<button type="button" class="card bk-month-banner" data-month-toggle="' + key + '" aria-expanded="' + expanded + '" aria-controls="' + bodyId + '">' +
-            '<span class="bk-month-ym"><span class="bk-month-chevron" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="M4 2.5L8 6l-4 3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><strong>' + monthLabel + '</strong></span>' +
+            '<span class="bk-month-ym">' + historyMonthTitleHtml(key,range) + '</span>' +
             '<span class="bk-month-metrics">' +
               '<span class="bk-month-net"><small>' + netLabel + '</small><strong>' + netValue + '</strong></span>' +
-              '<span class="bk-month-flow"><span>' + outLabel + ' ' + money(stats.expense) + '</span><span>' + inLabel + ' ' + money(stats.income) + '</span></span>' +
+              '<span class="bk-month-flow"><span class="bk-flow-item"><em class="bk-flow-out">' + outLabel + '</em> ' + money(stats.expense) + '</span><span class="bk-flow-sep" aria-hidden="true">|</span><span class="bk-flow-item"><em class="bk-flow-in">' + inLabel + '</em> ' + money(stats.income) + '</span></span>' +
             '</span>' +
+            '<span class="bk-month-chevron" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="M2.8 4.2h6.4L6 8.2Z" fill="currentColor" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg></span>' +
           '</button>' +
           '<div class="bk-month-body" id="' + bodyId + '"' + (expanded ? '' : ' hidden') + '>' +
             '<div class="bk-month-body-inner">' + innerHtml + '</div>' +
@@ -2100,7 +2145,8 @@ const bookkeeping = (() => {
       }
     } else {
       const filtered = filterKind ? sorted.filter(row => row.kind === filterKind) : sorted;
-      const rendered = renderDaySections(filtered,indexes,totals,history,!history,billPeriod === "year" || billPeriod === "week");
+      const dateMode = billPeriod === "year" || billPeriod === "week" ? "md" : "day";
+      const rendered = renderDaySections(filtered,indexes,totals,history,!history,dateMode);
       html = rendered.html;
       visibleCount = rendered.count;
     }
@@ -4118,7 +4164,7 @@ const bookkeeping = (() => {
     bindBillBatch();
     const refreshBillCalendar = bindBillPicker();
     document.querySelectorAll("[data-month-step]").forEach(button => button.onclick = () => {
-      if (isHistoryAll()) return;
+      if (isHistoryAll() || isHistoryRange()) return;
       const date = stepDate(selectedRange(),Number(button.dataset.monthStep));
       if (supportedDate(date)) selectBillDate(date);
       renderBills();
@@ -5358,37 +5404,158 @@ const bookkeeping = (() => {
   let closeBillPicker;
   function bindBillPicker() {
     const trigger = el("bill-month"), panel = el("bill-picker"), calendar = el("bill-calendar");
-    const wheels = el("bill-wheels"), yearCol = el("bill-wheel-year"), monthCol = el("bill-wheel-month");
+    const wheels = el("bill-wheels"), yearCol = el("bill-wheel-year"), monthCol = el("bill-wheel-month"), dayCol = el("bill-wheel-day");
     const title = el("bill-cal-month-btn"), done = el("bill-picker-done");
-    const foot = el("bill-picker-foot"), allBtn = el("bill-picker-all");
+    const foot = el("bill-picker-foot"), rangeBtn = el("bill-picker-range"), allBtn = el("bill-picker-all");
+    const rangeWrap = el("bill-picker-range-wrap"), startBtn = el("bill-range-start"), endBtn = el("bill-range-end");
     const prev = el("bill-cal-prev"), next = el("bill-cal-next");
-    let year, month, yearWheel, monthWheel;
+    let year, month, day = 1, dayCount = 0;
+    let yearWheel, monthWheel, dayWheel;
+    let pickerRangeOpen = false, pickerRangeField = null;
+    let draftStart = null, draftEnd = null, savedMonthBeforeRange = null;
+    let rangeHideTimer = 0;
     const withCalendar = () => billPeriod === "day" || billPeriod === "week";
+    const activeDraft = () => pickerRangeField === "start" ? draftStart : pickerRangeField === "end" ? draftEnd : null;
 
+    function syncDayWheel(y,m,d) {
+      const count = daysInMonth(y,m);
+      const clamped = Math.max(1,Math.min(count,d));
+      day = clamped;
+      if (dayCol) {
+        dayCol.setAttribute("aria-valuemax",String(count));
+        dayCol.setAttribute("aria-valuenow",String(clamped));
+      }
+      if (!dayWheel) return clamped;
+      if (count !== dayCount) {
+        dayCount = count;
+        dayWheel.setItems(Array.from({length:count},(_,i) => ({value:i + 1,label:(i + 1) + "日"})),clamped);
+      } else {
+        dayWheel.setValue(clamped);
+      }
+      return clamped;
+    }
+    function updateRangeUI() {
+      if (rangeBtn) {
+        rangeBtn.setAttribute("aria-pressed",String(pickerRangeOpen));
+        rangeBtn.setAttribute("aria-expanded",String(pickerRangeOpen));
+      }
+      if (allBtn) {
+        allBtn.setAttribute("aria-pressed",String(isHistoryAll() && !pickerRangeOpen));
+      }
+      if (draftStart && startBtn) {
+        startBtn.textContent = formatRangePill(draftStart);
+        const active = pickerRangeOpen && pickerRangeField === "start";
+        startBtn.classList.toggle("active",active);
+        startBtn.setAttribute("aria-pressed",String(active));
+      }
+      if (draftEnd && endBtn) {
+        endBtn.textContent = formatRangePill(draftEnd);
+        const active = pickerRangeOpen && pickerRangeField === "end";
+        endBtn.classList.toggle("active",active);
+        endBtn.setAttribute("aria-pressed",String(active));
+      }
+      const showDay = page === "history" && pickerRangeOpen && !!pickerRangeField;
+      wheels.classList.toggle("has-day",showDay);
+      if (dayCol) {
+        dayCol.tabIndex = showDay ? 0 : -1;
+        dayCol.setAttribute("aria-hidden",String(!showDay));
+      }
+    }
+    function setRangeOpen(open,instant = false) {
+      clearTimeout(rangeHideTimer);
+      if (!rangeWrap) return;
+      if (open) {
+        rangeWrap.hidden = false;
+        rangeWrap.inert = false;
+        if (instant) {
+          rangeWrap.dataset.open = "true";
+        } else {
+          rangeWrap.dataset.open = "false";
+          void rangeWrap.offsetHeight;
+          rangeWrap.dataset.open = "true";
+          setTimeout(() => {
+            if (pickerRangeOpen && !panel.hidden && panel.scrollHeight > panel.clientHeight) {
+              panel.scrollTop = panel.scrollHeight;
+            }
+          },270);
+        }
+      } else {
+        rangeWrap.dataset.open = "false";
+        rangeWrap.inert = true;
+        const reduced = instant || window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+        if (reduced) rangeWrap.hidden = true;
+        else rangeHideTimer = setTimeout(() => {
+          if (rangeWrap.dataset.open === "false") rangeWrap.hidden = true;
+        },270);
+      }
+    }
     function updateTitle() {
+      if (page === "history" && pickerRangeOpen && pickerRangeField) {
+        const cur = activeDraft();
+        el("bill-cal-month-label").textContent = cur ? formatRangePill(cur) : year + "年" + (month + 1) + "月";
+        yearCol.setAttribute("aria-valuenow",year);
+        monthCol.setAttribute("aria-valuenow",month + 1);
+        if (dayCol) dayCol.setAttribute("aria-valuenow",day);
+        return;
+      }
       el("bill-cal-month-label").textContent = year + "年" + (billPeriod === "year" ? "" : (month + 1) + "月");
       yearCol.setAttribute("aria-valuenow",year);
       monthCol.setAttribute("aria-valuenow",month + 1);
     }
+    function onYearOrMonthChange() {
+      if (page === "history" && pickerRangeOpen && pickerRangeField) {
+        dayWheel?.settle();
+        const target = activeDraft();
+        if (target) {
+          target.y = year;
+          target.m = month;
+          target.d = syncDayWheel(year,month,target.d);
+          updateRangeUI();
+        }
+      } else if (page === "history" && pickerRangeOpen && !pickerRangeField && draftStart && draftEnd) {
+        draftStart = {y:year,m:month,d:1};
+        draftEnd = {y:year,m:month,d:daysInMonth(year,month)};
+        updateRangeUI();
+      }
+      updateTitle();
+    }
     function prepareWheels() {
       if (!yearWheel) {
-        yearWheel = createIosWheel(yearCol,i => { year = 1970 + i; updateTitle(); });
-        monthWheel = createIosWheel(monthCol,i => { month = i; updateTitle(); },{loop:true});
+        yearWheel = createIosWheel(yearCol,i => { year = 1970 + i; onYearOrMonthChange(); });
+        monthWheel = createIosWheel(monthCol,i => { month = i; onYearOrMonthChange(); },{loop:true});
+        if (dayCol) {
+          dayWheel = createIosWheel(dayCol,i => {
+            day = i + 1;
+            if (page === "history" && pickerRangeOpen && pickerRangeField) {
+              const target = activeDraft();
+              if (target) {
+                target.d = day;
+                updateRangeUI();
+              }
+            }
+            updateTitle();
+          },{loop:true});
+        }
         yearWheel.setItems(Array.from({length:9999 - 1970 + 1},(_,i) =>
           ({value:1970 + i,label:(1970 + i) + "年"})),year);
         monthWheel.setItems(dtMonths,month);
+        dayCount = 0;
+        syncDayWheel(year,month,day);
       } else {
         yearWheel.setValue(year);
         monthWheel.setValue(month);
+        syncDayWheel(year,month,day);
       }
     }
     function settleWheels() {
       if (wheels.hidden) return;
-      yearWheel.settle();
-      monthWheel.settle();
+      yearWheel?.settle();
+      monthWheel?.settle();
+      if (wheels.classList.contains("has-day")) dayWheel?.settle();
     }
     function draw(showWheels) {
       const week = billPeriod === "week";
+      const isHist = page === "history";
       title.disabled = !withCalendar();
       title.classList.toggle("open",showWheels);
       title.setAttribute("aria-expanded",String(showWheels));
@@ -5397,9 +5564,14 @@ const bookkeeping = (() => {
       calendar.hidden = showWheels;
       wheels.hidden = !showWheels;
       monthCol.hidden = billPeriod === "year";
+      if (dayCol) dayCol.hidden = !isHist || billPeriod === "year";
       wheels.classList.toggle("year-only",monthCol.hidden);
-      if (foot) foot.hidden = page !== "history";
-      if (allBtn) allBtn.setAttribute("aria-pressed",String(isHistoryAll()));
+      if (foot) foot.hidden = !isHist;
+      if (!isHist) {
+        wheels.classList.remove("has-day");
+        setRangeOpen(false,true);
+      }
+      updateRangeUI();
       updateTitle();
       if (showWheels) {
         prepareWheels();
@@ -5410,45 +5582,133 @@ const bookkeeping = (() => {
       calendar.classList.toggle("is-week",week);
       el("bill-cal-weekdays").innerHTML = (week ? ["周号","一","二","三","四","五","六","日"] :
         ["周日","周一","周二","周三","周四","周五","周六"]).map(d => "<span>" + d + "</span>").join("");
-      const range = selectedRange(), day = new Date(range.start);
+      const range = selectedRange(), dayVal = new Date(range.start);
       el("bill-cal-grid").innerHTML = week ? calendarWeeks(year,month,range) :
-        calendarDays(year,month,year === day.getFullYear() && month === day.getMonth() ? day.getDate() : 0);
+        calendarDays(year,month,year === dayVal.getFullYear() && month === dayVal.getMonth() ? dayVal.getDate() : 0);
     }
     closeBillPicker = () => {
       settleWheels();
+      clearTimeout(rangeHideTimer);
+      pickerRangeOpen = false;
+      pickerRangeField = null;
+      wheels.classList.remove("has-day");
+      if (dayCol) {
+        dayCol.tabIndex = -1;
+        dayCol.setAttribute("aria-hidden","true");
+      }
+      if (rangeWrap) {
+        rangeWrap.dataset.open = "false";
+        rangeWrap.inert = true;
+        rangeWrap.hidden = true;
+      }
       panel.hidden = true;
       trigger.setAttribute("aria-expanded","false");
       trigger.focus({preventScroll:true});
     };
-    function accept(day) {
-      const wasAll = historyAll;
-      historyAll = false;
-      if (wasAll) billSelection?.clear();
-      selectBillDate(new Date(year,month,day,12));
+    function accept(dayVal) {
+      const wasMonth = historyMode === "month";
+      historyMode = "month";
+      historyRange = null;
+      if (!wasMonth) { billSelection?.clear(); dismissBillBatch(); }
+      el("toast").hidden = true;
+      selectBillDate(new Date(year,month,dayVal,12));
       closeBillPicker();
       renderBills();
     }
+    function editRangeField(field) {
+      if (page !== "history" || !pickerRangeOpen) return;
+      settleWheels();
+      pickerRangeField = field;
+      const target = field === "start" ? draftStart : draftEnd;
+      if (!target) return;
+      year = target.y;
+      month = target.m;
+      day = target.d;
+      yearWheel?.setValue(year);
+      monthWheel?.setValue(month);
+      syncDayWheel(year,month,day);
+      updateRangeUI();
+      updateTitle();
+    }
+    if (rangeBtn) rangeBtn.onclick = () => {
+      if (page !== "history") return;
+      settleWheels();
+      if (!pickerRangeOpen) {
+        savedMonthBeforeRange = {year,month};
+        draftStart = {y:year,m:month,d:1};
+        draftEnd = {y:year,m:month,d:daysInMonth(year,month)};
+        pickerRangeOpen = true;
+        pickerRangeField = null;
+        setRangeOpen(true);
+        updateRangeUI();
+        updateTitle();
+      } else {
+        pickerRangeOpen = false;
+        pickerRangeField = null;
+        const back = savedMonthBeforeRange || {
+          year:(billAnchor || new Date()).getFullYear(),
+          month:(billAnchor || new Date()).getMonth()
+        };
+        year = back.year;
+        month = back.month;
+        day = 1;
+        yearWheel?.setValue(year);
+        monthWheel?.setValue(month);
+        setRangeOpen(false);
+        updateRangeUI();
+        updateTitle();
+      }
+    };
+    if (startBtn) startBtn.onclick = () => editRangeField("start");
+    if (endBtn) endBtn.onclick = () => editRangeField("end");
     if (allBtn) allBtn.onclick = () => {
       if (page !== "history") return;
-      if (historyAll) {
+      if (historyMode === "all" && !pickerRangeOpen) {
         settleWheels();
         return accept(1);
       }
-      historyAll = true;
+      historyMode = "all";
+      historyRange = null;
       historyExpandedMonths.clear();
       billSelection?.clear();
+      dismissBillBatch();
+      el("toast").hidden = true;
       closeBillPicker();
       renderBills();
     };
     trigger.onclick = () => {
       if (!panel.hidden) return closeBillPicker();
       const date = billAnchor || new Date();
-      year = date.getFullYear();
-      month = date.getMonth();
+      const baseYear = date.getFullYear(), baseMonth = date.getMonth();
+      if (page === "history" && isHistoryRange()) {
+        pickerRangeOpen = true;
+        pickerRangeField = "start";
+        savedMonthBeforeRange = {year:baseYear,month:baseMonth};
+        draftStart = {...historyRange.start};
+        draftEnd = {...historyRange.end};
+        year = draftStart.y;
+        month = draftStart.m;
+        day = draftStart.d;
+      } else {
+        pickerRangeOpen = false;
+        pickerRangeField = null;
+        savedMonthBeforeRange = null;
+        draftStart = null;
+        draftEnd = null;
+        year = baseYear;
+        month = baseMonth;
+        day = 1;
+      }
       panel.hidden = false;
       panel.scrollTop = 0;
       trigger.setAttribute("aria-expanded","true");
       draw(!withCalendar());
+      if (page === "history") {
+        setRangeOpen(pickerRangeOpen,true);
+        updateRangeUI();
+        updateTitle();
+        if (pickerRangeOpen && pickerRangeField) syncDayWheel(year,month,day);
+      }
       (wheels.hidden ? title : yearCol).focus({preventScroll:true});
     };
     for (const button of [prev,next]) button.onclick = () => {
@@ -5463,6 +5723,26 @@ const bookkeeping = (() => {
     };
     done.onclick = () => {
       settleWheels();
+      if (page === "history" && pickerRangeOpen) {
+        if (!draftStart || !draftEnd) return;
+        if (compareYmd(draftStart,draftEnd) > 0) {
+          notify("起始日期不能晚于结束日期");
+          return;
+        }
+        const changed = historyMode !== "range" || !historyRange ||
+          compareYmd(historyRange.start,draftStart) !== 0 || compareYmd(historyRange.end,draftEnd) !== 0;
+        historyMode = "range";
+        historyRange = {start:{...draftStart},end:{...draftEnd}};
+        if (changed) {
+          historyCollapsedRangeMonths.clear();
+          billSelection?.clear();
+          dismissBillBatch();
+        }
+        el("toast").hidden = true;
+        closeBillPicker();
+        renderBills();
+        return;
+      }
       if (!withCalendar()) return accept(1);
       draw(false);
       title.focus({preventScroll:true});
@@ -5487,11 +5767,22 @@ const bookkeeping = (() => {
       if (event.target === yearCol) {
         year = Math.max(1970,Math.min(9999,year + step));
         yearWheel.setValue(year);
-      } else {
+        onYearOrMonthChange();
+      } else if (event.target === monthCol) {
         month = (month + step + 12) % 12;
         monthWheel.setValue(month);
+        onYearOrMonthChange();
+      } else if (event.target === dayCol && wheels.classList.contains("has-day")) {
+        const maxD = daysInMonth(year,month);
+        day = ((day - 1 + step) % maxD + maxD) % maxD + 1;
+        dayWheel.setValue(day);
+        const target = activeDraft();
+        if (target) {
+          target.d = day;
+          updateRangeUI();
+        }
+        updateTitle();
       }
-      updateTitle();
     };
     document.addEventListener("click",event => {
       if (panel.hidden || panel.contains(event.target) || trigger.contains(event.target)) return;
@@ -5618,7 +5909,17 @@ const bookkeeping = (() => {
       renderDtCalendar();
     });
   }
-  return {openHistory,renderBills,legs,checkDraft,checkDeletedBills,restoreBills,recycledContent,commitBooks,
+  function historyExportRange() {
+    if (!isHistoryRange()) return null;
+    const range = selectedRange();
+    return {
+      start:range.start,
+      end:range.end,
+      label:formatRangeDot(range.from) + " 至 " + formatRangeDot(range.to),
+      fileTag:formatRangeDot(range.from) + "-" + formatRangeDot(range.to)
+    };
+  }
+  return {openHistory,renderBills,historyExportRange,legs,checkDraft,checkDeletedBills,restoreBills,recycledContent,commitBooks,
     clean,bind,monthly,replayRepayment,validateMovement,renderSummary,runDuePlans,back,openFor,validBillId,movementTitle,
     calendarWeekInfo,computePeriodStats,setActivePeriodCard,
     refundDeleteNotice,editBill:row => openEntry(row),deleteBill:row => {

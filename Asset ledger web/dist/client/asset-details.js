@@ -513,10 +513,10 @@ function bindAssetDetails() {
     event.preventDefault();
     applyPositionDialog();
   });
-  for (const id of ["position-close","position-cancel","movement-close","movement-cancel","clear-close","clear-cancel","transfer-close","transfer-cancel","remainder-close","remainder-cancel"]) {
+  for (const id of ["position-close","position-cancel","movement-close","movement-cancel","history-export-close","history-export-cancel","clear-close","clear-cancel","transfer-close","transfer-cancel","remainder-close","remainder-cancel"]) {
     el(id).addEventListener("click",closeDetailOverlay);
   }
-  for (const id of ["position-overlay","movement-overlay","clear-overlay","transfer-overlay","remainder-overlay"]) {
+  for (const id of ["position-overlay","movement-overlay","history-export-overlay","clear-overlay","transfer-overlay","remainder-overlay"]) {
     el(id).addEventListener("click",event => {
       if (event.target.id === id) closeDetailOverlay();
     });
