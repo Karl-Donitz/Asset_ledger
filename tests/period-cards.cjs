@@ -1819,3 +1819,96 @@ test("统一动账的年月选择、切月、快捷操作、余额联动和返�
   assert.equal(await p.locator(demoLine(13)).count(),0);
   assert.equal(await p.locator("#bill-filters button:visible").count(),4);
 });
+
+test("动账无分类小标题、墨绿汇总及月份浮窗全部时间按月折叠视图",async t => {
+  const p = await openDash(t,360,790);
+  // 1. 月账单月份浮窗不显示“全部”按钮
+  await p.tap("#book-banner");
+  await p.tap("#bill-month");
+  assert.equal(await p.isVisible("#bill-picker-all"),false);
+  await p.keyboard.press("Escape");
+  await p.tap(billBack);
+
+  // 2. 全部分类动账：无 #history-scope，汇总数字墨绿色，切“全部”后按月折叠并显示结余/支出/收入
+  await p.tap('[data-page="assets"]');
+  await p.tap("#open-all-history");
+  assert.equal(await p.locator("#history-scope").count(),0);
+  assert.equal(await p.locator("#bill-summary .bk-income, #bill-summary .bk-expense").count(),0);
+  await p.tap("#bill-month");
+  assert.equal(await p.isVisible("#bill-picker-all"),true);
+  await p.tap("#bill-picker-all");
+  assert.equal(await p.innerText("#bill-month-label"),"全部");
+  assert.equal(await p.locator('[data-month-step="-1"]').isDisabled(),true);
+  assert.equal(await p.locator('[data-month-step="1"]').isDisabled(),true);
+  const allGroups = p.locator(".bk-month-group");
+  assert.ok(await allGroups.count() >= 2);
+  // 默认全部折叠
+  assert.equal(await p.locator(".bk-month-banner[aria-expanded='true']").count(),0);
+  assert.equal(await p.locator("#bill-days .bk-line").count(),0);
+  const firstBannerText = await allGroups.first().locator(".bk-month-banner").innerText();
+  assert.match(firstBannerText,/2026年7月/);
+  assert.match(firstBannerText,/结余/);
+  assert.match(firstBannerText,/支出/);
+  assert.match(firstBannerText,/收入/);
+  const netColor = await allGroups.first().locator(".bk-month-net strong").evaluate(el => getComputedStyle(el).color);
+  assert.equal(netColor,"rgb(17, 60, 48)");
+
+  // 展开与收起，以及批量全选只作用于已展开月份
+  await allGroups.first().locator(".bk-month-banner").tap();
+  assert.equal(await allGroups.first().locator(".bk-month-banner").getAttribute("aria-expanded"),"true");
+  const openLines = await p.locator("#bill-days .bk-line").count();
+  assert.ok(openLines > 0);
+  await p.tap("#bill-batch");
+  await p.tap("#bill-batch-all");
+  assert.equal(await p.innerText("#bill-batch-count"),"已选 " + openLines + " 笔");
+  // 收起该月时自动清除该月已选条目
+  await allGroups.first().locator(".bk-month-banner").tap();
+  assert.equal(await p.innerText("#bill-batch-count"),"已选 0 笔");
+  assert.equal(await p.locator("#bill-batch-all").isDisabled(),true);
+  await p.tap("#bill-batch-cancel");
+
+  // 切回单月：支持点“完成”以及再次点“全部”
+  await p.tap("#bill-month");
+  assert.equal(await p.locator("#bill-picker-all").getAttribute("aria-pressed"),"true");
+  await p.tap("#bill-picker-all");
+  assert.notEqual(await p.innerText("#bill-month-label"),"全部");
+  assert.equal(await p.locator('[data-month-step="-1"]').isDisabled(),false);
+  await p.tap("#bill-month");
+  assert.equal(await p.locator("#bill-picker-all").getAttribute("aria-pressed"),"false");
+  await p.tap("#bill-picker-all");
+  assert.equal(await p.innerText("#bill-month-label"),"全部");
+  await p.tap("#bill-month");
+  await p.tap("#bill-picker-done");
+  assert.notEqual(await p.innerText("#bill-month-label"),"全部");
+  assert.equal(await p.locator('[data-month-step="-1"]').isDisabled(),false);
+  await p.tap(billBack);
+
+  // 3. 分类动账：无 #history-scope，汇总数字全部墨绿色，按月折叠显示净流入/净流出及流出/流入
+  await p.evaluate(() => openMovementHistory("cash",null,null));
+  assert.equal(await p.locator("#history-scope").count(),0);
+  const summaryColors = await p.locator("#bill-summary strong").evaluateAll(nodes => nodes.map(n => getComputedStyle(n).color));
+  assert.ok(summaryColors.length === 3 && summaryColors.every(c => c === "rgb(17, 60, 48)"));
+  await p.tap("#bill-month");
+  await p.tap("#bill-picker-all");
+  const scopedGroups = p.locator(".bk-month-group");
+  assert.ok(await scopedGroups.count() >= 2);
+  const scopedBannerText = await scopedGroups.first().locator(".bk-month-banner").innerText();
+  assert.match(scopedBannerText,/净流[出入]/);
+  assert.match(scopedBannerText,/流出/);
+  assert.match(scopedBannerText,/流入/);
+  // 校验各月流出/流入合计与顶部全部时间汇总一致
+  const sumCheck = await p.evaluate(() => {
+    const parse = text => Math.round(Number(text.replace(/[^0-9.]/g,"")) * 100);
+    const top = [...el("bill-summary").querySelectorAll("strong")].map(n => parse(n.textContent));
+    let sumIn = 0, sumOut = 0;
+    for (const row of document.querySelectorAll(".bk-month-flow")) {
+      const spans = [...row.querySelectorAll("span")].map(s => parse(s.textContent));
+      sumOut += spans[0];
+      sumIn += spans[1];
+    }
+    return {topIn:top[0],topOut:top[1],topNet:top[2],sumIn,sumOut,sumNet:Math.abs(sumIn - sumOut)};
+  });
+  assert.equal(sumCheck.sumIn,sumCheck.topIn);
+  assert.equal(sumCheck.sumOut,sumCheck.topOut);
+  assert.equal(sumCheck.sumNet,sumCheck.topNet);
+});

@@ -1259,6 +1259,9 @@ const bookkeeping = (() => {
   let filterKind, origin, previous, kind, category, from, to, picking;
   let refundOf = null, pendingDelete = null;
   let billPeriod = "month", billAnchor = null;
+  let historyAll = false;
+  const historyExpandedMonths = new Set();
+  const isHistoryAll = () => page === "history" && historyAll;
   const billNames = {day:"日",week:"周",month:"月",year:"年"};
   const periodOrder = ["day","week","year"];
   let activePeriod = "day";
@@ -1284,7 +1287,7 @@ const bookkeeping = (() => {
   function selectBillDate(date) {
     billAnchor = containsTime(periodRange(billPeriod,date),Date.now()) ? null : date;
   }
-  const selectedRange = () => periodRange(billPeriod,billAnchor || new Date());
+  const selectedRange = () => isHistoryAll() ? {start:-Infinity,end:Infinity,all:true} : periodRange(billPeriod,billAnchor || new Date());
   function stepDate(range,step) {
     // The first day or the last instant of the adjacent interval also
     // handles January 31, leap days and years whose first week starts in December.
@@ -1314,19 +1317,26 @@ const bookkeeping = (() => {
     result.netBorrow = result.borrowExpense + result.borrowFinance - result.repaid;
     return result;
   }
-  function summary(container,rows,flow) {
+  function computeFlowTotals(rows,flow) {
     const totals = {income:0,expense:0};
     if (flow) {
-      for (const delta of flow.values()) totals[delta < 0 ? "expense" : "income"] += Math.abs(delta);
+      for (const row of rows) {
+        const delta = flow.get(row.id);
+        if (delta) totals[delta < 0 ? "expense" : "income"] += Math.abs(delta);
+      }
     } else {
       for (const row of rows) addFlow(totals,row);
     }
-    const {income,expense} = totals, net = income - expense;
-    const fields = flow ? [["流入",income,"bk-income"],["流出",expense,"bk-expense"],
-      [net < 0 ? "净流出" : "净流入",Math.abs(net),net < 0 ? "bk-expense" : "bk-income"]] :
+    totals.net = totals.income - totals.expense;
+    return totals;
+  }
+  function summary(container,rows,flow) {
+    const {income,expense,net} = computeFlowTotals(rows,flow);
+    const fields = flow ? [["流入",income],["流出",expense],
+      [net < 0 ? "净流出" : "净流入",Math.abs(net)]] :
       [["总支出",expense],["总收入",income],["结余",net]];
-    container.innerHTML = fields.map(([label,value,tone]) =>
-      '<span>' + label + '<strong' + (tone ? ' class="' + tone + '"' : '') + '>' +
+    container.innerHTML = fields.map(([label,value]) =>
+      '<span>' + label + '<strong>' +
       (value < 0 ? signedMoney(value) : money(value)) + '</strong></span>').join("");
   }
   // ISO 8601 (GB/T 7408) calendar week (Monday–Sunday): matches annual Chinese calendar week numbering.
@@ -1691,11 +1701,27 @@ const bookkeeping = (() => {
   function showList(target,period) {
     billPeriod = period;
     billAnchor = null;
+    historyAll = false;
+    historyExpandedMonths.clear();
     filterKind = "";
     showPage(target);
     renderBills();
   }
   function renderBillDates(range) {
+    if (range.all) {
+      el("bill-heading").textContent = "动账记录";
+      el("bill-empty").querySelector("p").textContent = "还没有符合条件的记录";
+      el("bill-month-label").textContent = "全部";
+      const weekDates = el("bill-week-dates");
+      weekDates.hidden = true;
+      weekDates.textContent = "";
+      for (const button of document.querySelectorAll("[data-month-step]")) {
+        const step = Number(button.dataset.monthStep);
+        button.setAttribute("aria-label",step < 0 ? "上个月" : "下个月");
+        button.disabled = true;
+      }
+      return;
+    }
     const first = new Date(range.start);
     const last = new Date(range.end - 1);
     const y = first.getFullYear(), m = first.getMonth() + 1;
@@ -1761,7 +1787,7 @@ const bookkeeping = (() => {
   // Selection is limited to the visible period and filter. Keep stable IDs across refreshes.
   const billCheck = '<span class="dca-bill-check" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-6.5"/></svg></span>';
   let billSelection = null, batchRequest = null;
-  const billLines = () => el("bill-days").getElementsByClassName("bk-line");
+  const billLines = () => el("bill-days").querySelectorAll(":scope > .bk-day .bk-line, :scope > .bk-month-group.is-open .bk-line");
 
   function setBillBatch(enabled) {
     billSelection = enabled ? new Map() : null;
@@ -1934,43 +1960,20 @@ const bookkeeping = (() => {
   }
 
   const onListPage = () => page === "bills" || page === "history";
-  function renderBills() {
-    const range = selectedRange();
-    const history = page === "history" ? movementRows(range) : null;
-    const rows = history?.rows ?? inRange(range);
-    const header = el("bills-page").querySelector(".bk-head");
-    header.querySelector("[data-book-back]").setAttribute("aria-label",billSelection ? "取消选择" : history ? "返回" : "返回总览");
-    header.querySelector("[data-book-open]").hidden = el("bill-import-open").hidden = !!history;
-    el("bill-empty").querySelector("[data-book-open]").hidden = !!history;
-    for (const id of ["history-clear","history-export"]) {
-      el(id).hidden = !history;
-      el(id).disabled = !history?.hasHistory || !!billSelection;
-    }
-    el("history-scope").hidden = !history;
-    el("history-scope").textContent = history ? movementHistory.scope : "";
-    el("bill-filters").querySelector('[data-filter-kind="adjustment"]').hidden = !history;
-    renderBillDates(range);
-    summary(el("bill-summary"),rows,history?.scoped ? history.flow : null);
-    el("bill-filters").querySelectorAll("button").forEach(button =>
-      button.setAttribute("aria-pressed",button.dataset.filterKind === filterKind));
-    const totals = refundTotals();
+  function renderDaySections(rowsList,indexes,totals,history,showDcaPill,prefixDate) {
     const dates = new Map();
-    for (const row of rows.reverse().sort((a,b) => b.at-a.at)) {
-      if (filterKind && row.kind !== filterKind) continue;
+    for (const row of rowsList) {
       const key = local(new Date(row.at)).slice(0,10);
       if (!dates.has(key)) dates.set(key,[]);
       dates.get(key).push(row);
     }
-    const entryBar = el("bill-dca-entry-bar");
-    if (entryBar) entryBar.hidden = !!history || dates.size > 0;
-    const indexes = new Map(entries().map((row,i) => [row,i]));
     let html = "";
     let firstDay = true;
     for (const [day,items] of dates) {
       const date = new Date(day + "T12:00");
-      const prefix = billPeriod === "year" || billPeriod === "week" ? (date.getMonth() + 1) + " 月 " : "";
+      const prefix = prefixDate ? (date.getMonth() + 1) + " 月 " : "";
       const dayTitle = prefix + date.getDate() + ' 日　周' + "日一二三四五六"[date.getDay()];
-      const head = firstDay && !history ?
+      const head = firstDay && showDcaPill ?
         '<div class="bk-day-head"><h3>' + dayTitle + '</h3><button type="button" class="bk-dca-pill" data-open-dca-plans>' +
           icon("dca") + '<span>我的定投</span></button></div>' :
         '<h3>' + dayTitle + '</h3>';
@@ -1986,9 +1989,126 @@ const bookkeeping = (() => {
       }
       html += '</div></section>';
     }
+    return {html,count:dates.size};
+  }
+  let historyMonthCache = null;
+  function toggleHistoryMonth(monthKey,button) {
+    if (!isHistoryAll() || !monthKey) return;
+    const group = button.closest(".bk-month-group");
+    const body = group?.querySelector(".bk-month-body");
+    const inner = body?.querySelector(".bk-month-body-inner");
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    const opening = !historyExpandedMonths.has(monthKey);
+    if (opening) historyExpandedMonths.add(monthKey);
+    else historyExpandedMonths.delete(monthKey);
+    if (reduced || !group || !body || !inner || !historyMonthCache?.months.has(monthKey)) {
+      renderBills();
+      return;
+    }
+    const token = String((Number(body.dataset.animToken) || 0) + 1);
+    body.dataset.animToken = token;
+    button.setAttribute("aria-expanded",String(opening));
+    if (opening) {
+      const {months,indexes,totals,history} = historyMonthCache;
+      inner.innerHTML = renderDaySections(months.get(monthKey),indexes,totals,history,false,false).html;
+      body.hidden = false;
+      void body.offsetHeight;
+      group.classList.add("is-open");
+      if (billSelection) syncBillBatch(false);
+    } else {
+      group.classList.remove("is-open");
+      if (billSelection) {
+        for (const line of inner.querySelectorAll(".bk-line")) billSelection.delete(line.dataset.billId);
+        updateBillBar();
+      }
+      const finish = () => {
+        if (!body.isConnected || body.dataset.animToken !== token || historyExpandedMonths.has(monthKey)) return;
+        body.hidden = true;
+        inner.innerHTML = "";
+        if (billSelection) syncBillBatch(false);
+      };
+      body.addEventListener("transitionend",event => {
+        if (event.target === body) finish();
+      },{once:true});
+      setTimeout(finish,260);
+    }
+  }
+  function renderBills() {
+    const range = selectedRange();
+    const history = page === "history" ? movementRows(range) : null;
+    const rows = history?.rows ?? inRange(range);
+    const header = el("bills-page").querySelector(".bk-head");
+    header.querySelector("[data-book-back]").setAttribute("aria-label",billSelection ? "取消选择" : history ? "返回" : "返回总览");
+    header.querySelector("[data-book-open]").hidden = el("bill-import-open").hidden = !!history;
+    el("bill-empty").querySelector("[data-book-open]").hidden = !!history;
+    for (const id of ["history-clear","history-export"]) {
+      el(id).hidden = !history;
+      el(id).disabled = !history?.hasHistory || !!billSelection;
+    }
+    el("bill-filters").querySelector('[data-filter-kind="adjustment"]').hidden = !history;
+    renderBillDates(range);
+    summary(el("bill-summary"),rows,history?.scoped ? history.flow : null);
+    el("bill-filters").querySelectorAll("button").forEach(button =>
+      button.setAttribute("aria-pressed",button.dataset.filterKind === filterKind));
+    const totals = refundTotals();
+    const sorted = rows.slice().reverse().sort((a,b) => b.at-a.at);
+    const indexes = new Map(entries().map((row,i) => [row,i]));
+    let html = "";
+    let visibleCount = 0;
+    historyMonthCache = null;
+    if (isHistoryAll()) {
+      const monthAll = new Map();
+      const monthFiltered = new Map();
+      for (const row of sorted) {
+        const key = local(new Date(row.at)).slice(0,7);
+        if (!monthAll.has(key)) monthAll.set(key,[]);
+        monthAll.get(key).push(row);
+        if (!filterKind || row.kind === filterKind) {
+          if (!monthFiltered.has(key)) monthFiltered.set(key,[]);
+          monthFiltered.get(key).push(row);
+        }
+      }
+      visibleCount = monthFiltered.size;
+      for (const key of [...historyExpandedMonths]) {
+        if (!monthFiltered.has(key)) historyExpandedMonths.delete(key);
+      }
+      historyMonthCache = {months:monthFiltered,indexes,totals,history};
+      for (const [key,items] of monthFiltered) {
+        const [yy,mm] = key.split("-");
+        const monthLabel = Number(yy) + "年" + Number(mm) + "月";
+        const stats = computeFlowTotals(monthAll.get(key),history.scoped ? history.flow : null);
+        const expanded = historyExpandedMonths.has(key);
+        const netLabel = history.scoped ? (stats.net < 0 ? "净流出" : "净流入") : "结余";
+        const netValue = history.scoped ? money(Math.abs(stats.net)) :
+          (stats.net < 0 ? signedMoney(stats.net) : money(stats.net));
+        const outLabel = history.scoped ? "流出" : "支出";
+        const inLabel = history.scoped ? "流入" : "收入";
+        const bodyId = "history-month-" + key;
+        const innerHtml = expanded ? renderDaySections(items,indexes,totals,history,false,false).html : "";
+        html += '<section class="bk-month-group' + (expanded ? ' is-open' : '') + '" data-history-month="' + key + '">' +
+          '<button type="button" class="card bk-month-banner" data-month-toggle="' + key + '" aria-expanded="' + expanded + '" aria-controls="' + bodyId + '">' +
+            '<span class="bk-month-ym"><span class="bk-month-chevron" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="M4 2.5L8 6l-4 3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><strong>' + monthLabel + '</strong></span>' +
+            '<span class="bk-month-metrics">' +
+              '<span class="bk-month-net"><small>' + netLabel + '</small><strong>' + netValue + '</strong></span>' +
+              '<span class="bk-month-flow"><span>' + outLabel + ' ' + money(stats.expense) + '</span><span>' + inLabel + ' ' + money(stats.income) + '</span></span>' +
+            '</span>' +
+          '</button>' +
+          '<div class="bk-month-body" id="' + bodyId + '"' + (expanded ? '' : ' hidden') + '>' +
+            '<div class="bk-month-body-inner">' + innerHtml + '</div>' +
+          '</div>' +
+        '</section>';
+      }
+    } else {
+      const filtered = filterKind ? sorted.filter(row => row.kind === filterKind) : sorted;
+      const rendered = renderDaySections(filtered,indexes,totals,history,!history,billPeriod === "year" || billPeriod === "week");
+      html = rendered.html;
+      visibleCount = rendered.count;
+    }
+    const entryBar = el("bill-dca-entry-bar");
+    if (entryBar) entryBar.hidden = !!history || visibleCount > 0;
     el("bill-days").innerHTML = html;
-    el("bill-empty").hidden = dates.size > 0;
-    syncBillBatch(!dates.size);
+    el("bill-empty").hidden = visibleCount > 0;
+    syncBillBatch(!visibleCount);
   }
 
   function setInterest(on,value = "") {
@@ -3998,6 +4118,7 @@ const bookkeeping = (() => {
     bindBillBatch();
     const refreshBillCalendar = bindBillPicker();
     document.querySelectorAll("[data-month-step]").forEach(button => button.onclick = () => {
+      if (isHistoryAll()) return;
       const date = stepDate(selectedRange(),Number(button.dataset.monthStep));
       if (supportedDate(date)) selectBillDate(date);
       renderBills();
@@ -4012,6 +4133,8 @@ const bookkeeping = (() => {
     bindCardPress(el("bill-days"),"[data-bill-id]",() => onListPage() && !billSelection,openBillMenu);
     bindRefundPicker();
     el("bill-days").onclick = event => {
+      const toggle = event.target.closest("[data-month-toggle]");
+      if (toggle) return toggleHistoryMonth(toggle.dataset.monthToggle,toggle);
       const button = event.target.closest("[data-bill-id]");
       if (!button) return;
       if (!billSelection && button.hasAttribute("data-movement")) return openMovementAction(button,false);
@@ -5237,6 +5360,7 @@ const bookkeeping = (() => {
     const trigger = el("bill-month"), panel = el("bill-picker"), calendar = el("bill-calendar");
     const wheels = el("bill-wheels"), yearCol = el("bill-wheel-year"), monthCol = el("bill-wheel-month");
     const title = el("bill-cal-month-btn"), done = el("bill-picker-done");
+    const foot = el("bill-picker-foot"), allBtn = el("bill-picker-all");
     const prev = el("bill-cal-prev"), next = el("bill-cal-next");
     let year, month, yearWheel, monthWheel;
     const withCalendar = () => billPeriod === "day" || billPeriod === "week";
@@ -5274,6 +5398,8 @@ const bookkeeping = (() => {
       wheels.hidden = !showWheels;
       monthCol.hidden = billPeriod === "year";
       wheels.classList.toggle("year-only",monthCol.hidden);
+      if (foot) foot.hidden = page !== "history";
+      if (allBtn) allBtn.setAttribute("aria-pressed",String(isHistoryAll()));
       updateTitle();
       if (showWheels) {
         prepareWheels();
@@ -5295,10 +5421,25 @@ const bookkeeping = (() => {
       trigger.focus({preventScroll:true});
     };
     function accept(day) {
+      const wasAll = historyAll;
+      historyAll = false;
+      if (wasAll) billSelection?.clear();
       selectBillDate(new Date(year,month,day,12));
       closeBillPicker();
       renderBills();
     }
+    if (allBtn) allBtn.onclick = () => {
+      if (page !== "history") return;
+      if (historyAll) {
+        settleWheels();
+        return accept(1);
+      }
+      historyAll = true;
+      historyExpandedMonths.clear();
+      billSelection?.clear();
+      closeBillPicker();
+      renderBills();
+    };
     trigger.onclick = () => {
       if (!panel.hidden) return closeBillPicker();
       const date = billAnchor || new Date();
