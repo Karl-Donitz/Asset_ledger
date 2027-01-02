@@ -1942,7 +1942,7 @@ const bookkeeping = (() => {
     }
     dismissBillBatch();
     setBillBatch(false);
-    notify((action === "refund" ? "已全额退款 " : "已删除 ") + rows.length + " 笔");
+    notify(action === "refund" ? "已全额退款 " + rows.length + " 笔" : "已删除 " + rows.length + (page === "history" ? " 条" : " 笔"));
   }
 
   function bindBillBatch() {
