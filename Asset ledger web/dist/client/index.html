@@ -1979,7 +1979,7 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/></svg>
       </button></li>
       <li><button type="button" class="settings-row" id="offline-api-settings" hidden>联网请求密钥</button></li>
-      <li><button type="button" class="settings-row" id="open-changelog">更新日志<span class="settings-version">3.2.5</span></button></li>
+      <li><button type="button" class="settings-row" id="open-changelog">更新日志<span class="settings-version">3.2.6</span></button></li>
     </ul>
     <input type="file" id="ledger-backup-file" accept="application/json,.json" hidden>
   </section>
@@ -2008,6 +2008,15 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
       <h2 id="changelog-heading" tabindex="-1">更新日志</h2>
     </div>
     <ol class="changelog" reversed>
+      <li class="card">
+        <div class="release-head"><h3>3.2.6</h3><time datetime="2027-01-02">2027-01-02</time></div>
+        <ul class="release-items">
+          <li>全部、分类与账户动账记录统一采用月账单样式，支持按日分组、单击编辑、长按快捷操作和批量管理。</li>
+          <li>分类与账户动账按交易发生时的归属统计流入、流出及净额，范围内内部转账自动抵消且手动调整不计流量。</li>
+          <li>动账记录月份选择浮窗右下角新增「全部」开关，支持按月折叠查看全部时间汇总与明细。</li>
+          <li>移除动账页顶部居中分类小标题，并将汇总区的流入、流出与净额数字统一为墨绿色。</li>
+        </ul>
+      </li>
       <li class="card">
         <div class="release-head"><h3>3.2.5</h3><time datetime="2026-12-31">2026-12-31</time></div>
         <ul class="release-items">
@@ -3237,8 +3246,8 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
 </div>
 <div id="toast" class="toast" role="status" hidden></div>
 
-<script src="./asset-details.js?v=3.2.5-flow1"></script>
-<script src="./movement-history.js?v=3.2.5-flow1"></script>
+<script src="./asset-details.js?v=3.2.6"></script>
+<script src="./movement-history.js?v=3.2.6"></script>
 <script src="./category-motion.js?v=3.1.8.3"></script>
 <script src="./amount-edits.js?v=3.2.5"></script>
 <script src="./position-transfer.js?v=3.2.5"></script>
@@ -3251,7 +3260,7 @@ body[data-page="dashboard"][data-dash-scaled="true"] .navigation .nav-inner butt
 <script src="./bill-file.js?v=3.1.7"></script>
 <script src="./bill-match.js?v=3.1.7"></script>
 <script src="./bill-import.js?v=3.2.0"></script>
-<script src="./bookkeeping.js?v=3.2.5-flow2"></script>
+<script src="./bookkeeping.js?v=3.2.6"></script>
 <script src="./recycle-bin.js?v=3.2.5"></script>
 <script>
 "use strict";

@@ -1,6 +1,6 @@
 {
   "name": "investment-ledger",
-  "version": "3.2.5",
+  "version": "3.2.6",
   "private": true,
   "type": "module",
   "scripts": { "start": "node local.mjs" },
